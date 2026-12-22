@@ -5,7 +5,10 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 0 (foundation)
+## Current phase: none active
+
+Phase 0 is accepted and merged: see `docs/acceptance/phase-0-acceptance.md`. Phase 1 isn't approved. It
+waits for the four decisions in `docs/PROJECT_STATUS.md`. Don't write Phase 1 code before then.
 
 **Phase approval policy**
 
@@ -34,6 +37,14 @@ Don't change these silently. A change needs the owner's agreement and a record i
    `docs/architecture/service-responsibilities.md`.
 6. Business rules don't import FastAPI, SQLAlchemy or Redis where that is practical.
 7. No Kubernetes, no paid external services, no extra microservices.
+
+## Order of work
+
+Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
+
+- F-09, a lock for concurrent migrations: before the first application table.
+- F-15, safe logging of failed background work: before the first background task or thread.
+- F-17, explicit Redis retries: before Redis carries any work.
 
 ## Layout
 
@@ -97,3 +108,5 @@ Update documents in the same pull request as the change:
 - Structure or data flow: `docs/architecture/`. Keep "implemented" and "planned" clearly apart.
 - A decision that is costly to reverse: a new numbered file in `docs/decisions/`.
 - Finished work: `docs/PROJECT_STATUS.md`. Limitations: `docs/KNOWN_ISSUES.md`.
+- Open findings: `docs/TECHNICAL_DEBT.md`. Remove one only when it is corrected and proven.
+- An accepted phase: a record in `docs/acceptance/`. Don't rewrite an accepted record.
