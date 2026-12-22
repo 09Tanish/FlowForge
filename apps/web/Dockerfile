@@ -1,0 +1,20 @@
+FROM node:24.24.0-alpine AS build
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+# Next.js compiles this into the browser bundle, so a new value needs a new build.
+ARG NEXT_PUBLIC_API_URL
+RUN NEXT_PUBLIC_API_URL="$NEXT_PUBLIC_API_URL" npm run build
+
+FROM node:24.24.0-alpine
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+WORKDIR /app
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --start-interval=1s --retries=3 \
+  CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+CMD ["node", "server.js"]
