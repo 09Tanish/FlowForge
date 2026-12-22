@@ -9,8 +9,8 @@ run is going. The state of a run is kept [separately](state-machines.md).
   [parallel-reports.json](examples/parallel-reports.json)
 - Reasons: [decision 0006](../decisions/0006-workflow-definition-and-step-rules.md)
 
-Tests check that the schema matches the code and that the examples are valid. Nothing saves or runs
-workflows yet.
+Tests check that the schema matches the code and that the examples are valid. How workflows are
+saved is in [workflow persistence](workflow-persistence.md). Nothing executes them yet.
 
 ## Example
 

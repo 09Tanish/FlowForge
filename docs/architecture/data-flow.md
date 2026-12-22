@@ -15,14 +15,21 @@ A failed request, except a 503 from readiness, has this shape:
 { "error": { "code": "not_found", "message": "Not Found", "request_id": "…" } }
 ```
 
-## Planned: a workflow run
+## Implemented: from a draft to a pending run
 
-The rules exist in `packages/core`, and nothing uses them yet. The engine follows in Phase 1C.
+1. The API saves a [draft](workflow-persistence.md), and publishes it as a [version](workflow-versioning.md) if it
+   is [valid](graph-validation.md).
+2. A request with a key creates one run of that version, with all of its steps
+   [in one transaction](transaction-boundaries.md). Everything is pending.
 
-1. The API saves a workflow and publishes a version that is [valid](graph-validation.md).
-2. A run is created from that version. Its first steps become ready.
-3. A worker claims a ready step, executes it, and reports the result.
-4. The orchestrator asks [the core](execution-planning.md) what follows, and saves it in the same
+## Planned: executing the run
+
+The rules exist in `packages/core` and the [storage](run-persistence.md) in `packages/shared`. The engine
+that uses them follows in Phase 1C.2.
+
+1. The engine starts the run. Its first steps become ready.
+2. A worker claims a ready step, executes it, and reports the result.
+3. The orchestrator asks [the core](execution-planning.md) what follows, and saves it in the same
    transaction. This repeats until the run has [ended](state-machines.md).
 
 Every change of state is committed to PostgreSQL before anything acts on it.

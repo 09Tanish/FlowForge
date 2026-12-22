@@ -16,6 +16,34 @@ Three things have a version, and they change independently.
   `outdated_node_version`.
 - A node type can only be removed when no saved workflow uses it.
 
+## Publishing
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant A as API
+  participant K as Core
+  participant P as PostgreSQL
+  C->>A: POST /workflows/{id}/publish, If-Match "4"
+  A->>P: Begin, lock the workflow
+  Note over A,P: 404, 409 if archived, 412 if the revision isn't 4
+  A->>K: validate_workflow(draft)
+  K-->>A: Issues
+  Note over A,K: 422 with every error, and nothing is saved
+  A->>P: Insert version 2 with the draft's text
+  A->>P: The draft becomes version 3, revision 5
+  A->>P: Commit
+  A-->>C: 201, version 2, warnings, ETag "5"
+```
+
+- **Numbers are 1, 2, 3 without gaps.** The draft carries the next one, the lock lets only one publisher in,
+  and the primary key would refuse a second row with the same number.
+- **Nothing can change a version**, not even SQL typed by hand: a trigger refuses it.
+- **Runs point to a version**, never to the draft. Editing or publishing can't affect them.
+- **Archiving** stops changes, publications and new runs. Drafts, versions and runs stay readable. Runs that
+  exist already aren't affected.
+- Publishing an unchanged draft again creates another version. Nothing prevents it, and it does no harm.
+
 ## When the format needs a new version
 
 | Change | New `schema_version`? |

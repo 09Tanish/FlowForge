@@ -1,19 +1,20 @@
 # System overview
 
-## Implemented in Phase 0
+## Implemented
 
 ```mermaid
 flowchart LR
   browser["Browser"] -->|"pages"| web["Web<br/>Next.js"]
   browser -->|"JSON over HTTP, /api/v1"| api["API<br/>FastAPI"]
   migrate["Migration job<br/>Alembic, runs once"] --> pg[("PostgreSQL")]
-  api -->|"readiness check"| pg
+  api -->|"workflows, versions, runs"| pg
   api -->|"readiness check"| redis[("Redis")]
 ```
 
 The browser calls the API directly, so the API allows only the origins in `CORS_ORIGINS`. The API can
 start and stay up without its dependencies. `/api/v1/health` then still answers 200, and
-`/api/v1/ready` answers 503 and names what is down. The database has no application tables yet.
+`/api/v1/ready` answers 503 and names what is down. The tables are in [database schema](database-schema.md). Runs are
+saved, and nothing executes them yet.
 
 ## Planned
 

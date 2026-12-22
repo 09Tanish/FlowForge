@@ -9,3 +9,4 @@ rewrite an accepted record. Add a new one that replaces it.
 - [0004: One Python workspace with a pure core package](0004-python-workspace.md)
 - [0005: One engine process in Phase 1](0005-one-engine-process-in-phase-1.md)
 - [0006: Workflow format and step rules](0006-workflow-definition-and-step-rules.md)
+- [0007: How workflows and runs are saved](0007-persistence.md) (proposed)

@@ -7,9 +7,9 @@ orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`
 
 ## Current phase: 1 (core workflow execution engine)
 
-The owner approved the start on 2026-12-22. The architecture is in `docs/decisions/0002` to `0006`. The
-phase has three parts: 1A groundwork (merged), 1B core rules, 1C engine. `docs/PROJECT_STATUS.md` says which is
-current. Wait for the owner to merge one before starting the next.
+The owner approved the start on 2026-12-22. The architecture is in `docs/decisions/0002` to `0007`. The
+parts are 1A groundwork (merged), 1B core rules (merged), 1C.1 persistence and API, 1C.2 execution engine,
+recovery and read-only UI. `docs/PROJECT_STATUS.md` says which is current. Wait for the owner to merge one before starting the next.
 
 **Phase approval policy**
 
@@ -48,11 +48,13 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 
 ## Layout
 
-- `packages/shared`: settings, logging and database access for every Python process.
+- `packages/shared`: settings, logging and database access for every Python process. `tables.py` has the tables,
+  and `runs.py` saves what the core decided about a run. It may import the core, never the other way round.
 - `packages/core`: the workflow format, node contracts, validation, state machines and planning. No input,
   output, clock or random values. `docs/architecture/execution-planning.md` says what the engine must do.
   A change of the format needs a new `schema_version`: see `docs/architecture/workflow-versioning.md`.
-- `apps/api/flowforge_api`: the API. `apps/api/migrations`: Alembic.
+- `apps/api/flowforge_api`: the API. `apps/api/migrations`: Alembic. A new table needs a migration and a class in
+  `tables.py`. A test compares them.
 - `apps/web`: `app/` routes, `components/`, `lib/api.ts` (the only place that calls the API).
 - `services/*`, `infrastructure/*`: descriptions only until their phase.
 - `tests/integration` (Docker required) and `tests/e2e` (running stack required).
@@ -68,6 +70,11 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   response or log. Logs carry the exception's type and the places in our code it
   passed through. Log with `logger.exception`, and the formatter does the rest.
 - API routes live under `/api/v1`. A breaking change needs a new version.
+- A request uses one `transaction(request)` and answers after it. Lock the workflow or run before deciding about
+  it. Read bodies with `read_json_object`, never without a limit.
+- Contents of workflows, inputs and outputs are never logged.
+- Never change the state of a run or step except through `record_event`: see
+  `docs/architecture/transaction-boundaries.md`.
 - Every schema change is a migration with a working downgrade. Never edit a merged migration.
 - The interface never shows invented data, and says so when something isn't built.
 - Status is never shown by colour alone. Everything works by keyboard and at 360 px wide.
@@ -118,6 +125,7 @@ npm test
 Update documents in the same pull request as the change:
 
 - Behaviour, commands or settings: `README.md`, `docs/development/`, this file.
+- Endpoints: `docs/api/`.
 - Structure or data flow: `docs/architecture/`. Keep "implemented" and "planned" clearly apart.
 - A decision that is costly to reverse: a new numbered file in `docs/decisions/`.
 - Finished work: `docs/PROJECT_STATUS.md`. Limitations: `docs/KNOWN_ISSUES.md`.

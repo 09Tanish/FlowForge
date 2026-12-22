@@ -3,7 +3,7 @@
 | Part | State | Does | Does not |
 | --- | --- | --- | --- |
 | Web | Implemented (shell) | Shows the interface and calls the API | Reach PostgreSQL or Redis |
-| API | Implemented (health only) | Validates requests, and later manages definitions and accepts runs | Execute steps or decide what runs next |
+| API | Implemented | Validates requests, manages workflows, publishes versions, accepts and shows runs | Execute steps or decide what runs next |
 | Migration job | Implemented | Upgrades the schema once, before the API starts | Run alongside requests |
 | Orchestrator | Planned, Phase 1 | Decides the next steps of a run and records them. From Phase 2 it also sends them to Redis. | Execute steps |
 | Worker | Planned, Phases 1 and 2 | Executes one step and records the result | Decide what runs next |
@@ -11,7 +11,7 @@
 
 ## Planned communication
 
-Nothing in this diagram is implemented. It shows Phase 2. In Phase 1 the worker claims steps from
+Only the first step, saving a run, is implemented. The diagram shows Phase 2. In Phase 1 the worker claims steps from
 PostgreSQL without Redis ([0002](../decisions/0002-postgres-hands-out-work-in-phase-1.md)), and runs in one
 process with the orchestrator ([0005](../decisions/0005-one-engine-process-in-phase-1.md)).
 

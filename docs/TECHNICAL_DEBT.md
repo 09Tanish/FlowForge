@@ -67,7 +67,13 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   run grows faster than its size. Change it only if larger workflows are needed.
 - **Secrets in workflow settings can't be detected.** Node types that need one must wait for a credential
   store.
-- **Session and transaction handling** doesn't exist yet. Needed with the first tables.
+- **Every event reads the state of the whole run.** 41 ms for each event with 10,000 steps, 13 ms with 1,000. See
+  [run persistence](architecture/run-persistence.md). Decide in Phase 1C.2 whether the engine keeps it in memory.
+- **The filter `state` of the run list has no index.** With a million runs, a state without any match took
+  49 ms. Add one together with the engine's query for unfinished runs.
+- **Nothing limits simultaneous large requests.** Several bodies of 10 MiB at once need a lot of memory.
+  Phase 5, before anyone else can reach the API.
+- **Runs are never deleted.** A retention rule needs the owner's decision.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.
 - **Fixed ports for integration tests.** Two runs on one machine would collide.
 - **`main` isn't protected.** Requiring the five CI jobs is a repository setting for the owner.
