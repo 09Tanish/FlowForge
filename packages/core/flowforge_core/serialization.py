@@ -41,8 +41,13 @@ def to_document(definition: WorkflowDefinition) -> dict[str, Any]:
 
 def to_json(definition: WorkflowDefinition) -> str:
     """Return the canonical text: the same definition always gives exactly the same text."""
+    return canonical_json(to_document(definition))
+
+
+def canonical_json(value: object) -> str:
+    """Write plain JSON values, always in the same way."""
     return json.dumps(
-        to_document(definition),
+        value,
         ensure_ascii=False,
         allow_nan=False,
         sort_keys=True,

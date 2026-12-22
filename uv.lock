@@ -217,6 +217,7 @@ source = { editable = "apps/api" }
 dependencies = [
     { name = "alembic" },
     { name = "fastapi" },
+    { name = "flowforge-core" },
     { name = "flowforge-shared" },
     { name = "pydantic" },
     { name = "redis" },
@@ -228,6 +229,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.20,<2" },
     { name = "fastapi", specifier = ">=0.168,<0.169" },
+    { name = "flowforge-core", editable = "packages/core" },
     { name = "flowforge-shared", editable = "packages/shared" },
     { name = "pydantic", specifier = ">=2.14,<3" },
     { name = "redis", specifier = ">=8.2,<9" },
@@ -252,6 +254,7 @@ version = "0.1.0"
 source = { editable = "packages/shared" }
 dependencies = [
     { name = "asyncpg" },
+    { name = "flowforge-core" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "sqlalchemy", extra = ["asyncio"] },
@@ -260,6 +263,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.32,<0.33" },
+    { name = "flowforge-core", editable = "packages/core" },
     { name = "pydantic", specifier = ">=2.14,<3" },
     { name = "pydantic-settings", specifier = ">=2.16,<3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1,<2.2" },
