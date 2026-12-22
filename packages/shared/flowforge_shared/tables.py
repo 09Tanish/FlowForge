@@ -1,0 +1,211 @@
+"""The tables. docs/architecture/database-schema.md explains them.
+
+Migrations are written by hand, and a test compares them with this file.
+"""
+
+from collections.abc import Iterable
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Computed,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from flowforge_core.states import RunState, StepState
+from flowforge_shared.database import Base
+
+EVENT_TYPES = (
+    "run_created",
+    "run_started",
+    "run_cancelled",
+    "step_started",
+    "step_succeeded",
+    "step_failed",
+    "step_lost",
+)
+ATTEMPT_OUTCOMES = ("succeeded", "failed", "lost", "cancelled")
+
+Timestamp = DateTime(timezone=True)
+# Sorted by bytes, so that the order never depends on the language settings of the server.
+Key = Text(collation="C")
+
+
+def _one_of(column: str, values: Iterable[str]) -> str:
+    return f"{column} IN ({', '.join(f"'{value}'" for value in values)})"
+
+
+class Workflow(Base):
+    """A workflow with its draft. The draft is a complete definition with the next version."""
+
+    __tablename__ = "workflows"
+    __table_args__ = (
+        CheckConstraint("draft ->> 'id' = id::text", "draft_id"),
+        CheckConstraint("revision >= 1", "revision"),
+        Index("ix_workflows_created_at_id", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    # JSON and not JSONB, which would change numbers such as 1e23 and the text.
+    draft: Mapped[dict[str, Any]] = mapped_column(JSON)
+    name: Mapped[str] = mapped_column(Text, Computed("draft ->> 'name'", persisted=True))
+    revision: Mapped[int] = mapped_column(server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    archived_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class WorkflowVersion(Base):
+    """A published version. A trigger refuses every change."""
+
+    __tablename__ = "workflow_versions"
+    __table_args__ = (
+        CheckConstraint("version >= 1", "version"),
+        CheckConstraint(
+            "definition ->> 'id' = workflow_id::text "
+            "AND (definition ->> 'version')::integer = version",
+            "definition_identity",
+        ),
+    )
+
+    workflow_id: Mapped[UUID] = mapped_column(
+        ForeignKey("workflows.id", ondelete="RESTRICT"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON)
+    published_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+class Run(Base):
+    """One execution of a published version."""
+
+    __tablename__ = "runs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workflow_id", "workflow_version"],
+            ["workflow_versions.workflow_id", "workflow_versions.version"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("workflow_id", "idempotency_key"),
+        CheckConstraint(_one_of("state", RunState), "state"),
+        CheckConstraint(
+            "(state IN ('succeeded', 'failed', 'cancelled')) = (finished_at IS NOT NULL)",
+            "finished_at",
+        ),
+        Index("ix_runs_created_at_id", "created_at", "id"),
+        Index("ix_runs_workflow_id_created_at_id", "workflow_id", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    workflow_id: Mapped[UUID]
+    workflow_version: Mapped[int]
+    state: Mapped[str] = mapped_column(Text)
+    input: Mapped[dict[str, Any]] = mapped_column(JSON)
+    idempotency_key: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    finished_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class Step(Base):
+    """The current state of one node in one run."""
+
+    __tablename__ = "steps"
+    __table_args__ = (
+        CheckConstraint(_one_of("state", StepState), "state"),
+        CheckConstraint("attempt >= 0", "attempt"),
+        Index("ix_steps_ready", "dispatched_at", postgresql_where=text("state = 'ready'")),
+    )
+
+    run_id: Mapped[UUID] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    node_id: Mapped[str] = mapped_column(Key, primary_key=True)
+    state: Mapped[str] = mapped_column(Text)
+    attempt: Mapped[int] = mapped_column(server_default=text("0"))
+    # When the step was last sent to a worker: decision 0003. Used from Phase 2.
+    dispatched_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class StepAttempt(Base):
+    """One try to execute a step. Without an outcome it is still open."""
+
+    __tablename__ = "step_attempts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["run_id", "node_id"], ["steps.run_id", "steps.node_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint("attempt >= 1", "attempt"),
+        CheckConstraint(_one_of("outcome", ATTEMPT_OUTCOMES), "outcome"),
+        CheckConstraint("(outcome IS NULL) = (finished_at IS NULL)", "finished_at"),
+        # At most one open attempt for each step, whatever the code does.
+        Index(
+            "uq_step_attempts_open",
+            "run_id",
+            "node_id",
+            unique=True,
+            postgresql_where=text("outcome IS NULL"),
+        ),
+    )
+
+    run_id: Mapped[UUID] = mapped_column(primary_key=True)
+    node_id: Mapped[str] = mapped_column(Key, primary_key=True)
+    attempt: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    outcome: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(Timestamp)
+    finished_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class StepOutput(Base):
+    """What a successful step sent to one output port. No row: the port wasn't used."""
+
+    __tablename__ = "step_outputs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["run_id", "node_id"], ["steps.run_id", "steps.node_id"], ondelete="CASCADE"
+        ),
+    )
+
+    run_id: Mapped[UUID] = mapped_column(primary_key=True)
+    node_id: Mapped[str] = mapped_column(Key, primary_key=True)
+    port: Mapped[str] = mapped_column(Key, primary_key=True)
+    data: Mapped[Any] = mapped_column(JSON, nullable=False)
+
+
+class RunEvent(Base):
+    """What happened in a run, in order. History only: the state is in the other tables."""
+
+    __tablename__ = "run_events"
+    __table_args__ = (
+        ForeignKeyConstraint(["run_id"], ["runs.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["run_id", "node_id"],
+            ["steps.run_id", "steps.node_id"],
+            name="fk_run_events_step",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("sequence >= 1", "sequence"),
+        CheckConstraint(_one_of("type", EVENT_TYPES), "type"),
+        CheckConstraint(
+            "(type LIKE 'step%') = (node_id IS NOT NULL) AND (node_id IS NULL) = (attempt IS NULL)",
+            "step",
+        ),
+    )
+
+    run_id: Mapped[UUID] = mapped_column(primary_key=True)
+    sequence: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    type: Mapped[str] = mapped_column(Text)
+    node_id: Mapped[str | None] = mapped_column(Key)
+    attempt: Mapped[int | None]
+    occurred_at: Mapped[datetime] = mapped_column(Timestamp)

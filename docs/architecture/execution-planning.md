@@ -57,7 +57,7 @@ If `is_large` uses `false`, `for_review` is skipped and `join` becomes ready in 
 `parallel_groups` in `graph.py` shows the shape of a workflow: which nodes are at the same distance from a
 start. The engine must not wait for a whole group. Each step starts as soon as its own inputs allow it.
 
-## Contract for Phase 1C
+## Contract for the engine, Phase 1C.2
 
 The engine must:
 
@@ -71,17 +71,19 @@ The engine must:
 7. Call `recover` for running runs after a restart.
 8. Supply times and IDs itself.
 
+`flowforge_shared.runs` already does the saving for 1, 2 and 4: see [run persistence](run-persistence.md).
+
 Attempts match the numbered attempts of [decision 0002](../decisions/0002-postgres-hands-out-work-in-phase-1.md).
 
 ## What later features can build on
 
 | Feature | Already possible | Still needed |
 | --- | --- | --- |
-| Replay | Events and definition give the same decisions again | Saved events and inputs |
-| Checkpoints and recovery | `recover` continues from a saved state | Saved outputs |
+| Replay | Events and definition give the same decisions again | A tool. Events, inputs and definitions are saved. |
+| Checkpoints and recovery | `recover` continues from a saved state | The engine. States and outputs can be saved. |
 | Simulation | Planning runs without executing anything | Example outputs for each node type |
 | Visual debugging | Issues and transitions name nodes and edges. `summarize` explains waiting steps. | An API and the editor |
-| Metrics and costs per node | Every attempt has a number to attach them to | Tables, and a usage field |
+| Metrics and costs per node | Every attempt has a number to attach them to | A usage field in `step_attempts` |
 | AI-generated workflows | JSON Schema, and structured errors to correct them with | The generator |
 | Failure recovery | Failures are separate events | Categories, retries, a waiting state |
 | Comparing versions | Stable IDs and one canonical text | A comparison |

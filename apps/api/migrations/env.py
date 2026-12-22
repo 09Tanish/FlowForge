@@ -5,6 +5,7 @@ import asyncio
 from alembic import context
 from sqlalchemy import Connection, func, select
 
+import flowforge_shared.tables  # noqa: F401 - Alembic compares the models with the database
 from flowforge_shared.config import Settings, load_settings
 from flowforge_shared.database import Base, create_engine
 from flowforge_shared.logging import configure_logging

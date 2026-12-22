@@ -1,0 +1,207 @@
+# Database schema
+
+Seven tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and migration `0002`
+creates it. A test compares every column, constraint and index of the two. The reasons are in
+[decision 0007](../decisions/0007-persistence.md).
+
+```mermaid
+erDiagram
+  workflows ||--o{ workflow_versions : "publishes"
+  workflow_versions ||--o{ runs : "is executed by"
+  runs ||--|{ steps : "has"
+  steps ||--o{ step_attempts : "is tried in"
+  steps ||--o{ step_outputs : "produced"
+  runs ||--|{ run_events : "recorded"
+  steps |o--o{ run_events : "is named in"
+
+  workflows {
+    uuid id PK
+    json draft
+    text name "generated from draft"
+    int revision
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz archived_at "null: active"
+  }
+  workflow_versions {
+    uuid workflow_id PK, FK
+    int version PK
+    json definition "never changes"
+    timestamptz published_at
+  }
+  runs {
+    uuid id PK
+    uuid workflow_id FK
+    int workflow_version FK
+    text state
+    json input
+    text idempotency_key
+    timestamptz created_at
+    timestamptz started_at
+    timestamptz finished_at
+  }
+  steps {
+    uuid run_id PK, FK
+    text node_id PK
+    text state
+    int attempt
+    timestamptz dispatched_at
+  }
+  step_attempts {
+    uuid run_id PK, FK
+    text node_id PK, FK
+    int attempt PK
+    text outcome "null: open"
+    timestamptz started_at
+    timestamptz finished_at
+  }
+  step_outputs {
+    uuid run_id PK, FK
+    text node_id PK, FK
+    text port PK
+    json data
+  }
+  run_events {
+    uuid run_id PK, FK
+    int sequence PK
+    text type
+    text node_id FK
+    int attempt
+    timestamptz occurred_at
+  }
+```
+
+## Which table is right?
+
+Each fact has one home, so two tables can't disagree about it.
+
+| Question | Only answered by |
+| --- | --- |
+| What does the draft contain? Which version comes next? | `workflows.draft` |
+| What did a run execute? | `workflow_versions.definition` |
+| What is the state of a run or step now? | `runs.state`, `steps.state`, `steps.attempt` |
+| Which ports did a step use, and what did it send? | `step_outputs` |
+| When did an attempt begin and end, and how? | `step_attempts` |
+| In which order did things happen? | `run_events`. History only: nothing is decided from it. |
+
+`workflows.name` is a generated column: PostgreSQL copies it from the draft, so lists don't read drafts.
+
+## Tables
+
+Columns can't be null unless the diagram or this text says so. Times have a time zone. Who writes a table
+in which transaction is in [transaction boundaries](transaction-boundaries.md).
+
+### `workflows`
+
+A workflow and its one editable draft.
+
+| | |
+| --- | --- |
+| Primary key | `id` |
+| Checks | `draft_id`: the draft carries the ID of its row. `revision` is at least 1. |
+| Index | `(created_at, id)` for the list |
+| Written by | Create, update, publish, archive. One row each time, locked first. |
+| Kept | For good. A workflow with a published version can't be deleted. |
+
+`revision` goes up with every change and protects against lost updates: see
+[workflow persistence](workflow-persistence.md).
+
+### `workflow_versions`
+
+Published versions. The trigger `workflow_versions_never_change` refuses every update, delete and truncate,
+also by hand.
+
+| | |
+| --- | --- |
+| Primary key | `(workflow_id, version)`, so a number can't be used twice |
+| Foreign key | `workflow_id` → `workflows`, deletion refused |
+| Checks | `version` is at least 1. `definition_identity`: the definition carries the ID and version of its row. |
+| Written by | Publish |
+| Kept | For good |
+
+### `runs`
+
+| | |
+| --- | --- |
+| Primary key | `id` |
+| Foreign key | `(workflow_id, workflow_version)` → `workflow_versions`, deletion refused |
+| Unique | `(workflow_id, idempotency_key)`: one run for each request, however often it is repeated |
+| Checks | `state` is one of the core's run states. `finished_at` is set exactly when the run has ended. |
+| Indexes | `(created_at, id)` and `(workflow_id, created_at, id)` for the lists |
+| Written by | Creating a run, and every event that changes its state |
+| Kept | Until someone deletes it. Nothing deletes runs yet. |
+
+`started_at` and `finished_at` are null until then.
+
+### `steps`
+
+The current state of each node in a run. All rows exist from the start, so a missing one is an error.
+
+| | |
+| --- | --- |
+| Primary key | `(run_id, node_id)` |
+| Foreign key | `run_id` → `runs`, deleted with the run |
+| Checks | `state` is one of the core's step states. `attempt` isn't negative. |
+| Index | `ready`: `dispatched_at`, only for ready steps. For claiming in Phase 1C.2 and the sweep of [0003](../decisions/0003-step-row-records-dispatch.md). |
+| Written by | Creating a run, then only the steps that an event changes |
+| Kept | As long as the run |
+
+`dispatched_at` is when the step was last sent to a worker, and null if never. It is reset when a step
+becomes ready again. Nothing sends steps before Phase 2. There is no other table for sending, as 0003 decided.
+
+### `step_attempts`
+
+| | |
+| --- | --- |
+| Primary key | `(run_id, node_id, attempt)` |
+| Foreign key | `(run_id, node_id)` → `steps`, deleted with the run |
+| Unique | `open`: at most one attempt without an outcome for each step |
+| Checks | `attempt` is at least 1. `outcome` is succeeded, failed, lost or cancelled. `finished_at` is set exactly when there is an outcome. |
+| Written by | `StepStarted` adds a row. The end of the attempt completes it. |
+| Kept | As long as the run |
+
+### `step_outputs`
+
+What a successful step sent, one row for each port it used. **No row means the port wasn't used**, which is
+different from the value `null`. The data is in its own table so that decisions can read which ports were used
+without loading it.
+
+| | |
+| --- | --- |
+| Primary key | `(run_id, node_id, port)`, so an accepted output can't be added twice |
+| Foreign key | `(run_id, node_id)` → `steps`, deleted with the run |
+| Written by | `StepSucceeded`, together with the new state |
+| Kept | As long as the run |
+
+### `run_events`
+
+| | |
+| --- | --- |
+| Primary key | `(run_id, sequence)`. Numbers start at 1 without gaps, because the run is locked. |
+| Foreign keys | `run_id` → `runs` and `(run_id, node_id)` → `steps`, deleted with the run |
+| Checks | `type` is a known event. `step`: events about steps have a node and an attempt, others have neither. |
+| Written by | Creating a run, and every accepted event. Ignored events aren't recorded. |
+| Kept | As long as the run |
+
+Events hold no data and no error text.
+
+## Choices
+
+- **`json`, not `jsonb`.** `jsonb` reorders keys and rewrites numbers: `1e23` would come back as a long
+  integer, and `-0.0` as `0.0`. With `json` the canonical text of the core is kept exactly. The price is that
+  searching inside documents is slow. Nothing does that.
+- **Node IDs and ports are sorted by bytes** (`COLLATE "C"`), so the order never depends on the server's
+  language.
+- **Text with checks instead of enum types.** Adding a value to a check is one ordinary migration that can be
+  undone.
+- **IDs are random UUIDs.** They reveal neither how many workflows exist nor their order.
+
+## Migrations
+
+| | |
+| --- | --- |
+| `0001` | Empty baseline |
+| `0002` | Everything above. **Its downgrade deletes all workflows and runs.** |
+
+Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
+wait for each other. An upgrade from `0001` keeps other tables and data.

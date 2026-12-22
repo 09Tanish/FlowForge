@@ -28,9 +28,10 @@ data.**
 | `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
 | `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, readiness check and closing a connection. Default 2. |
+| `DATABASE_TIMEOUT_SECONDS` | Limit for the work of one API request in PostgreSQL, including waiting for a lock. Default 10. |
 | `SHUTDOWN_TIMEOUT_SECONDS` | Time for open requests to finish. Default 10. |
 
-Compose doesn't pass on the last two, so containers use the defaults. If you change `WEB_PORT`, also
+Compose doesn't pass on the last three, so containers use the defaults. If you change `WEB_PORT`, also
 change `CORS_ORIGINS`. If you change `API_PORT`, also change `NEXT_PUBLIC_API_URL`.
 
 PostgreSQL reads its password only when its volume is first created. Changing `POSTGRES_PASSWORD` later

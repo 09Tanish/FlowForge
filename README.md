@@ -3,9 +3,9 @@
 A distributed workflow automation platform with its own orchestration and execution engine. It is
 built in six reviewed phases.
 
-**Current state: Phase 1 has begun.** There is an API with health checks, a web interface that
-shows live system status, a migrated database, and tests. **FlowForge can't run workflows yet.** See
-the [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
+**Current state: Phase 1 is in progress.** The API saves, validates and publishes workflows, and accepts
+runs. The web interface shows live system status. **FlowForge can't execute workflows yet**: a run stays
+pending. See the [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
 
 ## Run it
 
@@ -37,7 +37,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 | `apps/web`          | Next.js interface                                              |
 | `services/`         | Planned orchestrator, worker and scheduler (descriptions only) |
 | `packages/core`     | Workflow format and rules, without a database                  |
-| `packages/shared`   | Settings, logging and database access for every Python process |
+| `packages/shared`   | Settings, logging, tables and run storage for every Python process |
 | `infrastructure/`   | Planned monitoring configuration                               |
 | `tests/integration` | Tests against real PostgreSQL and Redis containers             |
 | `tests/e2e`         | Browser tests against the full stack                           |
@@ -54,6 +54,9 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 - [Execution planning](docs/architecture/execution-planning.md), [state machines](docs/architecture/state-machines.md),
   [branches and failures](docs/architecture/failure-semantics.md)
 - [Core benchmark](docs/benchmarks/phase-1b.md)
+- [Database schema](docs/architecture/database-schema.md), [workflow persistence](docs/architecture/workflow-persistence.md),
+  [run persistence](docs/architecture/run-persistence.md), [transactions](docs/architecture/transaction-boundaries.md)
+- [Workflows API](docs/api/workflows.md) and [runs API](docs/api/runs.md)
 - [Technology decisions](docs/architecture/technology-decisions.md)
 - [Setup](docs/development/setup.md), [testing](docs/development/testing.md) and
   [contributing](docs/development/contributing.md)

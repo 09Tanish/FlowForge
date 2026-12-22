@@ -1,9 +1,10 @@
-"""PostgreSQL connectivity and the declarative base for future models."""
+"""PostgreSQL connectivity and the declarative base of the tables."""
 
 from sqlalchemy import MetaData, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
+from flowforge_core.serialization import canonical_json
 from flowforge_shared.config import Settings
 
 
@@ -26,6 +27,7 @@ def create_engine(settings: Settings) -> AsyncEngine:
         settings.database_url,
         pool_pre_ping=True,
         hide_parameters=True,
+        json_serializer=canonical_json,
         connect_args={"timeout": settings.dependency_timeout_seconds},
     )
 
