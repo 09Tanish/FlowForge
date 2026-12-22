@@ -94,7 +94,7 @@ def test_settings_point_to_the_field_and_do_not_repeat_the_value() -> None:
 
 
 def test_connections_of_an_ambiguous_node_are_not_judged() -> None:
-    value = document("a:start b:branch b:start c", "a>b", "b.yes>c")
+    value = document("a:start b:branch b c", "a>b", "b>c")
     assert found(value) == [("duplicate_node_id", "/nodes/2/id")]
 
 
