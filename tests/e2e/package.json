@@ -1,0 +1,14 @@
+{
+  "name": "flowforge-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^24.19.5",
+    "typescript": "^6.0.3"
+  }
+}

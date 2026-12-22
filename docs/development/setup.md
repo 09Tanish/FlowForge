@@ -1,0 +1,84 @@
+# Setup
+
+## Everything in Docker
+
+You need Docker Engine 25 or newer with Compose v2.
+Current Docker Desktop versions include both.
+
+```bash
+cp .env.example .env
+```
+
+```bash
+docker compose up --build
+```
+
+The start order is PostgreSQL and Redis, then migrations, the API and the web interface. Data is kept
+in Docker volumes. `docker compose down` keeps them. **`docker compose down --volumes` deletes the
+data.**
+
+## Settings
+
+| Variable | Meaning |
+| --- | --- |
+| `ENVIRONMENT` | `development`, `test` or `production`. Production refuses the example passwords. |
+| `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `API_PORT`, `WEB_PORT` | Ports on your machine |
+| `CORS_ORIGINS` | Browser origins that may call the API, separated by commas. No trailing slash. |
+| `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
+| `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
+| `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt and readiness check. Default 2. |
+| `SHUTDOWN_TIMEOUT_SECONDS` | Time for open requests to finish. Default 10. |
+
+Compose doesn't pass on the last two, so containers use the defaults. If you change `WEB_PORT`, also
+change `CORS_ORIGINS`. If you change `API_PORT`, also change `NEXT_PUBLIC_API_URL`.
+
+PostgreSQL reads its password only when its volume is first created. Changing `POSTGRES_PASSWORD` later
+needs either an `ALTER ROLE` or a new volume.
+
+An invalid setting stops the API at once, with a log line that names the setting and not its value.
+
+## Running the apps outside Docker
+
+You need [uv](https://docs.astral.sh/uv/) and Node.js 24. Start only the data services:
+
+```bash
+docker compose up -d --wait postgres redis
+```
+
+API, from `apps/api`:
+
+```bash
+uv sync
+```
+
+```bash
+uv run --env-file ../../.env alembic upgrade head
+```
+
+```bash
+uv run --env-file ../../.env uvicorn flowforge_api.main:create_app --factory --reload --no-access-log
+```
+
+Web, from `apps/web`:
+
+```bash
+npm ci
+```
+
+```bash
+npm run dev
+```
+
+The web app outside Docker uses `http://localhost:8000` unless `NEXT_PUBLIC_API_URL` is set in the
+shell or in `apps/web/.env.local`.
+
+## Adding a migration
+
+From `apps/api`, once a model has changed:
+
+```bash
+uv run --env-file ../../.env alembic revision --autogenerate --rev-id 0002 -m "describe the change"
+```
+
+Read the result before you commit it, and import new model modules in `migrations/env.py`.

@@ -1,0 +1,9 @@
+node_modules
+.next
+next-env.d.ts
+tests
+vitest.config.mts
+*.tsbuildinfo
+.env*
+Dockerfile
+.dockerignore

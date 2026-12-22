@@ -1,3 +1,53 @@
 # FlowForge
 
-A distributed workflow automation platform. Development happens in reviewed phases.
+A distributed workflow automation platform with its own orchestration and execution engine. It is
+built in six reviewed phases.
+
+**Current state: Phase 0, the foundation.** There is an API with health checks, a web interface that
+shows live system status, a migrated database, and tests. **FlowForge can't run workflows yet.** See
+the [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
+
+## Run it
+
+You need Docker Engine 25 or newer with Compose v2.
+Current Docker Desktop versions include both.
+
+```bash
+cp .env.example .env
+```
+
+```bash
+docker compose up --build
+```
+
+| What              | Where                                 |
+| ----------------- | ------------------------------------- |
+| Web interface     | http://localhost:3000                 |
+| API documentation | http://localhost:8000/docs            |
+| Liveness          | http://localhost:8000/api/v1/health   |
+| Readiness         | http://localhost:8000/api/v1/ready    |
+
+If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) explains each setting.
+
+## Repository
+
+| Path                | Contents                                                       |
+| ------------------- | -------------------------------------------------------------- |
+| `apps/api`          | FastAPI application and database migrations                    |
+| `apps/web`          | Next.js interface                                              |
+| `services/`         | Planned orchestrator, worker and scheduler (descriptions only) |
+| `packages/shared`   | Planned home for code used by several services                 |
+| `infrastructure/`   | Planned monitoring configuration                               |
+| `tests/integration` | Tests against real PostgreSQL and Redis containers             |
+| `tests/e2e`         | Browser tests against the full stack                           |
+| `docs/`             | Architecture, decisions and development guides                 |
+
+## Documentation
+
+- [System overview](docs/architecture/system-overview.md)
+- [Service responsibilities](docs/architecture/service-responsibilities.md)
+- [Data flow](docs/architecture/data-flow.md)
+- [Technology decisions](docs/architecture/technology-decisions.md)
+- [Setup](docs/development/setup.md), [testing](docs/development/testing.md) and
+  [contributing](docs/development/contributing.md)
+- [Known issues](docs/KNOWN_ISSUES.md)
