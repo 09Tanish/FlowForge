@@ -51,7 +51,27 @@ test("keeps the chosen theme after a reload", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 
-test("works on a phone-sized screen", async ({ page }) => {
+for (const width of [360, 768, 1024, 1280]) {
+  test(`fits a screen ${width} pixels wide, healthy or not`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const expectNoOverflow = async () => {
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBe(0);
+    };
+    await page.goto("/");
+    await expect(page.getByText("System healthy")).toBeVisible();
+    await expectNoOverflow();
+    // The longest status texts appear when the API is down.
+    await page.route("**/api/v1/**", (route) => route.abort());
+    await page.reload();
+    await expect(page.getByText("isn't answering")).toBeVisible();
+    await expectNoOverflow();
+  });
+}
+
+test("has a working menu on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/");
   await page.getByRole("button", { name: "Menu" }).click();
@@ -60,8 +80,4 @@ test("works on a phone-sized screen", async ({ page }) => {
     .getByRole("link", { name: "Settings" })
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(overflow).toBe(0);
 });

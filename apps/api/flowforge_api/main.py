@@ -1,7 +1,8 @@
 """Application factory."""
 
+import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 
@@ -21,6 +22,15 @@ API_V1_PREFIX = "/api/v1"
 logger = logging.getLogger(__name__)
 
 
+async def _close(name: str, closing: Awaitable[None], timeout_seconds: float) -> None:
+    """Close one connection. A dependency that fails or hangs must not block the shutdown."""
+    try:
+        async with asyncio.timeout(timeout_seconds):
+            await closing
+    except Exception:
+        logger.exception("Connection did not close cleanly", extra={"dependency": name})
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
@@ -30,11 +40,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        try:
-            await app.state.redis.aclose()
-        finally:
-            await app.state.engine.dispose()
-        logger.info("API stopped, connections closed")
+        limit = settings.dependency_timeout_seconds
+        await asyncio.gather(
+            _close("redis", app.state.redis.aclose(), limit),
+            _close("postgres", app.state.engine.dispose(), limit),
+        )
+        logger.info("API stopped")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

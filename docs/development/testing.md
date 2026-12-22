@@ -2,9 +2,9 @@
 
 | Suite | Needs | Covers |
 | --- | --- | --- |
-| `apps/api/tests` | Nothing | Endpoints, configuration, errors, logging, request IDs, CORS |
+| `apps/api/tests` | Nothing | Endpoints, configuration, errors, logging, timeouts, request IDs, CORS |
 | `apps/web/tests` | Nothing | Rendering, navigation, API client, loading and error states |
-| `tests/integration` | Docker | Real connections, migrations, outage and recovery, shutdown |
+| `tests/integration` | Docker | Real connections, migrations, stopped and hung dependencies, recovery, shutdown |
 | `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens |
 
 ## Backend, from `apps/api`
@@ -28,8 +28,8 @@ uv run pytest -c pyproject.toml ../../tests/integration
 ```
 
 This builds the API image and starts a separate Compose project, `flowforge-test`, on ports 15433,
-16380 and 18000. It removes that project and its volumes afterwards. Your development data isn't
-touched. The tests really stop and restart PostgreSQL and Redis.
+16380 and 18000. It removes that project and its volumes afterwards. Your development data,
+containers and image aren't touched. The tests really stop, restart and freeze PostgreSQL and Redis.
 
 ## Frontend, from `apps/web`
 

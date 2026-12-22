@@ -27,7 +27,7 @@ data.**
 | `CORS_ORIGINS` | Browser origins that may call the API, separated by commas. No trailing slash. |
 | `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
-| `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt and readiness check. Default 2. |
+| `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, readiness check and closing a connection. Default 2. |
 | `SHUTDOWN_TIMEOUT_SECONDS` | Time for open requests to finish. Default 10. |
 
 Compose doesn't pass on the last two, so containers use the defaults. If you change `WEB_PORT`, also

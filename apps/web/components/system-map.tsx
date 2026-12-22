@@ -37,7 +37,7 @@ function Link({ state }: { state: State }) {
   return (
     <div
       aria-hidden
-      className={`ml-6 h-5 border-l-2 md:ml-0 md:h-0 md:w-10 md:self-center md:border-t-2 md:border-l-0 ${look}`}
+      className={`ml-6 h-5 border-l-2 lg:ml-0 lg:h-0 lg:w-10 lg:self-center lg:border-t-2 lg:border-l-0 ${look}`}
     />
   );
 }
@@ -45,11 +45,11 @@ function Link({ state }: { state: State }) {
 export function SystemMap() {
   const { api, postgres, redis } = useSystemStatus();
   return (
-    <div className="grid md:grid-cols-[1fr_auto_1fr_auto]">
+    <div className="grid lg:grid-cols-[1fr_auto_1fr_auto]">
       <Node icon={Monitor} name="This browser" role="Shows the interface" state="ok" />
       <Link state={api} />
       <Node icon={Server} name="API" role="Answers every request" state={api} />
-      <div className="grid md:grid-cols-[auto_minmax(13rem,1fr)] md:gap-y-4">
+      <div className="grid lg:grid-cols-[auto_minmax(13rem,1fr)] lg:gap-y-4">
         <Link state={postgres} />
         <Node icon={Database} name="PostgreSQL" role="Keeps all data" state={postgres} />
         <Link state={redis} />

@@ -49,7 +49,8 @@ Don't change these silently. A change needs the owner's agreement and a record i
 - All settings go through `Settings` in `config.py`. Add new ones to `.env.example` and, for
   containers, `docker-compose.yml`.
 - Errors use the shape in `errors.py`. Never put a secret, stack trace or exception message in a
-  response or log. Logs carry the exception's type and location.
+  response or log. Logs carry the exception's type and the places in our code it
+  passed through. Log with `logger.exception`, and the formatter does the rest.
 - API routes live under `/api/v1`. A breaking change needs a new version.
 - Every schema change is a migration with a working downgrade. Never edit a merged migration.
 - The interface never shows invented data, and says so when something isn't built.

@@ -92,8 +92,8 @@ async def test_unhandled_errors_hide_details(
     assert "hunter2" not in response.text + output
     assert "Traceback" not in output
     error = next(e for e in map(json.loads, output.splitlines()) if e["level"] == "ERROR")
-    assert error["error_type"] == "RuntimeError"
-    assert "test_app.py" in error["error_location"]
+    assert error["error"]["type"] == "RuntimeError"
+    assert "test_app.py" in error["error"]["frames"][-1]
     assert error["request_id"] == response.headers["x-request-id"]
 
 
@@ -109,21 +109,3 @@ async def test_openapi_documents_both_endpoints(client: AsyncClient) -> None:
     assert schema["paths"].keys() == {"/api/v1/health", "/api/v1/ready"}
     assert "503" in schema["paths"]["/api/v1/ready"]["get"]["responses"]
     assert (await client.get("/docs")).status_code == 200
-
-
-async def test_shutdown_closes_connections(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
-    closed: list[str] = []
-
-    async def close_redis(_: object) -> None:
-        closed.append("redis")
-        raise ConnectionError
-
-    async def close_engine(_: object) -> None:
-        closed.append("postgres")
-
-    monkeypatch.setattr("redis.asyncio.Redis.aclose", close_redis)
-    monkeypatch.setattr("sqlalchemy.ext.asyncio.AsyncEngine.dispose", close_engine)
-    with pytest.raises(ConnectionError):
-        async with app.router.lifespan_context(app):
-            pass
-    assert closed == ["redis", "postgres"]

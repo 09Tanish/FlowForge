@@ -21,8 +21,9 @@ The core architecture decision has its own record:
 - **Migrations run in their own container**, not when the API starts. Several API copies then can't
   race, and a failed migration stops the release.
 - **An empty baseline migration.** It proves the tooling without guessing at Phase 1 tables.
-- **No stack traces in logs**, only exception type and location. Traces and messages can carry
-  credentials.
+- **No stack traces or exception messages in logs**, because they can carry credentials. An error is
+  logged as its type and the places in FlowForge code it passed through, with the same for its causes.
+  This also covers startup, shutdown and migrations.
 - **The browser calls the API directly.** The address is compiled into the web image, so changing it
   needs a rebuild.
 - **The font is an npm package**, so a build doesn't depend on a font service.

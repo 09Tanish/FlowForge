@@ -22,6 +22,9 @@ class RequestContextMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "lifespan":
+            await self._run_lifespan(scope, receive, send)
+            return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -59,3 +62,14 @@ class RequestContextMiddleware:
                 },
             )
             request_id_var.reset(token)
+
+    async def _run_lifespan(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_without_trace(message: Message) -> None:
+            # Starlette puts a formatted stack trace in "message", which the server would log.
+            await send({"type": message["type"]})
+
+        try:
+            await self.app(scope, receive, send_without_trace)
+        except Exception:
+            logger.exception("Startup or shutdown failed")
+            raise
