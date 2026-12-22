@@ -2,29 +2,34 @@
 
 | Suite | Needs | Covers |
 | --- | --- | --- |
+| `packages/shared/tests` | Nothing | Logging of failures outside a request |
 | `apps/api/tests` | Nothing | Endpoints, configuration, errors, logging, timeouts, request IDs, CORS |
 | `apps/web/tests` | Nothing | Rendering, navigation, API client, loading and error states |
-| `tests/integration` | Docker | Real connections, migrations, stopped and hung dependencies, recovery, shutdown |
+| `tests/integration` | Docker | Real connections, migrations, simultaneous upgrades, stopped and hung dependencies, recovery, shutdown |
 | `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens |
 
-## Backend, from `apps/api`
+## Python, from the root
 
 ```bash
-uv run ruff check ../.. && uv run ruff format --check ../..
+uv run ruff check .
 ```
 
 ```bash
-uv run mypy flowforge_api migrations tests
+uv run ruff format --check .
+```
+
+```bash
+uv run mypy
 ```
 
 ```bash
 uv run pytest
 ```
 
-## Integration, from `apps/api`
+## Integration, from the root
 
 ```bash
-uv run pytest -c pyproject.toml ../../tests/integration
+uv run pytest tests/integration
 ```
 
 This builds the API image and starts a separate Compose project, `flowforge-test`, on ports 15433,
@@ -34,7 +39,19 @@ containers and image aren't touched. The tests really stop, restart and freeze P
 ## Frontend, from `apps/web`
 
 ```bash
-npm run lint && npm run format:check && npm run typecheck && npm test
+npm run lint
+```
+
+```bash
+npm run format:check
+```
+
+```bash
+npm run typecheck
+```
+
+```bash
+npm test
 ```
 
 ## End-to-end
@@ -49,6 +66,10 @@ Then from `tests/e2e`:
 
 ```bash
 npm ci
+```
+
+```bash
+npm run typecheck
 ```
 
 ```bash

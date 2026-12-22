@@ -2,8 +2,9 @@ import json
 
 import pytest
 
-from flowforge_api.config import Settings, load_settings
-from flowforge_api.logging import configure_logging
+from flowforge_api.config import ApiSettings
+from flowforge_shared.config import load_settings
+from flowforge_shared.logging import configure_logging
 
 VALID = {
     "POSTGRES_HOST": "db",
@@ -17,7 +18,7 @@ VALID = {
 
 @pytest.fixture(autouse=True)
 def environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in Settings.model_fields:
+    for name in ApiSettings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
     for name, value in VALID.items():
         monkeypatch.setenv(name, value)
@@ -25,7 +26,7 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_reads_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000, https://app.example.com")
-    settings = load_settings()
+    settings = load_settings(ApiSettings)
     assert settings.cors_origins == ("http://localhost:3000", "https://app.example.com")
     assert settings.database_url.password == "p@ss/w:rd"
     assert "p%40ss%2Fw%3Ard@db:5432/flowforge" in settings.database_url.render_as_string(False)
@@ -53,7 +54,7 @@ def test_rejects_invalid_values(
     monkeypatch.setenv(name, value)
     configure_logging()
     with pytest.raises(SystemExit) as stopped:
-        load_settings()
+        load_settings(ApiSettings)
     assert stopped.value.code == 1
     (problem,) = json.loads(capsys.readouterr().out)["problems"]
     assert problem.startswith(f"{name}: ")
@@ -65,7 +66,7 @@ def test_rejects_a_missing_value_without_leaking_others(
     monkeypatch.delenv("POSTGRES_HOST")
     configure_logging()
     with pytest.raises(SystemExit):
-        load_settings()
+        load_settings(ApiSettings)
     output = capsys.readouterr().out
     assert "POSTGRES_HOST" in output
     assert "p@ss" not in output
@@ -75,9 +76,9 @@ def test_refuses_example_passwords_in_production(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("REDIS_PASSWORD", "flowforge_dev_only")
-    assert load_settings().environment == "development"
+    assert load_settings(ApiSettings).environment == "development"
     monkeypatch.setenv("ENVIRONMENT", "production")
     configure_logging()
     with pytest.raises(SystemExit):
-        load_settings()
+        load_settings(ApiSettings)
     assert "flowforge_dev_only" not in capsys.readouterr().out

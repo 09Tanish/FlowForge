@@ -5,16 +5,17 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: none active
+## Current phase: 1 (core workflow execution engine)
 
-Phase 0 is accepted and merged: see `docs/acceptance/phase-0-acceptance.md`. The architecture
-of Phase 1 is decided in `docs/decisions/0002` to `0005`, but the owner hasn't approved its start. Don't
-write Phase 1 code before then.
+The owner approved the start on 2026-12-22. The architecture is in `docs/decisions/0002` to `0005`. The
+phase has three pull requests: groundwork, core rules, engine. `docs/PROJECT_STATUS.md` says which is
+current. Wait for the owner to merge one before starting the next.
 
 **Phase approval policy**
 
 - Work only on the current phase. Never start the next one without the owner's explicit approval.
-- Each phase has its own branch, `phase-N-<topic>`, and one pull request to `main`.
+- Branches are named `phase-N-<topic>`. A phase may have several pull requests to `main`, if the owner
+  agreed to the split.
 - Never merge a pull request. The owner does that.
 - On approval of a new phase, update this section, `docs/ROADMAP.md` and `docs/PROJECT_STATUS.md`.
 
@@ -43,22 +44,23 @@ Don't change these silently. A change needs the owner's agreement and a record i
 
 Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 
-- F-09, a lock for concurrent migrations: before the first application table.
-- F-15, safe logging of failed background work: before the first background task or thread.
 - F-17, explicit Redis retries: before Redis carries any work.
 
 ## Layout
 
+- `packages/shared`: settings, logging and database access for every Python process.
+- `packages/core`: comes with the next pull request of Phase 1.
 - `apps/api/flowforge_api`: the API. `apps/api/migrations`: Alembic.
 - `apps/web`: `app/` routes, `components/`, `lib/api.ts` (the only place that calls the API).
-- `services/*`, `packages/*`, `infrastructure/*`: descriptions only until their phase.
+- `services/*`, `infrastructure/*`: descriptions only until their phase.
 - `tests/integration` (Docker required) and `tests/e2e` (running stack required).
 
 ## Coding standards
 
 - Write the smallest complete change. Add an abstraction when a second user of it exists.
 - Python is fully typed (`mypy --strict`). TypeScript is strict, without `any`.
-- All settings go through `Settings` in `config.py`. Add new ones to `.env.example` and, for
+- Settings that every process needs are in `Settings` in `packages/shared`. A process adds its own in a
+  subclass, such as `ApiSettings`. Add new ones to `.env.example` and, for
   containers, `docker-compose.yml`.
 - Errors use the shape in `errors.py`. Never put a secret, stack trace or exception message in a
   response or log. Logs carry the exception's type and the places in our code it
@@ -77,28 +79,36 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 
 ## Commands
 
-From `apps/api`:
+Python, from the root:
 
 ```bash
 uv sync
-uv run ruff check ../.. && uv run ruff format --check ../..
-uv run mypy flowforge_api migrations tests
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
 uv run pytest
-uv run pytest -c pyproject.toml ../../tests/integration
+uv run pytest tests/integration
 ```
 
 From `apps/web`:
 
 ```bash
 npm ci
-npm run lint && npm run format:check && npm run typecheck && npm test
+npm run lint
+npm run format:check
+npm run typecheck
+npm test
 ```
 
 From the root, then `tests/e2e`:
 
 ```bash
 docker compose up --build --wait
-cd tests/e2e && npm ci && npx playwright install chromium && npm test
+cd tests/e2e
+npm ci
+npm run typecheck
+npx playwright install chromium
+npm test
 ```
 
 ## Documentation rules

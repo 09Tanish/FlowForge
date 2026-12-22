@@ -2,14 +2,15 @@
 
 import uvicorn
 
-from flowforge_api.config import load_settings
-from flowforge_api.logging import configure_logging
+from flowforge_api.config import ApiSettings
 from flowforge_api.main import create_app
+from flowforge_shared.config import load_settings
+from flowforge_shared.logging import configure_logging
 
 
 def main() -> None:
     configure_logging()
-    settings = load_settings()
+    settings = load_settings(ApiSettings)
     uvicorn.run(
         create_app(settings),
         host=settings.api_host,

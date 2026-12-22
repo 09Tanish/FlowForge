@@ -10,12 +10,13 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from flowforge_api import health
-from flowforge_api.config import Settings, load_settings
-from flowforge_api.database import create_engine
+from flowforge_api.config import ApiSettings
 from flowforge_api.errors import ErrorResponse, register_error_handlers
-from flowforge_api.logging import configure_logging
 from flowforge_api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
 from flowforge_api.redis import create_redis
+from flowforge_shared.config import load_settings
+from flowforge_shared.database import create_engine
+from flowforge_shared.logging import configure_logging
 
 API_V1_PREFIX = "/api/v1"
 
@@ -33,7 +34,7 @@ async def _close(name: str, closing: Awaitable[None], timeout_seconds: float) ->
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings: Settings = app.state.settings
+    settings: ApiSettings = app.state.settings
     app.state.engine = create_engine(settings)
     app.state.redis = create_redis(settings)
     logger.info("API started", extra={"environment": settings.environment, "version": app.version})
@@ -48,10 +49,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("API stopped")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: ApiSettings | None = None) -> FastAPI:
     if settings is None:
         configure_logging()  # So that a configuration error is logged as JSON too.
-        settings = load_settings()
+        settings = load_settings(ApiSettings)
     configure_logging(settings.log_level)
 
     app = FastAPI(

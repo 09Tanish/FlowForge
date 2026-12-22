@@ -52,7 +52,9 @@ services:
   # The image name includes the project, so that another project can't replace it.
   migrate:
     image: ${COMPOSE_PROJECT_NAME}-api
-    build: ./apps/api
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
     command: ["alembic", "upgrade", "head"]
     environment: *api-environment
     depends_on:
@@ -61,7 +63,9 @@ services:
 
   api:
     image: ${COMPOSE_PROJECT_NAME}-api
-    build: ./apps/api
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
     restart: unless-stopped
     environment: *api-environment
     ports:

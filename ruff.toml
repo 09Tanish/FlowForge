@@ -1,6 +1,6 @@
 line-length = 100
 target-version = "py313"
-src = ["apps/api"]
+src = ["apps/api", "packages/shared"]
 
 [lint]
 select = ["ASYNC", "B", "E", "F", "I", "N", "PL", "RUF", "S", "SIM", "UP", "W"]

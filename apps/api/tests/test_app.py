@@ -4,7 +4,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
-from flowforge_api.logging import configure_logging
+from flowforge_shared.logging import configure_logging
 
 from .conftest import ORIGIN, PASSWORD
 

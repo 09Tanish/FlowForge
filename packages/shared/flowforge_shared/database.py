@@ -4,7 +4,7 @@ from sqlalchemy import MetaData, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
-from flowforge_api.config import Settings
+from flowforge_shared.config import Settings
 
 
 class Base(DeclarativeBase):

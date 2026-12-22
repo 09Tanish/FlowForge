@@ -5,7 +5,7 @@ A phase starts only after the owner approves it.
 | Phase | Scope | State |
 | --- | --- | --- |
 | 0 | Architecture and infrastructure foundation | Accepted |
-| 1 | Core workflow execution engine | Not started |
+| 1 | Core workflow execution engine | In progress |
 | 2 | Distributed execution and reliability | Not started |
 | 3 | Visual workflow builder | Not started |
 | 4 | Integrations and advanced automation | Not started |

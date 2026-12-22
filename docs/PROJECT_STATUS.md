@@ -1,12 +1,12 @@
 # Project status
 
-**Phase 0 is accepted and merged.** Phase 1 has not started. Its architecture is decided, and it
-needs the owner's approval to start.
+**Phase 0 is accepted. Phase 1 is in progress.** The owner approved its start on 2026-12-22.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
-| 1 to 5 | Not started | [Roadmap](ROADMAP.md) |
+| 1 | In progress | Pull requests below |
+| 2 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
 
@@ -14,7 +14,7 @@ needs the owner's approval to start.
   CORS, OpenAPI, bounded shutdown.
 - Data: PostgreSQL and Redis connections, and Alembic with an empty baseline.
 - Web: responsive shell with four sections, live API and system status, light and dark themes.
-- Delivery: Docker Compose stack, four test suites with 68 tests, GitHub Actions.
+- Delivery: Docker Compose stack, five test suites, GitHub Actions.
 
 ## Doesn't exist yet
 
@@ -23,20 +23,17 @@ needs the owner's approval to start.
 - Sign-in and access control.
 - Metrics, dashboards and deployment.
 
-## Before Phase 1
+## Phase 1
 
-The owner decided four questions on 2026-12-22:
+| Pull request | Contents | State |
+| --- | --- | --- |
+| Groundwork | Shared Python workspace, migration lock (F-09), safe logging of background errors (F-15) | In review |
+| Core rules | Workflow definition format, graph validation, state rules for runs and steps. No database. | Not started |
+| Engine | Tables, API, engine process, crash and restart tests, read-only view | Not started |
 
-1. [PostgreSQL hands out work in Phase 1](decisions/0002-postgres-hands-out-work-in-phase-1.md), Redis
-   Streams from Phase 2.
-2. [The step's own row records whether it was sent](decisions/0003-step-row-records-dispatch.md).
-3. [One Python workspace](decisions/0004-python-workspace.md) holds the shared code and a pure core.
-4. [One engine process](decisions/0005-one-engine-process-in-phase-1.md) runs beside the API.
-
-Still needed: the owner's approval to start Phase 1.
+The architecture is recorded in [decisions](decisions/README.md) 0002 to 0005.
 
 ## Open findings
 
-11 findings are open: F-07 to F-17. None blocks Phase 0. Three have a fixed deadline: F-09 before the first
-table, F-15 before the first background task, and F-17 before Redis carries work. See
-[technical debt](TECHNICAL_DEBT.md).
+8 findings are open: F-07, F-08, F-10 to F-12, F-14, F-16 and F-17. F-17 has a deadline: before Redis
+carries work. See [technical debt](TECHNICAL_DEBT.md).

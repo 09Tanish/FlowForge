@@ -2,6 +2,21 @@ version = 1
 revision = 3
 requires-python = "==3.13.*"
 
+[manifest]
+members = [
+    "flowforge-api",
+    "flowforge-shared",
+]
+
+[manifest.dependency-groups]
+dev = [
+    { name = "httpx", specifier = ">=0.29,<0.30" },
+    { name = "mypy", specifier = ">=2.5,<3" },
+    { name = "pytest", specifier = ">=9.2,<10" },
+    { name = "pytest-asyncio", specifier = ">=1.5,<2" },
+    { name = "ruff", specifier = ">=0.17,<0.18" },
+]
+
 [[package]]
 name = "alembic"
 version = "1.20.1"
@@ -156,46 +171,45 @@ wheels = [
 [[package]]
 name = "flowforge-api"
 version = "0.1.0"
-source = { editable = "." }
+source = { editable = "apps/api" }
 dependencies = [
     { name = "alembic" },
-    { name = "asyncpg" },
     { name = "fastapi" },
+    { name = "flowforge-shared" },
     { name = "pydantic" },
-    { name = "pydantic-settings" },
     { name = "redis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn" },
 ]
 
-[package.dev-dependencies]
-dev = [
-    { name = "httpx" },
-    { name = "mypy" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-    { name = "ruff" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.20,<2" },
-    { name = "asyncpg", specifier = ">=0.32,<0.33" },
     { name = "fastapi", specifier = ">=0.168,<0.169" },
+    { name = "flowforge-shared", editable = "packages/shared" },
     { name = "pydantic", specifier = ">=2.14,<3" },
-    { name = "pydantic-settings", specifier = ">=2.16,<3" },
     { name = "redis", specifier = ">=8.2,<9" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1,<2.2" },
     { name = "uvicorn", specifier = ">=0.58,<0.59" },
 ]
 
-[package.metadata.requires-dev]
-dev = [
-    { name = "httpx", specifier = ">=0.29,<0.30" },
-    { name = "mypy", specifier = ">=2.5,<3" },
-    { name = "pytest", specifier = ">=9.2,<10" },
-    { name = "pytest-asyncio", specifier = ">=1.5,<2" },
-    { name = "ruff", specifier = ">=0.17,<0.18" },
+[[package]]
+name = "flowforge-shared"
+version = "0.1.0"
+source = { editable = "packages/shared" }
+dependencies = [
+    { name = "asyncpg" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asyncpg", specifier = ">=0.32,<0.33" },
+    { name = "pydantic", specifier = ">=2.14,<3" },
+    { name = "pydantic-settings", specifier = ">=2.16,<3" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1,<2.2" },
 ]
 
 [[package]]
