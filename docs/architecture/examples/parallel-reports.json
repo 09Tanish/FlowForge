@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "parallel-reports",
+  "version": 1,
+  "name": "Two reports at the same time",
+  "nodes": [
+    { "id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start" },
+    {
+      "id": "sales",
+      "type": "core.constant",
+      "type_version": 1,
+      "name": "Sales",
+      "settings": { "value": { "report": "sales", "rows": 42 } }
+    },
+    {
+      "id": "stock",
+      "type": "core.constant",
+      "type_version": 1,
+      "name": "Stock",
+      "settings": { "value": { "report": "stock", "rows": 7 } }
+    },
+    { "id": "both", "type": "core.merge", "type_version": 1, "name": "Both reports" }
+  ],
+  "edges": [
+    { "id": "to_sales", "source": "start", "target": "sales" },
+    { "id": "to_stock", "source": "start", "target": "stock" },
+    { "id": "from_sales", "source": "sales", "target": "both" },
+    { "id": "from_stock", "source": "stock", "target": "both" }
+  ]
+}

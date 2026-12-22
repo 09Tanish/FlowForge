@@ -1,0 +1,62 @@
+"""The core has to stay usable without a server, a database, files or a clock."""
+
+import ast
+import subprocess
+import sys
+from pathlib import Path
+
+PACKAGE = Path(__file__).parents[1] / "flowforge_core"
+ALLOWED = {
+    "collections", "dataclasses", "difflib", "enum", "flowforge_core", "heapq", "json", "math",
+    "pydantic", "pydantic_core", "types", "typing",
+}  # fmt: skip
+
+
+def imports(path: Path) -> set[str]:
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0 and node.module
+            found.add(node.module)
+    return found
+
+
+def test_only_known_modules_are_imported() -> None:
+    used = {name.split(".")[0] for path in PACKAGE.glob("*.py") for name in imports(path)}
+    assert used <= ALLOWED
+
+
+def test_nothing_opens_files() -> None:
+    calls = {
+        node.func.id
+        for path in PACKAGE.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    assert not calls & {"open", "exec", "eval", "compile", "__import__", "print", "input"}
+
+
+def test_modules_do_not_import_each_other_in_circles() -> None:
+    depends = {
+        path.stem: {n.split(".")[1] for n in imports(path) if n.startswith("flowforge_core.")}
+        for path in PACKAGE.glob("*.py")
+    }
+    while free := [name for name, needed in depends.items() if not needed & depends.keys()]:
+        for name in free:
+            del depends[name]
+    assert not depends
+
+
+def test_it_runs_without_the_rest_of_the_workspace() -> None:
+    names = [path.stem for path in PACKAGE.glob("*.py") if path.stem != "__init__"]
+    script = "import sys\n" + "\n".join(f"import flowforge_core.{name}" for name in names)
+    script += "\nprint(*sys.modules)"
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True, timeout=30
+    )
+    loaded = {name.split(".")[0] for name in result.stdout.split()}
+    assert "flowforge_core" in loaded
+    banned = {"fastapi", "starlette", "sqlalchemy", "asyncpg", "redis", "alembic", "httpx"}
+    assert not loaded & (banned | {"flowforge_shared", "flowforge_api"})

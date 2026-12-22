@@ -15,49 +15,14 @@ A failed request, except a 503 from readiness, has this shape:
 { "error": { "code": "not_found", "message": "Not Found", "request_id": "…" } }
 ```
 
-## Planned: the life of a workflow run
+## Planned: a workflow run
 
-The states and their rules are implemented in `packages/core/flowforge_core/run.py`. Nothing uses them
-yet. `Waiting` arrives with retries in Phase 2.
+The rules exist in `packages/core`, and nothing uses them yet. The engine follows in Phase 1C.
 
-A run:
+1. The API saves a workflow and publishes a version that is [valid](graph-validation.md).
+2. A run is created from that version. Its first steps become ready.
+3. A worker claims a ready step, executes it, and reports the result.
+4. The orchestrator asks [the core](execution-planning.md) what follows, and saves it in the same
+   transaction. This repeats until the run has [ended](state-machines.md).
 
-```mermaid
-stateDiagram-v2
-  [*] --> Pending: run created from a published version
-  Pending --> Running: orchestrator claims it
-  Running --> Running: step finished, more to do
-  Running --> Waiting: retry delay
-  Waiting --> Running: delay is over
-  Running --> Succeeded: all steps done
-  Running --> Failed: a step failed
-  Pending --> Cancelled
-  Running --> Cancelled
-  Waiting --> Cancelled
-  Succeeded --> [*]
-  Failed --> [*]
-  Cancelled --> [*]
-```
-
-A step:
-
-```mermaid
-stateDiagram-v2
-  [*] --> Pending: waits for earlier steps
-  Pending --> Ready: all have ended, a connection was taken
-  Pending --> Skipped: all have ended, none was taken
-  Ready --> Running: a worker claims it
-  Running --> Succeeded
-  Running --> Failed
-  Running --> Ready: its worker disappeared
-  Pending --> Cancelled: the run ended early
-  Ready --> Cancelled
-  Running --> Cancelled
-  Succeeded --> [*]
-  Failed --> [*]
-  Skipped --> [*]
-  Cancelled --> [*]
-```
-
-[Workflow definition](workflow-definition.md) explains when a step runs or is skipped. Every change of
-state will be committed to PostgreSQL before anything acts on it.
+Every change of state is committed to PostgreSQL before anything acts on it.

@@ -5,10 +5,14 @@ members = ["apps/api", "packages/core", "packages/shared"]
 [dependency-groups]
 dev = [
     "httpx>=0.29,<0.30",
+    "hypothesis>=6.177,<7",
+    "jsonschema>=4.26,<5",
     "mypy>=2.5,<3",
     "pytest>=9.2,<10",
     "pytest-asyncio>=1.5,<2",
+    "pytest-cov>=7.1,<8",
     "ruff>=0.17,<0.18",
+    "types-jsonschema>=4.26,<5",
 ]
 
 [tool.pytest.ini_options]

@@ -1,86 +1,108 @@
 # Workflow definition
 
-The format in which workflows are saved, exchanged and executed. The code is
-`packages/core/flowforge_core/definition.py`, and the reasons are in
-[0006](../decisions/0006-workflow-definition-and-step-rules.md). Nothing saves or runs workflows yet.
+The format in which workflows are saved, exchanged and executed. It says what a workflow is, never how a
+run is going. The state of a run is kept [separately](state-machines.md).
+
+- Code: `packages/core/flowforge_core/definition.py`
+- JSON Schema: [workflow-definition.schema.json](workflow-definition.schema.json), generated from the code
+- Examples: [order-review.json](examples/order-review.json) and
+  [parallel-reports.json](examples/parallel-reports.json)
+- Reasons: [decision 0006](../decisions/0006-workflow-definition-and-step-rules.md)
+
+Tests check that the schema matches the code and that the examples are valid. Nothing saves or runs
+workflows yet.
 
 ## Example
 
-The node types here are examples. The built-in types come with the engine.
+This is `parallel-reports.json`, shortened. Two nodes run at the same time, and a merge waits for both.
 
 ```json
 {
   "schema_version": 1,
+  "id": "parallel-reports",
+  "version": 1,
+  "name": "Two reports at the same time",
   "nodes": [
-    { "id": "orders", "type": "example.fetch", "type_version": 1, "name": "Fetch orders" },
+    { "id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start" },
     {
-      "id": "is_large",
-      "type": "example.condition",
+      "id": "sales",
+      "type": "core.constant",
       "type_version": 1,
-      "name": "Large order?",
-      "settings": { "field": "total", "above": 100 }
-    },
-    { "id": "review", "type": "example.fetch", "type_version": 1, "name": "Ask for a review" },
-    {
-      "id": "archive",
-      "type": "example.fetch",
-      "type_version": 1,
-      "name": "Archive",
-      "metadata": { "position": { "x": 640, "y": 120 } }
+      "name": "Sales",
+      "settings": { "value": { "report": "sales", "rows": 42 } }
     }
   ],
-  "edges": [
-    { "source": "orders", "target": "is_large" },
-    { "source": "is_large", "source_port": "true", "target": "review" },
-    { "source": "is_large", "source_port": "false", "target": "archive" },
-    { "source": "review", "target": "archive" }
-  ]
+  "edges": [{ "id": "to_sales", "source": "start", "target": "sales" }]
 }
 ```
 
-## Fields
+## Workflow
 
-| Field | Meaning |
-| --- | --- |
-| `schema_version` | Version of this format, always `1` today. Required. |
-| `nodes[].id` | Letters, digits, `_` and `-`, at most 64. Edges and run history refer to it, so it must not change when a node is renamed. |
-| `nodes[].type`, `type_version` | Which kind of node, and which version of its behaviour. A workflow keeps its version until someone changes it. |
-| `nodes[].name` | The name people see |
-| `nodes[].settings` | Checked against the node type. **Never put a password or key here**: definitions are kept for good. |
-| `edges[].source_port`, `target_port` | Named ends of a connection. `main` unless given. |
-| `metadata` | On the workflow and on each node. For the editor and for fields of imported workflows. Never changes a run. |
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `schema_version` | Yes | Version of this format. Always `1` today. |
+| `id` | Yes | Identifies the workflow across all of its versions |
+| `version` | Yes | Version of this workflow, from 1. A published version never changes. |
+| `name` | Yes | 1 to 200 characters |
+| `description` | No | Up to 5000 characters |
+| `nodes` | No | Up to 10,000. A draft can be empty, but an empty workflow can't run. |
+| `edges` | No | The connections, up to 50,000 |
+| `metadata` | No | See below |
 
-A field that isn't listed is refused. So are values that PostgreSQL can't store: `NaN`, infinite numbers,
-null characters and incomplete Unicode. A workflow has at most 500 nodes and 5000 edges.
+## Node
 
-## Two levels of checks
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | Yes | Unique in the workflow. Edges and run history refer to it, so it stays the same when a node is renamed. |
+| `type` | Yes | Such as `core.condition`. See [node contracts](node-contracts.md). |
+| `type_version` | Yes | The version of the type that this node was made for |
+| `name` | Yes | The name people see, 1 to 200 characters |
+| `settings` | No | Configuration. The node type decides what is allowed. |
+| `metadata` | No | See below |
 
-1. **Well formed.** The fields above are right. A draft only needs this, so unfinished work can be saved.
-2. **Can run.** `find_problems()` returns an empty list. Publishing needs this.
+## Edge
 
-`find_problems()` reports everything at once. Each problem has a code, a message, and the nodes or the edge
-it belongs to.
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | Yes | Unique among the edges |
+| `source`, `target` | Yes | Node IDs |
+| `source_port`, `target_port` | No | Names of the ports. `main` if missing. |
 
-| Code | Meaning |
-| --- | --- |
-| `no_nodes` | The workflow is empty |
-| `duplicate_node` | Several nodes have the same ID |
-| `unknown_type` | The node type or its version doesn't exist |
-| `invalid_setting` | A setting is missing, wrong or unknown |
-| `unknown_node`, `unknown_port` | An edge leads to something that doesn't exist |
-| `duplicate_edge` | The same connection exists twice |
-| `cycle` | Nodes form a loop. Loops that share a node may appear one after another. |
+## Names
 
-## How a run proceeds
+- **IDs and ports:** letters, digits, `_` and `-`, up to 64 characters, case-sensitive.
+- **Node types:** lower-case words joined by dots, such as `core.merge`. The first word names the package
+  that the type belongs to. `core` is reserved for FlowForge.
+- Built-in ports use `main` when there is only one.
 
-- A node without incoming edges starts at once. There can be several.
-- Every other node waits until all nodes before it have ended.
-- It then **runs** if at least one connection to it was taken, and is **skipped** otherwise.
-- A connection is taken if its source succeeded and used that output port.
-- A node runs at most once in a run, even if several connections lead to it. It receives their data as a
-  list for each input port, in the order of the edges.
-- If a node **fails**, the run fails. Nodes that haven't started are cancelled. Nodes that are running may
-  finish, and their results are kept.
+## Metadata
 
-In the example, `archive` always runs. For a large order it waits for `review`. For a small one `review` is
-skipped, and `archive` continues directly.
+`metadata` is for the visual editor and for fields of imported workflows. **It never changes how a workflow
+is checked or run.** Use one key per program, such as `{"editor": {"x": 640, "y": 120}}`.
+
+## Unknown fields and values
+
+- An unknown field is refused, and the error names it. Otherwise a typing error would be lost silently.
+  `metadata` accepts anything.
+- Types aren't converted: `"1"` isn't a version number.
+- The same key twice in one object is refused when text is read.
+- Values that PostgreSQL can't store are refused: `NaN`, infinite numbers, null characters and incomplete
+  Unicode. Values can be nested up to 64 levels deep.
+
+## Passwords and keys
+
+**Never put a password, token or key in a workflow.** Definitions are kept for good and will be exported and
+compared. The format can't detect a secret that is written as ordinary text. Node types that need one will
+have a setting that holds the *ID* of a credential, and the credential itself will be stored elsewhere.
+That doesn't exist yet.
+
+## Reading and writing
+
+`serialization.py` guarantees that:
+
+- writing and reading gives an equal definition,
+- the same definition always gives exactly the same text, with sorted keys and all defaults filled in, so
+  that two versions can be compared or hashed,
+- a definition can't be changed after it was read, at any depth.
+
+Equal numbers written differently, such as `1` and `1.0`, are equal but give different text.

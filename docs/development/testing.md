@@ -2,7 +2,7 @@
 
 | Suite | Needs | Covers |
 | --- | --- | --- |
-| `packages/core/tests` | Nothing | Workflow format, graph checks, step rules, random graphs and runs |
+| `packages/core/tests` | Nothing | Workflow format, node contracts, validation, graph algorithms, planning, random workflows and runs |
 | `packages/shared/tests` | Nothing | Logging of failures outside a request |
 | `apps/api/tests` | Nothing | Endpoints, configuration, errors, logging, timeouts, request IDs, CORS |
 | `apps/web/tests` | Nothing | Rendering, navigation, API client, loading and error states |
@@ -26,6 +26,14 @@ uv run mypy
 ```bash
 uv run pytest
 ```
+
+Coverage of the core, which has to stay at 95 % or more including branches:
+
+```bash
+uv run pytest packages/core --cov=flowforge_core --cov-branch --cov-report=term-missing --cov-fail-under=95
+```
+
+The [benchmark](../benchmarks/phase-1b.md) isn't part of the tests, because its times depend on the machine.
 
 ## Integration, from the root
 

@@ -63,10 +63,14 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 
 ## Planned improvements
 
+- **The core copies the state of all steps for every event.** Measured at 0.1 ms for 10,000 steps, so a whole
+  run grows faster than its size. Change it only if larger workflows are needed.
+- **Secrets in workflow settings can't be detected.** Node types that need one must wait for a credential
+  store.
 - **Session and transaction handling** doesn't exist yet. Needed with the first tables.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.
 - **Fixed ports for integration tests.** Two runs on one machine would collide.
-- **`main` isn't protected.** Requiring the four CI jobs is a repository setting for the owner.
+- **`main` isn't protected.** Requiring the five CI jobs is a repository setting for the owner.
 - **Production accepts one-character passwords** and `localhost` origins. Phase 5.
 - **`/docs` is public** and loads scripts from a CDN. Phase 5.
 - **GitHub Actions are pinned by tag**, not by commit. Phase 5.
