@@ -17,7 +17,8 @@ start and stay up without its dependencies. `/api/v1/health` then still answers 
 
 ## Planned
 
-Dashed parts don't exist yet.
+Dashed parts don't exist yet. This is the layout from Phase 2. Phase 1 has one engine process and no Redis
+delivery.
 
 ```mermaid
 flowchart LR
