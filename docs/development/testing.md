@@ -2,6 +2,7 @@
 
 | Suite | Needs | Covers |
 | --- | --- | --- |
+| `packages/core/tests` | Nothing | Workflow format, graph checks, step rules, random graphs and runs |
 | `packages/shared/tests` | Nothing | Logging of failures outside a request |
 | `apps/api/tests` | Nothing | Endpoints, configuration, errors, logging, timeouts, request IDs, CORS |
 | `apps/web/tests` | Nothing | Rendering, navigation, API client, loading and error states |

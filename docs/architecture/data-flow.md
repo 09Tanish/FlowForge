@@ -17,7 +17,10 @@ A failed request, except a 503 from readiness, has this shape:
 
 ## Planned: the life of a workflow run
 
-Nothing in this diagram is implemented. Phase 1 fixes the exact states.
+The states and their rules are implemented in `packages/core/flowforge_core/run.py`. Nothing uses them
+yet. `Waiting` arrives with retries in Phase 2.
+
+A run:
 
 ```mermaid
 stateDiagram-v2
@@ -27,7 +30,7 @@ stateDiagram-v2
   Running --> Waiting: retry delay
   Waiting --> Running: delay is over
   Running --> Succeeded: all steps done
-  Running --> Failed: a step has no attempts left
+  Running --> Failed: a step failed
   Pending --> Cancelled
   Running --> Cancelled
   Waiting --> Cancelled
@@ -36,4 +39,25 @@ stateDiagram-v2
   Cancelled --> [*]
 ```
 
-Every change of state is committed to PostgreSQL before anything acts on it.
+A step:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Pending: waits for earlier steps
+  Pending --> Ready: all have ended, a connection was taken
+  Pending --> Skipped: all have ended, none was taken
+  Ready --> Running: a worker claims it
+  Running --> Succeeded
+  Running --> Failed
+  Running --> Ready: its worker disappeared
+  Pending --> Cancelled: the run ended early
+  Ready --> Cancelled
+  Running --> Cancelled
+  Succeeded --> [*]
+  Failed --> [*]
+  Skipped --> [*]
+  Cancelled --> [*]
+```
+
+[Workflow definition](workflow-definition.md) explains when a step runs or is skipped. Every change of
+state will be committed to PostgreSQL before anything acts on it.

@@ -5,6 +5,8 @@
 !apps/api/alembic.ini
 !apps/api/flowforge_api
 !apps/api/migrations
+# uv reads the settings of every workspace member, also of those that the API does not use.
+!packages/core/pyproject.toml
 !packages/shared/pyproject.toml
 !packages/shared/flowforge_shared
 **/__pycache__

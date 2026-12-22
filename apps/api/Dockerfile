@@ -6,6 +6,7 @@ WORKDIR /app
 # Dependencies first, so that a code change does not reinstall them.
 COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/
+COPY packages/core/pyproject.toml packages/core/
 COPY packages/shared/pyproject.toml packages/shared/
 RUN uv sync --locked --no-dev --package flowforge-api --no-install-workspace
 COPY packages packages

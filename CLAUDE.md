@@ -49,7 +49,8 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 ## Layout
 
 - `packages/shared`: settings, logging and database access for every Python process.
-- `packages/core`: comes with the next pull request of Phase 1.
+- `packages/core`: the workflow format, graph checks and step rules. No input, output, clock or random
+  values.
 - `apps/api/flowforge_api`: the API. `apps/api/migrations`: Alembic.
 - `apps/web`: `app/` routes, `components/`, `lib/api.ts` (the only place that calls the API).
 - `services/*`, `infrastructure/*`: descriptions only until their phase.
