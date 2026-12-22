@@ -22,9 +22,6 @@ jobs:
     name: Backend
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: apps/api
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -32,15 +29,11 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
       - name: Lint
-        run: uv run ruff check ../..
+        run: uv run ruff check .
       - name: Check formatting
-        run: uv run ruff format --check ../..
+        run: uv run ruff format --check .
       - name: Check types
-        run: uv run mypy flowforge_api migrations tests
-      - name: Check types of the integration tests
-        run: uv run mypy ../../tests/integration
-        env:
-          MYPYPATH: ../../tests/integration
+        run: uv run mypy
       - name: Unit tests
         run: uv run pytest
 
@@ -72,9 +65,6 @@ jobs:
     name: Migrations and integration
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: apps/api
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -82,7 +72,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
       # Builds the API image, migrates a real database, then stops and restarts PostgreSQL and Redis.
-      - run: uv run pytest -c pyproject.toml ../../tests/integration -v
+      - run: uv run pytest tests/integration -v
 
   e2e:
     name: Docker build and end-to-end

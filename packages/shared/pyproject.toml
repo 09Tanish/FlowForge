@@ -1,0 +1,18 @@
+[project]
+name = "flowforge-shared"
+version = "0.1.0"
+description = "Settings, logging and database access for every FlowForge process"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "asyncpg>=0.32,<0.33",
+    "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16,<3",
+    "sqlalchemy[asyncio]>=2.1,<2.2",
+]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["flowforge_shared"]

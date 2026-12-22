@@ -4,7 +4,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from flowforge_api.config import Settings
+from flowforge_api.config import ApiSettings
 from flowforge_api.main import create_app
 
 ORIGIN = "http://localhost:3000"
@@ -12,9 +12,9 @@ PASSWORD = "unit-test-s3cret"
 
 
 @pytest.fixture
-def settings() -> Settings:
+def settings() -> ApiSettings:
     """Point at closed ports, so both dependencies are really unreachable."""
-    return Settings(
+    return ApiSettings(
         environment="test",
         cors_origins=(ORIGIN,),
         postgres_host="127.0.0.1",
@@ -30,7 +30,7 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-def app(settings: Settings) -> FastAPI:
+def app(settings: ApiSettings) -> FastAPI:
     return create_app(settings)
 
 

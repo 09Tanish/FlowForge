@@ -5,23 +5,16 @@ description = "FlowForge HTTP API"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic>=1.20,<2",
-    "asyncpg>=0.32,<0.33",
     "fastapi>=0.168,<0.169",
+    "flowforge-shared",
     "pydantic>=2.14,<3",
-    "pydantic-settings>=2.16,<3",
     "redis>=8.2,<9",
     "sqlalchemy[asyncio]>=2.1,<2.2",
     "uvicorn>=0.58,<0.59",
 ]
 
-[dependency-groups]
-dev = [
-    "httpx>=0.29,<0.30",
-    "mypy>=2.5,<3",
-    "pytest>=9.2,<10",
-    "pytest-asyncio>=1.5,<2",
-    "ruff>=0.17,<0.18",
-]
+[tool.uv.sources]
+flowforge-shared = { workspace = true }
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]
@@ -29,14 +22,3 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["flowforge_api"]
-
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
-testpaths = ["tests"]
-filterwarnings = ["error"]
-
-[tool.mypy]
-strict = true
-python_version = "3.13"
-plugins = ["pydantic.mypy"]

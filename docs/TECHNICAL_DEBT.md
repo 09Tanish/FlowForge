@@ -3,37 +3,17 @@
 Open findings with their evidence. An entry leaves this list only when it is corrected and a test or a
 check proves it. Permanent limits of the current design are in [known issues](KNOWN_ISSUES.md).
 
-F-01 to F-06 are corrected: see [Phase 0 acceptance](acceptance/phase-0-acceptance.md). Full details of F-07
+F-01 to F-06 are corrected: see [Phase 0 acceptance](acceptance/phase-0-acceptance.md). Later corrections are
+listed at the end. Full details of F-07
 to F-14 are in the
 [defect register](https://github.com/09Tanish/FlowForge/blob/b5335dd6af887a01ea56242656fded77b99c9a38/docs/reviews/phase-0-defect-register.md)
 on the audit branch.
 
-## Needed at a fixed point in Phase 1 or 2
+## Needed at a fixed point
 
 | ID | Severity | Finding | Correct before |
 | --- | --- | --- | --- |
-| F-09 | P3 | Concurrent migrations aren't locked | **The first application table** |
-| F-15 | P2 | Errors in background work reach the log with their message | **The first background task or thread** |
 | F-17 | P2 | Redis commands retry for far longer than the configured limit | **Redis carries any work** |
-
-### F-09 Concurrent migrations aren't locked
-
-- **Where:** `apps/api/migrations/env.py`
-- **Evidence:** With a real two-table migration, two upgrades at once failed in 2 of 3 attempts with
-  `UniqueViolationError`. The schema was correct every time.
-- **Correction:** Hold a PostgreSQL advisory lock for the whole upgrade.
-- **Proof needed:** Two simultaneous upgrades with a real table both succeed.
-
-### F-15 Errors in background work reach the log with their message
-
-- **Found:** final check before the merge
-- **Where:** `apps/api/flowforge_api/logging.py`
-- **Evidence:** A failing asyncio task that nobody awaits was logged with
-  `exception=RuntimeError('PLANTED-SECRET')`, because asyncio puts the error into its own message. A failing
-  thread printed a plain stack trace.
-- **Why it didn't block:** The application starts no background tasks and no threads.
-- **Correction:** Set an asyncio exception handler and `threading.excepthook` that use the shared formatter.
-- **Proof needed:** Tests that fail a task and a thread with a planted secret.
 
 ### F-17 Redis commands retry for far longer than the configured limit
 
@@ -57,7 +37,6 @@ on the audit branch.
 | F-10 | P3 | The first readiness check can take 4 seconds against a limit of 2 | `health.py` |
 | F-11 | P3 | An `HTTPException` with a non-standard status becomes a 500 | `errors.py` |
 | F-12 | P3 | CI doesn't lint `tests/e2e`, save container logs of a failed integration run, or audit dependencies | `ci.yml` |
-| F-13 | P3 | The testing guide leaves out two type checks. `&&` fails in Windows PowerShell 5.1. | `testing.md`, `CLAUDE.md` |
 | F-14 | P3 | `npm run dev` creates an untracked `AGENTS.md` | `next.config.ts` |
 | F-16 | P3 | The container images contain packages with known vulnerabilities | Dockerfiles, `docker-compose.yml` |
 
@@ -84,13 +63,18 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 
 ## Planned improvements
 
-- **Shared Python workspace.** The worker needs the API's settings, logging and database code, but
-  Docker builds see only `apps/api`. Decided in [0004](decisions/0004-python-workspace.md), not built yet.
 - **Session and transaction handling** doesn't exist yet. Needed with the first tables.
-- **One `Settings` class for every process.** The migration job needs a Redis password it never uses.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.
 - **Fixed ports for integration tests.** Two runs on one machine would collide.
 - **`main` isn't protected.** Requiring the four CI jobs is a repository setting for the owner.
 - **Production accepts one-character passwords** and `localhost` origins. Phase 5.
 - **`/docs` is public** and loads scripts from a CDN. Phase 5.
 - **GitHub Actions are pinned by tag**, not by commit. Phase 5.
+
+## Corrected since Phase 0 was accepted
+
+| ID | Finding | Proof |
+| --- | --- | --- |
+| F-09 | Concurrent migrations weren't locked | `test_simultaneous_upgrades_wait_for_each_other`, three upgrades with a real table |
+| F-13 | The testing guide left out two type checks, and used `&&` | The guide lists every check that CI runs, one command per block. Not tried on Windows. |
+| F-15 | Errors in background work reached the log with their message | `test_failed_background_work_is_logged_without_its_message`, for tasks, callbacks, threads and destructors |

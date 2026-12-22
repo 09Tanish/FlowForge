@@ -46,18 +46,18 @@ You need [uv](https://docs.astral.sh/uv/) and Node.js 24. Start only the data se
 docker compose up -d --wait postgres redis
 ```
 
-API, from `apps/api`:
+API, from the root:
 
 ```bash
 uv sync
 ```
 
 ```bash
-uv run --env-file ../../.env alembic upgrade head
+uv run --env-file .env alembic -c apps/api/alembic.ini upgrade head
 ```
 
 ```bash
-uv run --env-file ../../.env uvicorn flowforge_api.main:create_app --factory --reload --no-access-log
+uv run --env-file .env uvicorn flowforge_api.main:create_app --factory --reload --reload-dir apps/api --reload-dir packages --no-access-log
 ```
 
 Web, from `apps/web`:
@@ -75,10 +75,11 @@ shell or in `apps/web/.env.local`.
 
 ## Adding a migration
 
-From `apps/api`, once a model has changed:
+From the root, once a model has changed:
 
 ```bash
-uv run --env-file ../../.env alembic revision --autogenerate --rev-id 0002 -m "describe the change"
+uv run --env-file .env alembic -c apps/api/alembic.ini revision --autogenerate --rev-id 0002 -m "describe the change"
 ```
 
-Read the result before you commit it, and import new model modules in `migrations/env.py`.
+Read the result before you commit it, and import new model modules in
+`apps/api/migrations/env.py`. Simultaneous upgrades wait for each other.

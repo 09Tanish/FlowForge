@@ -1,0 +1,10 @@
+*
+!pyproject.toml
+!uv.lock
+!apps/api/pyproject.toml
+!apps/api/alembic.ini
+!apps/api/flowforge_api
+!apps/api/migrations
+!packages/shared/pyproject.toml
+!packages/shared/flowforge_shared
+**/__pycache__

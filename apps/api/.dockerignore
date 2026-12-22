@@ -1,7 +1,0 @@
-*
-!pyproject.toml
-!uv.lock
-!alembic.ini
-!flowforge_api
-!migrations
-**/__pycache__

@@ -16,10 +16,10 @@ from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
-from flowforge_api.config import Settings
-from flowforge_api.database import create_engine, ping_database
-from flowforge_api.logging import _is_ours, configure_logging
+from flowforge_api.config import ApiSettings
 from flowforge_api.redis import create_redis, ping_redis
+from flowforge_shared.database import create_engine, ping_database
+from flowforge_shared.logging import _is_ours, configure_logging
 
 from .conftest import PASSWORD
 
@@ -72,6 +72,8 @@ def test_failed_startup_logs_only_safe_json(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_failed_migration_logs_only_safe_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("REDIS_HOST", "REDIS_PASSWORD"):
+        monkeypatch.delitem(ENVIRONMENT, name)  # Migrations have no use for Redis settings.
     logs = run_and_fail(monkeypatch, "-m", "alembic", "upgrade", "head")
     (error,) = [entry["error"] for entry in logs if "error" in entry]
     assert error["type"] == "ConnectionRefusedError"
@@ -130,7 +132,7 @@ async def silent_port() -> AsyncIterator[int]:
 
 
 async def test_connections_to_a_silent_server_time_out(
-    settings: Settings, silent_port: int
+    settings: ApiSettings, silent_port: int
 ) -> None:
     silent = settings.model_copy(update={"postgres_port": silent_port, "redis_port": silent_port})
     engine = create_engine(silent)

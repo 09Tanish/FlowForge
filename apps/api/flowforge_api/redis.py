@@ -2,10 +2,10 @@
 
 from redis.asyncio import Redis
 
-from flowforge_api.config import Settings
+from flowforge_api.config import ApiSettings
 
 
-def create_redis(settings: Settings) -> Redis:
+def create_redis(settings: ApiSettings) -> Redis:
     """Create a client. It connects on first use, so the API can start before Redis."""
     return Redis(
         host=settings.redis_host,

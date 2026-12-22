@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
-from flowforge_api.logging import request_id_var
+from flowforge_shared.logging import request_id_var
 
 
 class ErrorDetail(BaseModel):

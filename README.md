@@ -3,7 +3,7 @@
 A distributed workflow automation platform with its own orchestration and execution engine. It is
 built in six reviewed phases.
 
-**Current state: Phase 0, the foundation.** There is an API with health checks, a web interface that
+**Current state: Phase 1 has begun.** There is an API with health checks, a web interface that
 shows live system status, a migrated database, and tests. **FlowForge can't run workflows yet.** See
 the [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
 
@@ -36,7 +36,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 | `apps/api`          | FastAPI application and database migrations                    |
 | `apps/web`          | Next.js interface                                              |
 | `services/`         | Planned orchestrator, worker and scheduler (descriptions only) |
-| `packages/shared`   | Planned home for code used by several services                 |
+| `packages/shared`   | Settings, logging and database access for every Python process |
 | `infrastructure/`   | Planned monitoring configuration                               |
 | `tests/integration` | Tests against real PostgreSQL and Redis containers             |
 | `tests/e2e`         | Browser tests against the full stack                           |
