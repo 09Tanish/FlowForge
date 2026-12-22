@@ -85,7 +85,7 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 ## Planned improvements
 
 - **Shared Python workspace.** The worker needs the API's settings, logging and database code, but
-  Docker builds see only `apps/api`. Needs an owner decision.
+  Docker builds see only `apps/api`. Decided in [0004](decisions/0004-python-workspace.md), not built yet.
 - **Session and transaction handling** doesn't exist yet. Needed with the first tables.
 - **One `Settings` class for every process.** The migration job needs a Redis password it never uses.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.

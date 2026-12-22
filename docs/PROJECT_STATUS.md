@@ -1,7 +1,7 @@
 # Project status
 
-**Phase 0 is accepted and merged.** Phase 1 has not started. It needs four architecture decisions and the
-owner's explicit approval.
+**Phase 0 is accepted and merged.** Phase 1 has not started. Its architecture is decided, and it
+needs the owner's approval to start.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
@@ -25,14 +25,15 @@ owner's explicit approval.
 
 ## Before Phase 1
 
-The owner decides:
+The owner decided four questions on 2026-12-22:
 
-1. Whether Phase 1 already uses Redis Streams.
-2. How a saved step reaches Redis reliably.
-3. Where code shared by several services lives.
-4. Which processes Phase 1 runs.
+1. [PostgreSQL hands out work in Phase 1](decisions/0002-postgres-hands-out-work-in-phase-1.md), Redis
+   Streams from Phase 2.
+2. [The step's own row records whether it was sent](decisions/0003-step-row-records-dispatch.md).
+3. [One Python workspace](decisions/0004-python-workspace.md) holds the shared code and a pure core.
+4. [One engine process](decisions/0005-one-engine-process-in-phase-1.md) runs beside the API.
 
-Each decision then becomes a record in [decisions](decisions/README.md).
+Still needed: the owner's approval to start Phase 1.
 
 ## Open findings
 

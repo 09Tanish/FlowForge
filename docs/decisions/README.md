@@ -4,3 +4,7 @@ One numbered file for each decision that is costly to reverse: context, decision
 rewrite an accepted record. Add a new one that replaces it.
 
 - [0001: PostgreSQL holds the truth, Redis Streams delivers](0001-postgres-truth-redis-delivery.md)
+- [0002: PostgreSQL hands out work in Phase 1, Redis Streams from Phase 2](0002-postgres-hands-out-work-in-phase-1.md)
+- [0003: The step's own row records whether it was sent](0003-step-row-records-dispatch.md)
+- [0004: One Python workspace with a pure core package](0004-python-workspace.md)
+- [0005: One engine process in Phase 1](0005-one-engine-process-in-phase-1.md)

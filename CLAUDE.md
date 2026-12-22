@@ -7,8 +7,9 @@ orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`
 
 ## Current phase: none active
 
-Phase 0 is accepted and merged: see `docs/acceptance/phase-0-acceptance.md`. Phase 1 isn't approved. It
-waits for the four decisions in `docs/PROJECT_STATUS.md`. Don't write Phase 1 code before then.
+Phase 0 is accepted and merged: see `docs/acceptance/phase-0-acceptance.md`. The architecture
+of Phase 1 is decided in `docs/decisions/0002` to `0005`, but the owner hasn't approved its start. Don't
+write Phase 1 code before then.
 
 **Phase approval policy**
 
@@ -30,12 +31,12 @@ waits for the four decisions in `docs/PROJECT_STATUS.md`. Don't write Phase 1 co
 Don't change these silently. A change needs the owner's agreement and a record in `docs/decisions/`.
 
 1. PostgreSQL is the only source of truth. Losing everything in Redis must never lose a run.
-2. Redis Streams only delivers tasks. Delivery is at least once, so every handler is idempotent.
+2. Redis Streams only delivers tasks, from Phase 2. In Phase 1 PostgreSQL hands them out. Delivery is at least once, so every handler is idempotent.
 3. A run always uses an immutable, published workflow version.
 4. State is saved to PostgreSQL before a task is acknowledged, so runs survive a worker crash.
 5. API, orchestrator, scheduler and workers have separate jobs: see
    `docs/architecture/service-responsibilities.md`.
-6. Business rules don't import FastAPI, SQLAlchemy or Redis where that is practical.
+6. Business rules live in `packages/core`, without FastAPI, SQLAlchemy, Redis or any input and output.
 7. No Kubernetes, no paid external services, no extra microservices.
 
 ## Order of work
@@ -50,7 +51,7 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 
 - `apps/api/flowforge_api`: the API. `apps/api/migrations`: Alembic.
 - `apps/web`: `app/` routes, `components/`, `lib/api.ts` (the only place that calls the API).
-- `services/*`, `packages/shared`, `infrastructure/*`: descriptions only until their phase.
+- `services/*`, `packages/*`, `infrastructure/*`: descriptions only until their phase.
 - `tests/integration` (Docker required) and `tests/e2e` (running stack required).
 
 ## Coding standards
