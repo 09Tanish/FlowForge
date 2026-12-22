@@ -29,17 +29,20 @@ async def test_a_new_run_waits_with_all_of_its_steps(api: AsyncClient) -> None:
     assert run == {
         "id": run["id"],
         "workflow_id": workflow_id,
+        "workflow_name": "Example",
         "workflow_version": 1,
         "state": "pending",
+        "step_counts": {"pending": 2},
         "input": {"order": 7},
         "created_at": run["created_at"],
         "started_at": None,
         "finished_at": None,
     }
     assert (await api.get(f"/runs/{run['id']}")).json() == run
-    assert await pages(api, f"/runs/{run['id']}/steps", limit=1) == [
-        {"node_id": "start", "state": "pending", "attempt": 0},
-        {"node_id": "value", "state": "pending", "attempt": 0},
+    steps = await pages(api, f"/runs/{run['id']}/steps", limit=1)
+    assert [(s["node_id"], s["state"], s["attempt"], s["last_attempt"]) for s in steps] == [
+        ("start", "pending", 0, None),
+        ("value", "pending", 0, None),
     ]
     (event,) = await pages(api, f"/runs/{run['id']}/events")
     assert (event["sequence"], event["type"], event["node_id"]) == (1, "run_created", None)

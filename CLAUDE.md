@@ -7,8 +7,8 @@ orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`
 
 ## Current phase: 1 (core workflow execution engine)
 
-The owner approved the start on 2026-12-22. The architecture is in `docs/decisions/0002` to `0007`. The
-parts are 1A groundwork (merged), 1B core rules (merged), 1C.1 persistence and API, 1C.2 execution engine,
+The owner approved the start on 2026-12-22. The architecture is in `docs/decisions/0002` to `0008`. The
+parts are 1A groundwork (merged), 1B core rules (merged), 1C.1 persistence and API (merged), 1C.2 execution engine,
 recovery and read-only UI. `docs/PROJECT_STATUS.md` says which is current. Wait for the owner to merge one before starting the next.
 
 **Phase approval policy**
@@ -45,6 +45,7 @@ Don't change these silently. A change needs the owner's agreement and a record i
 Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 
 - F-17, explicit Redis retries: before Redis carries any work.
+- A policy for retention, sensitive data and credentials, approved by the owner: before several people use FlowForge.
 
 ## Layout
 
@@ -56,8 +57,10 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - `apps/api/flowforge_api`: the API. `apps/api/migrations`: Alembic. A new table needs a migration and a class in
   `tables.py`. A test compares them.
 - `apps/web`: `app/` routes, `components/`, `lib/api.ts` (the only place that calls the API).
-- `services/*`, `infrastructure/*`: descriptions only until their phase.
-- `tests/integration` (Docker required) and `tests/e2e` (running stack required).
+- `services/engine`: executes runs. `orchestrator.py` and `worker.py` never call each other. `handlers.py` has what the
+  nodes do. Read `docs/architecture/execution-engine.md` before changing it.
+- `services/scheduler`, `infrastructure/*`: descriptions only until their phase.
+- `tests/demos` and `tests/benchmarks`: scripts that need Docker. `tests/integration` (Docker required) and `tests/e2e` (running stack required).
 
 ## Coding standards
 
@@ -73,8 +76,12 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - A request uses one `transaction(request)` and answers after it. Lock the workflow or run before deciding about
   it. Read bodies with `read_json_object`, never without a limit.
 - Contents of workflows, inputs and outputs are never logged.
-- Never change the state of a run or step except through `record_event`: see
+- Never change the state of a run or step except through `save_event` or `recover_run`: see
   `docs/architecture/transaction-boundaries.md`.
+- Never execute a node inside a transaction, or before its `StepStarted` is committed. Lock the run before its steps and
+  attempts. Change a run only together with an event, because the engine recognises changes by the last event.
+- A node handler raises `NodeError` with a stable code and no data in the message, and says honestly whether it is
+  `repeatable`.
 - Every schema change is a migration with a working downgrade. Never edit a merged migration.
 - The interface never shows invented data, and says so when something isn't built.
 - Status is never shown by colour alone. Everything works by keyboard and at 360 px wide.

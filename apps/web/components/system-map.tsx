@@ -8,7 +8,7 @@ const WORDS: Record<State, string> = {
   checking: "Checking",
   ok: "Working",
   unavailable: "Can't be reached",
-  unknown: "Unknown while the API is down",
+  unknown: "Unknown",
 };
 
 type NodeProps = { icon: LucideIcon; name: string; role: string; state: State };
@@ -51,9 +51,14 @@ export function SystemMap() {
       <Node icon={Server} name="API" role="Answers every request" state={api} />
       <div className="grid lg:grid-cols-[auto_minmax(13rem,1fr)] lg:gap-y-4">
         <Link state={postgres} />
-        <Node icon={Database} name="PostgreSQL" role="Keeps all data" state={postgres} />
+        <Node
+          icon={Database}
+          name="PostgreSQL"
+          role="Keeps all data and hands out work"
+          state={postgres}
+        />
         <Link state={redis} />
-        <Node icon={Layers} name="Redis" role="Will hand out work" state={redis} />
+        <Node icon={Layers} name="Redis" role="Not used for runs yet" state={redis} />
       </div>
     </div>
   );

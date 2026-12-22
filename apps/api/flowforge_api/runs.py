@@ -1,14 +1,17 @@
-"""Creating and inspecting runs. Nothing executes them yet. docs/api/runs.md has examples."""
+"""Creating, cancelling and inspecting runs. docs/api/runs.md has examples.
+
+The API never executes anything: the engine finds new runs in PostgreSQL.
+"""
 
 import asyncio
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Request, Response
+from fastapi import APIRouter, Header, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import Row, Select, Text, cast, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_api.database import transaction
@@ -26,15 +29,20 @@ from flowforge_api.requests import (
 from flowforge_api.workflows import check_not_archived, find_workflow
 from flowforge_core.builtin import BUILTIN_TYPES
 from flowforge_core.definition import Identifier, WorkflowDefinition
+from flowforge_core.failures import FailureCode
 from flowforge_core.issues import InvalidWorkflowError
 from flowforge_core.json_values import JsonObject, parse_strictly, thaw
-from flowforge_core.planning import ExecutionPlan, plan_execution
+from flowforge_core.planning import CancelRun, ExecutionPlan, Ignored, plan_execution
 from flowforge_core.serialization import canonical_json
 from flowforge_core.states import RunState, StepState
-from flowforge_shared.runs import create_run
-from flowforge_shared.tables import Run, RunEvent, Step, WorkflowVersion
+from flowforge_shared.runs import create_run, record_event
+from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput, WorkflowVersion
 
 MAX_RUN_BYTES = 1024 * 1024
+# How much of the data of a step is shown. Each text is cut in PostgreSQL.
+PREVIEW_CHARACTERS = 16 * 1024
+MAX_INPUTS_SHOWN = 20
+MAX_ATTEMPTS_SHOWN = 20
 
 router = APIRouter(tags=["runs"])
 
@@ -45,6 +53,9 @@ IdempotencyKey = Annotated[
         description="Any unique text, such as a UUID. Repeat it when repeating a request.",
     ),
 ]
+
+
+NodeId = Annotated[Identifier, Path()]
 
 
 class RunRequest(BaseModel):
@@ -64,10 +75,12 @@ class RunSummary(BaseModel):
     id: UUID
     workflow_id: UUID
     workflow_version: int
+    workflow_name: str = Field(description="The name in the version that runs")
     state: RunState
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    step_counts: dict[StepState, int] = Field(description="Steps in each state that occurs")
 
 
 class RunResponse(RunSummary):
@@ -79,10 +92,48 @@ class RunPage(BaseModel):
     next_cursor: str | None
 
 
+class FailureDetail(BaseModel):
+    code: FailureCode
+    message: str
+    reference: UUID | None = Field(description="Find it in the log of the engine")
+
+
+class AttemptResponse(BaseModel):
+    attempt: int
+    outcome: Literal["succeeded", "failed", "lost", "cancelled"] | None = Field(
+        description="Null while it is running"
+    )
+    started_at: datetime
+    finished_at: datetime | None
+    error: FailureDetail | None
+
+
 class StepResponse(BaseModel):
     node_id: str
+    name: str
+    type: str
     state: StepState
     attempt: int
+    last_attempt: AttemptResponse | None
+
+
+class DataPreview(BaseModel):
+    port: str
+    size_bytes: int
+    text: str = Field(description="The data as JSON text, or its beginning if it is long")
+    is_complete: bool
+
+
+class InputPreview(DataPreview):
+    source: str
+    source_port: str
+
+
+class StepDetail(StepResponse):
+    attempts: list[AttemptResponse] = Field(description="The latest ones, newest first")
+    inputs: list[InputPreview] = Field(description="What arrived, in the order of the connections")
+    input_count: int = Field(description="May be larger than the number of inputs shown")
+    outputs: list[DataPreview]
 
 
 class StepPage(BaseModel):
@@ -103,7 +154,42 @@ class EventPage(BaseModel):
     next_cursor: str | None
 
 
-SUMMARY = tuple(getattr(Run, name) for name in RunSummary.model_fields)
+SUMMARY = tuple(
+    WorkflowVersion.name.label(name) if name == "workflow_name" else getattr(Run, name)
+    for name in RunSummary.model_fields
+    if name != "step_counts"
+)
+VERSION_OF_RUN = (WorkflowVersion.workflow_id == Run.workflow_id) & (
+    WorkflowVersion.version == Run.workflow_version
+)
+
+_TEXT = cast(StepOutput.data, Text)
+PREVIEW = (
+    func.octet_length(_TEXT).label("size_bytes"),
+    func.left(_TEXT, PREVIEW_CHARACTERS).label("text"),
+    (func.length(_TEXT) <= PREVIEW_CHARACTERS).label("is_complete"),
+)
+NODES = text("""
+    SELECT node ->> 'id', node ->> 'name', node ->> 'type'
+    FROM runs
+    JOIN workflow_versions v ON v.workflow_id = runs.workflow_id AND v.version = workflow_version,
+        json_array_elements(v.definition -> 'nodes') node
+    WHERE runs.id = :run_id AND node ->> 'id' = ANY(:node_ids)
+""")
+# A connection was active if there is an output at its source.
+ARRIVED = text(f"""
+    SELECT edge ->> 'target_port' AS port, edge ->> 'source' AS source,
+        edge ->> 'source_port' AS source_port, octet_length(data::text) AS size_bytes,
+        left(data::text, {PREVIEW_CHARACTERS}) AS text,
+        length(data::text) <= {PREVIEW_CHARACTERS} AS is_complete, count(*) OVER () AS total
+    FROM runs
+    JOIN workflow_versions v ON v.workflow_id = runs.workflow_id AND v.version = workflow_version
+    CROSS JOIN json_array_elements(v.definition -> 'edges') WITH ORDINALITY AS edges (edge, place)
+    JOIN step_outputs o ON o.run_id = runs.id AND o.node_id = edge ->> 'source'
+        AND o.port = edge ->> 'source_port'
+    WHERE runs.id = :run_id AND edge ->> 'target' = :node_id
+    ORDER BY place LIMIT {MAX_INPUTS_SHOWN}
+""")  # noqa: S608 - only constants of this module
 
 
 @router.post(
@@ -116,7 +202,7 @@ SUMMARY = tuple(getattr(Run, name) for name in RunSummary.model_fields)
 async def submit_run(
     request: Request, response: Response, workflow_id: UUID, idempotency_key: IdempotencyKey
 ) -> RunResponse:
-    """The run stays pending: the engine that executes it doesn't exist yet."""
+    """The run is pending until the engine starts it, usually within a second."""
     document = await read_json_object(request, max_bytes=MAX_RUN_BYTES)
     try:
         wanted = parse_strictly(RunRequest, document)
@@ -140,7 +226,8 @@ async def submit_run(
             run = await _find_by_key(session, workflow_id, idempotency_key)
         else:
             created = None
-    assert run  # noqa: S101 - it was found, or created just now by this or another request
+        described = await _describe(session, run.id) if run else None
+    assert run and described  # noqa: S101 - it was found, or created just now by this or another request
     if created is None:
         same_version = wanted.version in (None, run.workflow_version)
         same_input = canonical_json(run.input) == canonical_json(thaw(wanted.input))
@@ -150,7 +237,7 @@ async def submit_run(
         response.status_code = 200
     prefix = request.url.path.partition("/workflows/")[0]
     response.headers["Location"] = f"{prefix}/runs/{run.id}"
-    return RunResponse.model_validate(run, from_attributes=True)
+    return described
 
 
 @router.get("/runs", summary="List runs, newest first")
@@ -162,7 +249,11 @@ async def list_runs(
     state: RunState | None = None,
 ) -> RunPage:
     order = (Run.created_at, Run.id)
-    query = select(*SUMMARY).order_by(*(column.desc() for column in order))
+    query = (
+        select(*SUMMARY)
+        .join(WorkflowVersion, VERSION_OF_RUN)
+        .order_by(*(column.desc() for column in order))
+    )
     if workflow_id:
         query = query.where(Run.workflow_id == workflow_id)
     if state:
@@ -171,7 +262,8 @@ async def list_runs(
         query = query.where(tuple_(*order) < after)
     async with transaction(request) as session:
         rows = (await session.execute(query.limit(limit + 1))).all()
-    items = [RunSummary(**row._mapping) for row in rows[:limit]]
+        counts = await _count_steps(session, [row.id for row in rows[:limit]])
+    items = [RunSummary(**row._mapping, step_counts=counts[row.id]) for row in rows[:limit]]
     more = len(rows) > limit
     return RunPage(
         items=items,
@@ -182,25 +274,77 @@ async def list_runs(
 @router.get("/runs/{run_id}", summary="Read a run")
 async def read_run(request: Request, run_id: UUID) -> RunResponse:
     async with transaction(request) as session:
-        run = await session.get(Run, run_id)
-    if run is None:
-        raise _run_not_found()
-    return RunResponse.model_validate(run, from_attributes=True)
+        return await _describe(session, run_id)
+
+
+@router.post("/runs/{run_id}/cancel", summary="Cancel a run")
+async def cancel_run(request: Request, run_id: UUID) -> RunResponse:
+    """Nothing new is started, and results that arrive later are ignored.
+
+    Repeating the request is harmless. What a step has already done outside FlowForge isn't undone.
+    """
+    async with transaction(request) as session:
+        query = select(Run.workflow_id, Run.workflow_version).where(Run.id == run_id)
+        run = (await session.execute(query)).one_or_none()
+        if run is None:
+            raise _run_not_found()
+        plan = await _plan(session, run.workflow_id, run.workflow_version)
+        decision = await record_event(session, plan, run_id, CancelRun())
+        if decision.ignored is Ignored.LATE:
+            message = f"This run has already {decision.execution.run}."
+            raise ApiError(409, "run_finished", message)
+        return await _describe(session, run_id)
 
 
 @router.get("/runs/{run_id}/steps", summary="List the steps of a run by node ID")
 async def list_steps(
     request: Request, run_id: UUID, limit: Limit = 50, cursor: Cursor = None
 ) -> StepPage:
-    query = select(Step.node_id, Step.state, Step.attempt).where(Step.run_id == run_id)
+    query = _steps(run_id)
     if after := decode_cursor(cursor, tuple[Identifier]):
         query = query.where(Step.node_id > after[0])
     async with transaction(request) as session:
         await _check_run_exists(session, run_id)
         rows = (await session.execute(query.order_by(Step.node_id).limit(limit + 1))).all()
-    items = [StepResponse(**row._mapping) for row in rows[:limit]]
+        nodes = await _find_nodes(session, run_id, [row.node_id for row in rows[:limit]])
+    items = [StepResponse(**_describe_step(row, nodes)) for row in rows[:limit]]
     more = len(rows) > limit
     return StepPage(items=items, next_cursor=encode_cursor(items[-1].node_id) if more else None)
+
+
+@router.get("/runs/{run_id}/steps/{node_id}", summary="Read a step with its attempts and data")
+async def read_step(request: Request, run_id: UUID, node_id: NodeId) -> StepDetail:
+    attempts = (
+        select(StepAttempt)
+        .where(StepAttempt.run_id == run_id, StepAttempt.node_id == node_id)
+        .order_by(StepAttempt.attempt.desc())
+        .limit(MAX_ATTEMPTS_SHOWN)
+    )
+    outputs = (
+        select(StepOutput.port, *PREVIEW)
+        .where(StepOutput.run_id == run_id, StepOutput.node_id == node_id)
+        .order_by(StepOutput.port)
+    )
+    async with transaction(request) as session:
+        step = (await session.execute(_steps(run_id).where(Step.node_id == node_id))).one_or_none()
+        if step is None:
+            await _check_run_exists(session, run_id)
+            raise ApiError(404, "step_not_found", "This run has no such step.")
+        nodes = await _find_nodes(session, run_id, [node_id])
+        described = _describe_step(step, nodes)
+        history = [_describe_attempt(a) for a in await session.scalars(attempts)]
+        sent = [DataPreview(**row._mapping) for row in await session.execute(outputs)]
+        arrived = (await session.execute(ARRIVED, {"run_id": run_id, "node_id": node_id})).all()
+    return StepDetail(
+        **described,
+        attempts=history,
+        inputs=[
+            InputPreview(**{k: v for k, v in row._mapping.items() if k != "total"})
+            for row in arrived
+        ],
+        input_count=arrived[0].total if arrived else 0,
+        outputs=sent,
+    )
 
 
 @router.get("/runs/{run_id}/events", summary="List what happened in a run, oldest first")
@@ -217,6 +361,82 @@ async def list_events(
     items = [EventResponse(**row._mapping) for row in rows[:limit]]
     more = len(rows) > limit
     return EventPage(items=items, next_cursor=encode_cursor(items[-1].sequence) if more else None)
+
+
+async def _describe(session: AsyncSession, run_id: UUID) -> RunResponse:
+    query = select(*SUMMARY, Run.input).join(WorkflowVersion, VERSION_OF_RUN)
+    row = (await session.execute(query.where(Run.id == run_id))).one_or_none()
+    if row is None:
+        raise _run_not_found()
+    counts = await _count_steps(session, [run_id])
+    return RunResponse(**row._mapping, step_counts=counts[run_id])
+
+
+async def _count_steps(session: AsyncSession, run_ids: list[UUID]) -> dict[UUID, dict[str, int]]:
+    query = (
+        select(Step.run_id, Step.state, func.count())
+        .where(Step.run_id.in_(run_ids))
+        .group_by(Step.run_id, Step.state)
+        .order_by(Step.state)
+    )
+    counts: dict[UUID, dict[str, int]] = {run_id: {} for run_id in run_ids}
+    for run_id, state, count in await session.execute(query):
+        counts[run_id][state] = count
+    return counts
+
+
+def _steps(run_id: UUID) -> Select[str, str, int, StepAttempt]:
+    # The attempt with the number of the step is the latest one.
+    is_latest = (
+        (StepAttempt.run_id == Step.run_id)
+        & (StepAttempt.node_id == Step.node_id)
+        & (StepAttempt.attempt == Step.attempt)
+    )
+    return (
+        select(Step.node_id, Step.state, Step.attempt, StepAttempt)
+        .outerjoin(StepAttempt, is_latest)
+        .where(Step.run_id == run_id)
+    )
+
+
+async def _find_nodes(
+    session: AsyncSession, run_id: UUID, node_ids: list[str]
+) -> dict[str, dict[str, str]]:
+    """Read names and types from the version, without sending all of it to the API."""
+    found = await session.execute(NODES, {"run_id": run_id, "node_ids": node_ids})
+    return {node: {"name": name, "type": kind} for node, name, kind in found}
+
+
+def _describe_step(
+    row: Row[str, str, int, StepAttempt], nodes: dict[str, dict[str, str]]
+) -> dict[str, Any]:
+    latest: StepAttempt | None = row.StepAttempt  # None before the first one.
+    return {
+        "node_id": row.node_id,
+        "state": row.state,
+        "attempt": row.attempt,
+        "last_attempt": _describe_attempt(latest) if latest else None,
+        **nodes[row.node_id],
+    }
+
+
+def _describe_attempt(attempt: StepAttempt) -> AttemptResponse:
+    error = None
+    if attempt.error_code and attempt.error_message:
+        error = FailureDetail(
+            code=FailureCode(attempt.error_code),
+            message=attempt.error_message,
+            reference=attempt.error_reference,
+        )
+    return AttemptResponse.model_validate(
+        {
+            "attempt": attempt.attempt,
+            "outcome": attempt.outcome,
+            "started_at": attempt.started_at,
+            "finished_at": attempt.finished_at,
+            "error": error,
+        }
+    )
 
 
 async def _plan(session: AsyncSession, workflow_id: UUID, version: int | None) -> ExecutionPlan:

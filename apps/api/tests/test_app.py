@@ -127,7 +127,9 @@ async def test_openapi_documents_every_endpoint(client: AsyncClient) -> None:
         "POST /workflows/{workflow_id}/runs",
         "GET /runs",
         "GET /runs/{run_id}",
+        "POST /runs/{run_id}/cancel",
         "GET /runs/{run_id}/steps",
+        "GET /runs/{run_id}/steps/{node_id}",
         "GET /runs/{run_id}/events",
     }
     # Some bodies are described by hand, so every reference has to lead somewhere.

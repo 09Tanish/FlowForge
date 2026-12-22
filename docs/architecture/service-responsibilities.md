@@ -2,16 +2,16 @@
 
 | Part | State | Does | Does not |
 | --- | --- | --- | --- |
-| Web | Implemented (shell) | Shows the interface and calls the API | Reach PostgreSQL or Redis |
-| API | Implemented | Validates requests, manages workflows, publishes versions, accepts and shows runs | Execute steps or decide what runs next |
+| Web | Implemented, read only | Shows workflows and runs with data from the API | Reach PostgreSQL or Redis |
+| API | Implemented | Validates requests, manages workflows, publishes versions, accepts, shows and cancels runs | Execute steps or decide what runs next |
 | Migration job | Implemented | Upgrades the schema once, before the API starts | Run alongside requests |
-| Orchestrator | Planned, Phase 1 | Decides the next steps of a run and records them. From Phase 2 it also sends them to Redis. | Execute steps |
-| Worker | Planned, Phases 1 and 2 | Executes one step and records the result | Decide what runs next |
+| Orchestrator | Implemented, in the [engine](execution-engine.md) | Starts runs, and gives up attempts of an engine that disappeared. From Phase 2 it also sends steps to Redis. | Execute steps |
+| Worker | Implemented, in the engine | Claims steps, executes them and records the results | Contain rules about what follows. The core decides that. |
 | Scheduler | Planned, Phase 2 | Creates runs at their scheduled time | Execute or order steps |
 
 ## Planned communication
 
-Only the first step, saving a run, is implemented. The diagram shows Phase 2. In Phase 1 the worker claims steps from
+The diagram shows Phase 2. In Phase 1 the worker claims steps from
 PostgreSQL without Redis ([0002](../decisions/0002-postgres-hands-out-work-in-phase-1.md)), and runs in one
 process with the orchestrator ([0005](../decisions/0005-one-engine-process-in-phase-1.md)).
 

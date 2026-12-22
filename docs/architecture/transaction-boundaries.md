@@ -14,6 +14,7 @@ is sent. Any error rolls everything back.
 | Publish | Workflow, for change | The version, the next draft, revision and time |
 | Archive | Workflow, for change | Time of archiving and revision |
 | Create run | Workflow, shared | The run, **all** of its steps, and the event `run_created` |
+| Cancel run | Run | Its state, all unfinished steps, open attempts, the event |
 | Reading and validating | – | Nothing |
 
 The shared lock lets many runs be created at once, but not while the workflow is being changed or archived.
@@ -53,19 +54,21 @@ It then returns the same run.
 
 ## Events of a run
 
-This is the contract for Phase 1C.2. `record_event` in `packages/shared/flowforge_shared/runs.py` implements
-the saving, and tests use it. **Nothing calls it in the running system yet.**
+`save_event` in `packages/shared/flowforge_shared/runs.py` saves everything that happens to a run. The engine and the
+API, for cancelling, both use it.
 
 ```mermaid
 sequenceDiagram
-  participant E as Engine (1C.2)
-  participant R as record_event
+  participant E as Engine
+  participant R as save_event
   participant K as Core
   participant P as PostgreSQL
-  E->>P: Begin
+  E->>P: Begin, lock the run
+  E->>P: Number of the last event
+  opt It isn't the remembered one
+    E->>P: Load states, attempts and used ports
+  end
   E->>R: StepSucceeded(node, attempt, ports) and the data
-  R->>P: Lock the run
-  R->>P: Load states, attempts and used ports
   R->>K: apply_event
   alt Late or repeated
     K-->>R: Ignored
@@ -83,17 +86,27 @@ sequenceDiagram
   end
 ```
 
+| Transaction of the engine | Locks | Written together |
+| --- | --- | --- |
+| Start a run | Run | Its state, the first ready steps, the event |
+| [Claim](task-claiming.md) | Run | `claimed_at`, the step as running, the attempt with its lease, the event |
+| Load inputs | – | Nothing |
+| **Execute the node** | **No transaction is open** | |
+| Save a result | Run | Outputs, end of the attempt, all steps it decides, the end of the run if it was the last, the event |
+| Renew a lease | The attempt | The end of the lease |
+| Give up a lost attempt | Run, then the attempt | End of the attempt with its reason, the step as ready or failed, the event |
+| Check after a start | Run | Nothing, or what `recover` completed, and `run_recovered` |
+
 | Guarantee | How |
 | --- | --- |
 | State, output and event agree | They are in one transaction |
 | Two events of one run are never decided from the same old state | The lock on the run |
 | A late result can't replace the accepted one | The core ignores it by its attempt number. The primary key of the outputs would refuse it as well. |
-| There is one state machine | `record_event` contains no rule about states. It saves what the core decided. |
-| A step is executed only after its start was saved | The engine has to commit `StepStarted` **before** it executes anything |
-
-The caller owns the transaction, so the engine can add its own changes, such as a lease, to the same one.
+| There is one state machine | `save_event` contains no rule about states. It saves what the core decided. |
+| A step is executed only after its start was saved | The engine commits `StepStarted` **before** it executes anything |
 
 ## When several transactions lock
 
 A transaction locks one workflow or one run, never two of the same kind. Creating a run locks the workflow
-first, and events lock only the run. No two of them can wait for each other.
+first, and events lock only the run, before its steps and attempts. Renewing a lease locks one attempt and nothing
+else. No two of them can wait for each other.

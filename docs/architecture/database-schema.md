@@ -1,7 +1,7 @@
 # Database schema
 
-Seven tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and migration `0002`
-creates it. A test compares every column, constraint and index of the two. The reasons are in
+Seven tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
+and `0003` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
@@ -27,6 +27,7 @@ erDiagram
     uuid workflow_id PK, FK
     int version PK
     json definition "never changes"
+    text name "generated from definition"
     timestamptz published_at
   }
   runs {
@@ -39,6 +40,7 @@ erDiagram
     timestamptz created_at
     timestamptz started_at
     timestamptz finished_at
+    timestamptz claimed_at "null: never"
   }
   steps {
     uuid run_id PK, FK
@@ -54,6 +56,11 @@ erDiagram
     text outcome "null: open"
     timestamptz started_at
     timestamptz finished_at
+    uuid lease_owner
+    timestamptz lease_expires_at
+    text error_code "null: no error"
+    text error_message
+    uuid error_reference "null: not logged"
   }
   step_outputs {
     uuid run_id PK, FK
@@ -84,7 +91,8 @@ Each fact has one home, so two tables can't disagree about it.
 | When did an attempt begin and end, and how? | `step_attempts` |
 | In which order did things happen? | `run_events`. History only: nothing is decided from it. |
 
-`workflows.name` is a generated column: PostgreSQL copies it from the draft, so lists don't read drafts.
+`workflows.name` and `workflow_versions.name` are generated columns: PostgreSQL copies them from the documents, so
+lists don't read those.
 
 ## Tables
 
@@ -127,11 +135,12 @@ also by hand.
 | Foreign key | `(workflow_id, workflow_version)` → `workflow_versions`, deletion refused |
 | Unique | `(workflow_id, idempotency_key)`: one run for each request, however often it is repeated |
 | Checks | `state` is one of the core's run states. `finished_at` is set exactly when the run has ended. |
-| Indexes | `(created_at, id)` and `(workflow_id, created_at, id)` for the lists |
-| Written by | Creating a run, and every event that changes its state |
+| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs, by the last claim. |
+| Written by | Creating a run, every event that changes its state, and every claim |
 | Kept | Until someone deletes it. Nothing deletes runs yet. |
 
-`started_at` and `finished_at` are null until then.
+`started_at` and `finished_at` are null until then. `claimed_at` is when a step of the run was last claimed. It decides
+[whose turn it is](task-claiming.md#order-and-fairness), and nothing else.
 
 ### `steps`
 
@@ -142,7 +151,7 @@ The current state of each node in a run. All rows exist from the start, so a mis
 | Primary key | `(run_id, node_id)` |
 | Foreign key | `run_id` → `runs`, deleted with the run |
 | Checks | `state` is one of the core's step states. `attempt` isn't negative. |
-| Index | `ready`: `dispatched_at`, only for ready steps. For claiming in Phase 1C.2 and the sweep of [0003](../decisions/0003-step-row-records-dispatch.md). |
+| Indexes | `claim`: ready steps by run and node. `ready`: `dispatched_at` of ready steps, for the sweep of [0003](../decisions/0003-step-row-records-dispatch.md) in Phase 2. |
 | Written by | Creating a run, then only the steps that an event changes |
 | Kept | As long as the run |
 
@@ -156,8 +165,9 @@ becomes ready again. Nothing sends steps before Phase 2. There is no other table
 | Primary key | `(run_id, node_id, attempt)` |
 | Foreign key | `(run_id, node_id)` → `steps`, deleted with the run |
 | Unique | `open`: at most one attempt without an outcome for each step |
-| Checks | `attempt` is at least 1. `outcome` is succeeded, failed, lost or cancelled. `finished_at` is set exactly when there is an outcome. |
-| Written by | `StepStarted` adds a row. The end of the attempt completes it. |
+| Checks | `attempt` is at least 1. `outcome` is succeeded, failed, lost or cancelled. `finished_at` is set exactly when there is an outcome. `error_code` is one of the core's codes, and is set together with a message exactly for failed and lost attempts. |
+| Index | `lease`: `lease_expires_at` of open attempts |
+| Written by | `StepStarted` adds a row. Renewals change `lease_expires_at`. The end of the attempt completes it. |
 | Kept | As long as the run |
 
 ### `step_outputs`
@@ -183,7 +193,8 @@ without loading it.
 | Written by | Creating a run, and every accepted event. Ignored events aren't recorded. |
 | Kept | As long as the run |
 
-Events hold no data and no error text.
+Events hold no data and no error text. `run_recovered` is the only type that isn't an event of the core: it records
+that `recover` had to complete something after a restart.
 
 ## Choices
 
@@ -201,7 +212,8 @@ Events hold no data and no error text.
 | | |
 | --- | --- |
 | `0001` | Empty baseline |
-| `0002` | Everything above. **Its downgrade deletes all workflows and runs.** |
+| `0002` | The seven tables. **Its downgrade deletes all workflows and runs.** |
+| `0003` | Leases, errors, `claimed_at`, the names of versions, four indexes and `run_recovered`. Its downgrade keeps workflows, runs and results, and removes only these additions. |
 
 Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
 wait for each other. An upgrade from `0001` keeps other tables and data.

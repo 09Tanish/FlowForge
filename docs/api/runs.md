@@ -2,14 +2,17 @@
 
 General rules, such as pages and errors, are in [workflows](workflows.md#rules-for-every-request).
 
-> **Nothing executes runs yet.** A new run and all of its steps stay `pending`. The engine is Phase 1C.2.
+The API saves a run, and the [engine](../architecture/execution-engine.md) executes it. The answer to creating one doesn't
+wait for that: read the run again to follow it.
 
 | Request | Purpose | Success |
 | --- | --- | --- |
 | `POST /workflows/{id}/runs` | Create a run of a published version | 201, or 200 if it exists already |
 | `GET /runs` | List runs, newest first. Filters: `workflow_id`, `state`. | 200 |
 | `GET /runs/{id}` | Read a run with its input | 200 |
+| `POST /runs/{id}/cancel` | End a run that is pending or running | 200 |
 | `GET /runs/{id}/steps` | List the state of each step, by node ID | 200 |
+| `GET /runs/{id}/steps/{node_id}` | Read a step with its attempts, inputs and outputs | 200 |
 | `GET /runs/{id}/events` | List what happened, oldest first | 200 |
 
 ## Create a run
@@ -27,10 +30,12 @@ curl -i -X POST http://localhost:8000/api/v1/workflows/07cc7517-c933-4bb7-bca3-9
   "id": "599bafdd-d833-487b-9719-7565231343e0",
   "workflow_id": "07cc7517-c933-4bb7-bca3-9c11115b7eba",
   "workflow_version": 1,
+  "workflow_name": "Greeting",
   "state": "pending",
   "created_at": "2026-12-22T22:03:31.103404Z",
   "started_at": null,
   "finished_at": null,
+  "step_counts": { "pending": 2 },
   "input": { "customer": "Ada" }
 }
 ```
@@ -52,31 +57,101 @@ each run you want, and **the same one when you repeat a request** because no ans
 
 ## Look at a run
 
-`GET /runs/599bafdd-d833-487b-9719-7565231343e0/steps`:
+`workflow_name` is the name in the version that is executed. `step_counts` has only states that occur.
+
+`GET /runs/{id}/steps` lists each step with its last attempt:
 
 ```json
 {
   "items": [
-    { "node_id": "greeting", "state": "pending", "attempt": 0 },
-    { "node_id": "start", "state": "pending", "attempt": 0 }
+    {
+      "node_id": "amount",
+      "name": "Read the amount",
+      "type": "core.map_fields",
+      "state": "succeeded",
+      "attempt": 1,
+      "last_attempt": {
+        "attempt": 1,
+        "outcome": "succeeded",
+        "started_at": "2026-12-22T22:53:25.979688Z",
+        "finished_at": "2026-12-22T22:53:25.994311Z",
+        "error": null
+      }
+    }
   ],
   "next_cursor": null
 }
 ```
 
-`GET /runs/599bafdd-d833-487b-9719-7565231343e0/events`:
+`attempt` is 0 and `last_attempt` is null until a step was started. `error` explains an attempt that failed or was
+lost. Its codes are in [error handling](../architecture/error-handling.md#codes).
+
+`GET /runs/{id}/steps/is_high` adds the data. Here for a step that failed:
+
+```json
+{
+  "node_id": "is_high",
+  "name": "Above 1000?",
+  "type": "core.condition",
+  "state": "failed",
+  "attempt": 1,
+  "last_attempt": { "…": "as in attempts" },
+  "attempts": [
+    {
+      "attempt": 1,
+      "outcome": "failed",
+      "started_at": "2026-12-22T22:53:26.002904Z",
+      "finished_at": "2026-12-22T22:53:26.017319Z",
+      "error": {
+        "code": "invalid_input_type",
+        "message": "The field 'total' isn't a number, so it can't be compared.",
+        "reference": "9977f045-9636-44ee-b1be-d61d9e71a90a"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "port": "main",
+      "size_bytes": 34,
+      "text": "{\"order\":\"A-1003\",\"total\":\"a lot\"}",
+      "is_complete": true,
+      "source": "amount",
+      "source_port": "main"
+    }
+  ],
+  "input_count": 1,
+  "outputs": []
+}
+```
+
+- `text` is JSON as text. It is **cut after 16,384 characters**, and `is_complete` is then false.
+- The newest 20 attempts and the first 20 inputs are shown. `input_count` has the real number.
+- **Anyone who can reach the API can read this data.** There is no sign-in yet.
+
+`GET /runs/{id}/events` lists what happened. Events contain no data:
 
 ```json
 {
   "items": [
-    { "sequence": 1, "type": "run_created", "node_id": null, "attempt": null, "occurred_at": "2026-12-22T22:03:31.124234Z" }
+    { "sequence": 1, "type": "run_created", "node_id": null, "attempt": null, "occurred_at": "2026-12-22T22:53:25.544Z" },
+    { "sequence": 2, "type": "run_started", "node_id": null, "attempt": null, "occurred_at": "2026-12-22T22:53:25.621Z" },
+    { "sequence": 3, "type": "step_started", "node_id": "start", "attempt": 1, "occurred_at": "2026-12-22T22:53:25.955Z" }
   ],
   "next_cursor": null
 }
 ```
 
-[State machines](../architecture/state-machines.md) explains the states. The outputs of steps have no endpoint
-yet, because nothing produces any.
+[State machines](../architecture/state-machines.md) explains the states.
+
+## Cancel a run
+
+```bash
+curl -X POST http://localhost:8000/api/v1/runs/599bafdd-d833-487b-9719-7565231343e0/cancel
+```
+
+The answer is the run, now `cancelled`. Repeating it is harmless. A run that has succeeded or failed gives
+`409 run_finished`. **Effects that steps already had outside FlowForge can't be undone**: see
+[cancellation](../architecture/cancellation.md).
 
 ## Errors
 
@@ -84,9 +159,10 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 404 | `run_not_found`, `workflow_not_found`, `version_not_found` | |
+| 404 | `run_not_found`, `step_not_found`, `workflow_not_found`, `version_not_found` | |
 | 409 | `workflow_not_published` | There is no version to run |
 | 409 | `workflow_archived` | An archived workflow gets no new runs |
+| 409 | `run_finished` | A run that has succeeded or failed can't be cancelled |
 | 409 | `idempotency_key_reused` | The key belongs to a different run |
 | 409 | `version_not_runnable` | The version was valid once, but this release lacks one of its node types |
 | 413 | `content_too_large` | More than 1 MiB |

@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, use, useCallback, useEffect, useState, type ReactNode } from "react";
+import { createContext, use, type ReactNode } from "react";
 import { ApiError, getHealth, getReadiness } from "@/lib/api";
+import { usePolling } from "@/lib/polling";
 
-const POLL_MS = 15_000;
+const everyQuarterMinute = () => 15_000;
 
 export type State = "checking" | "ok" | "unavailable" | "unknown";
 
@@ -49,30 +50,8 @@ async function check(): Promise<Result> {
 const Context = createContext<SystemStatus | null>(null);
 
 export function SystemStatusProvider({ children }: { children: ReactNode }) {
-  const [result, setResult] = useState(INITIAL);
-  const [refreshing, setRefreshing] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    const poll = async () => {
-      const next = await check();
-      if (active) setResult(next);
-    };
-    void poll();
-    const timer = setInterval(poll, POLL_MS);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, []);
-
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    setResult(await check());
-    setRefreshing(false);
-  }, []);
-
-  return <Context value={{ ...result, refreshing, refresh }}>{children}</Context>;
+  const { data, refreshing, refresh } = usePolling(check, everyQuarterMinute);
+  return <Context value={{ ...(data ?? INITIAL), refreshing, refresh }}>{children}</Context>;
 }
 
 export function useSystemStatus(): SystemStatus {

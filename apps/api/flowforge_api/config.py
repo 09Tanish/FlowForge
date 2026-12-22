@@ -18,9 +18,6 @@ class ApiSettings(Settings):
     redis_port: Port = 6379
     redis_password: Password
 
-    # Covers one request's work in PostgreSQL, including waiting for a lock.
-    database_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
-
     shutdown_timeout_seconds: int = Field(default=10, ge=1, le=300)
 
     @field_validator("cors_origins", mode="before")

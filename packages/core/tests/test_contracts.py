@@ -15,6 +15,22 @@ def test_types_connect_if_they_are_equal_or_one_is_any() -> None:
     assert allowed == expected
 
 
+@pytest.mark.parametrize(
+    ("value", "types"),
+    [
+        ({}, {DataType.OBJECT}),
+        ([], {DataType.ARRAY}),
+        ("1", {DataType.STRING}),
+        (1, {DataType.NUMBER}),
+        (1.5, {DataType.NUMBER}),
+        (True, {DataType.BOOLEAN}),
+        (None, set()),
+    ],
+)
+def test_data_has_exactly_one_type_besides_any(value: object, types: set[DataType]) -> None:
+    assert {kind for kind in DataType if kind.accepts(value)} == types | {DataType.ANY}
+
+
 def test_a_contract_refuses_two_ports_with_one_name() -> None:
     with pytest.raises(ValueError, match="same name"):
         NodeType("t.x", 1, "X", inputs=(InputPort("a"), InputPort("a")))

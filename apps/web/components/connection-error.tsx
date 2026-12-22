@@ -18,6 +18,9 @@ export function ConnectionError() {
   if (api !== "ok" && error?.kind === "unreachable") {
     title = `The API at ${API_URL} isn't answering`;
     advice = "Start it with “docker compose up”. This page updates by itself.";
+  } else if (api === "ok" && error) {
+    title = "The API works, but it didn't say whether PostgreSQL and Redis do";
+    advice = "Look at its log with “docker compose logs api”. This page updates by itself.";
   } else if (error) {
     title = "The API gave an answer this page can't use";
     advice = `Check that ${API_URL} is the FlowForge API.`;

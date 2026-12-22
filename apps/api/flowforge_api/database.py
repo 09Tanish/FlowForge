@@ -1,6 +1,5 @@
 """One transaction for each request that needs PostgreSQL."""
 
-import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,14 +9,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_api.errors import ApiError
+from flowforge_shared import database
 
 logger = logging.getLogger(__name__)
-
-
-def _is_connection_problem(error: DBAPIError) -> bool:
-    # Classes of PostgreSQL's error codes: connection, too few resources, server shutting down.
-    code = getattr(error.orig, "sqlstate", None) or ""
-    return error.connection_invalidated or code[:2] in ("08", "53", "57")
 
 
 @asynccontextmanager
@@ -28,14 +22,11 @@ async def transaction(request: Request) -> AsyncIterator[AsyncSession]:
     """
     state = request.app.state
     try:
-        async with (
-            asyncio.timeout(state.settings.database_timeout_seconds),
-            AsyncSession(state.engine, expire_on_commit=False) as session,
-            session.begin(),
-        ):
+        limit = state.settings.database_timeout_seconds
+        async with database.transaction(state.engine, limit) as session:
             yield session
-    except (OSError, DBAPIError) as error:  # TimeoutError is an OSError.
-        if isinstance(error, DBAPIError) and not _is_connection_problem(error):
+    except (OSError, DBAPIError) as error:
+        if not database.is_unavailable(error):
             raise
         logger.exception("PostgreSQL did not answer")
         message = "The database is unavailable. It isn't certain whether a change was saved."

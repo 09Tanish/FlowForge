@@ -1,0 +1,80 @@
+"""The engine as a process that ends itself with SIGKILL at a chosen point.
+
+python engine_process.py POINT NODE LOG. The product has no such hooks: this file replaces parts of
+the worker from outside. Every execution of a node adds a line to the log.
+"""
+
+import asyncio
+import os
+import signal
+import sys
+import time
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from flowforge_core.planning import StepStarted, StepSucceeded
+from flowforge_engine import storage, worker
+from flowforge_engine.config import EngineSettings
+from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Handlers, Task
+from flowforge_engine.main import run_until_signal
+from flowforge_shared import runs
+from flowforge_shared.logging import configure_logging
+
+PASS_THROUGH = ("core.pass_through", 1)
+
+
+def die() -> None:
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def logged(log: Path, *, die_during: bool = False, seconds: float = 0) -> Handlers:
+    """The built-in handlers, but passing through is slow, leaves a trace or ends the process."""
+
+    def run(task: Task) -> Mapping[str, Any]:
+        with log.open("a") as file:
+            file.write("executed\n")
+        time.sleep(seconds)
+        if die_during:
+            die()
+        return {"main": task.inputs["main"]}
+
+    return {**BUILTIN_HANDLERS, PASS_THROUGH: Handler(run, repeatable=True)}
+
+
+def die_at(point: str, node: str) -> None:
+    save, handle = runs.save_event, worker.Worker._handle
+    keep = storage.Storage.keep
+    kinds: dict[str, type[StepStarted | StepSucceeded]] = {
+        "before claim": StepStarted,
+        "before result": StepSucceeded,
+    }
+
+    async def save_event(session: Any, plan: Any, saved: Any, event: Any, **data: Any) -> Any:
+        result = await save(session, plan, saved, event, **data)
+        if point in kinds and isinstance(event, kinds[point]) and event.node == node:
+            die()  # Everything is written, but not committed.
+        return result
+
+    async def handle_claim(self: worker.Worker, claim: worker.Claim) -> None:
+        if point == "after claim" and claim.node == node:
+            die()
+        await handle(self, claim)
+
+    def keep_state(self: storage.Storage, saved: Any) -> None:
+        keep(self, saved)
+        if point == "after result" and saved.execution.steps[node].state == "succeeded":
+            die()
+
+    vars(worker)["save_event"] = save_event
+    worker.Worker._handle = handle_claim  # type: ignore[method-assign]
+    storage.Storage.keep = keep_state  # type: ignore[method-assign]
+
+
+if __name__ == "__main__":
+    _, chosen, target, path = sys.argv
+    configure_logging()
+    die_at(chosen, target)
+    seconds = 60 if chosen == "slow" else 0
+    handlers = logged(Path(path), die_during=chosen == "during execution", seconds=seconds)
+    asyncio.run(run_until_signal(EngineSettings(), handlers))
