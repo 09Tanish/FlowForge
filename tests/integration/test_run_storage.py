@@ -252,10 +252,10 @@ async def test_random_runs_are_remembered_after_every_event(run: Saved, seed: in
 async def test_a_known_state_is_only_used_while_it_is_current(run: Saved) -> None:
     async with AsyncSession(run.engine) as session, session.begin():
         first = await lock_run(session, run.id)
-        assert await lock_run(session, run.id, first) is first
+        assert await lock_run(session, run.id, lambda _: first) is first
     await run.send(StartRun())
     async with AsyncSession(run.engine) as session, session.begin():
-        second = await lock_run(session, run.id, first)
+        second = await lock_run(session, run.id, lambda _: first)
     assert (first.sequence, second.sequence) == (1, 2)
     assert second.execution.run is RunState.RUNNING
 

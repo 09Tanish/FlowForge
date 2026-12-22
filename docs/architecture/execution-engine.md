@@ -131,6 +131,6 @@ Compose passes on the first two.
 
 - One engine process is supported. Tests run several at once to prove that claims are exclusive, but operating them
   is Phase 2.
-- About 30 ms per step in one run, almost all of it for PostgreSQL. See the
+- About 25 to 30 ms per step in one run, almost all of it for PostgreSQL. See the
   [benchmark](../benchmarks/phase-1c-engine.md).
 - A failed step isn't retried. Only lost attempts are repeated. Retries are Phase 2.

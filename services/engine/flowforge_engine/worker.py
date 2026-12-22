@@ -12,7 +12,7 @@ from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Text, cast, exists, func, select, tuple_, update
+from sqlalchemy import ARRAY, Text, cast, exists, func, literal, select, update
 
 from flowforge_core.definition import Edge
 from flowforge_core.failures import FailureCode, NodeError
@@ -126,7 +126,7 @@ class Worker:
                 return None
             with blaming(run.id):
                 plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
-                saved = await load_locked_run(session, run.id, self.storage.states.get(run.id))
+                saved = await load_locked_run(session, run.id, self.storage.states.get)
                 attempt = saved.execution.steps[node].attempt + 1
                 lease = Lease(self.owner, settings.engine_lease_seconds)
                 event = StepStarted(node, attempt)
@@ -248,9 +248,15 @@ class Worker:
             if not needed:
                 run_input = select(Run.input).where(Run.id == claim.run_id)
                 return {}, await session.scalar(run_input)
+            # As two arrays, because PostgreSQL refuses a list of thousands of pairs.
+            nodes, ports = (
+                literal(list(column), ARRAY(Text)) for column in zip(*needed, strict=True)
+            )
+            pairs = func.unnest(nodes, ports).table_valued("node_id", "port").render_derived()
             sent = (
                 StepOutput.run_id == claim.run_id,
-                tuple_(StepOutput.node_id, StepOutput.port).in_(needed),
+                StepOutput.node_id == pairs.c.node_id,
+                StepOutput.port == pairs.c.port,
             )
             size = func.sum(func.octet_length(cast(StepOutput.data, Text)))
             if (await session.scalar(select(size).where(*sent)) or 0) > limit:
@@ -273,8 +279,7 @@ class Worker:
             else StepSucceeded(claim.node, claim.attempt, frozenset(outputs))
         )
         async with self.storage.transaction() as session:
-            known = self.storage.states.get(claim.run_id)
-            saved = await lock_run(session, claim.run_id, known)
+            saved = await lock_run(session, claim.run_id, self.storage.states.get)
             decision, saved = await save_event(
                 session, claim.plan, saved, event, outputs=outputs, failure=failure
             )

@@ -78,7 +78,7 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 
 - **The core copies the state of all steps for every event.** Measured at 0.1 ms for 10,000 steps, so a whole
   run grows faster than its size. Change it only if larger workflows are needed.
-- **Each step costs about 16 statements and 30 ms**, nearly all of it for saving. Steps of one run also wait for the lock
+- **Each step costs about 16 statements and 25 to 30 ms**, nearly all of it for saving. Steps of one run also wait for the lock
   on it. Phase 2 has to measure this with several workers. See the [benchmark](benchmarks/phase-1c-engine.md).
 - **A handler can't be stopped when its time is over**, because Python can't end a thread. Before node types wait for
   other services, in Phase 4, they need limits of their own or a separate process.
@@ -96,7 +96,7 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 
 | Finding | Correction | Proof |
 | --- | --- | --- |
-| Every event read the state of the whole run | The engine remembers it and checks the number of the last event | Benchmark: 1.0 instead of 7.5 ms for 1,000 steps. `test_cancelling_at_any_moment` changes runs behind its back. |
+| Every event read the state of the whole run | The engine remembers it and checks the number of the last event | [Benchmark](benchmarks/phase-1c-engine.md). `test_the_state_is_remembered_with_parallel_steps` counts the loads. `test_cancelling_at_any_moment` changes runs behind its back. |
 | The filter `state` had no index | `ix_runs_state_created_at_id` | Migration `0003` |
 | Fixed ports for integration tests | `TEST_SLOT` | The suites were run side by side |
 

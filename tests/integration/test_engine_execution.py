@@ -13,6 +13,7 @@ from helpers import published, start
 from flowforge_core.failures import FailureCode, NodeError
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Handlers, Task
+from flowforge_shared import runs as saved_runs
 
 ORDER = workflow(
     node("is_large", "condition", field="total", operator="greater_than", value=1000),
@@ -169,6 +170,27 @@ async def test_the_inputs_of_a_step_are_limited_together(
     assert failed["last_attempt"]["error"]["code"] == "input_too_large"
 
 
+async def test_a_merge_can_have_very_many_inputs(
+    runs: Runs, engine_settings: EngineSettings
+) -> None:
+    names = [f"p{i:04}" for i in range(9_998)]
+    edges = [*(f"start {name}" for name in names), *(f"{name} join" for name in names)]
+    run_id = await runs.submit(workflow(*map(node, names), node("join", "merge"), edges=edges))
+    # Executing them all takes minutes, so only the last step is real.
+    await runs.rows(
+        "WITH done AS (UPDATE steps SET state = 'succeeded', attempt = 1 WHERE node_id <> 'join'"
+        " RETURNING run_id, node_id), sent AS (INSERT INTO step_outputs"
+        " (run_id, node_id, port, data)"
+        " SELECT run_id, node_id, 'main', to_json(node_id) FROM done)"
+        " UPDATE runs SET state = 'running', started_at = now() RETURNING id"
+    )
+    await runs.rows("UPDATE steps SET state = 'ready' WHERE node_id = 'join' RETURNING node_id")
+    async with running(engine_settings):
+        await runs.wait(lambda: runs.has_ended(run_id))
+    ((data,),) = await runs.rows("SELECT data FROM step_outputs WHERE node_id = 'join'")
+    assert data == names
+
+
 async def test_a_type_without_a_handler_fails(runs: Runs, engine_settings: EngineSettings) -> None:
     known = {key: h for key, h in BUILTIN_HANDLERS.items() if key[0] != "core.pass_through"}
     run_id = await runs.submit(chain(1))
@@ -275,6 +297,27 @@ async def test_a_long_run_does_not_delay_a_short_one(
         assert await runs.finish(short) == "succeeded"
         assert (await runs.read(long))["state"] == "running"
         assert await runs.finish(long, seconds=60) == "succeeded"
+
+
+async def test_the_state_is_remembered_with_parallel_steps(
+    runs: Runs, engine_settings: EngineSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Loading it for every result made a wide run four times slower than a chain."""
+    loads = 0
+    load = saved_runs.load_execution
+
+    async def counted(*args: Any) -> Any:
+        nonlocal loads
+        loads += 1
+        return await load(*args)
+
+    monkeypatch.setattr(saved_runs, "load_execution", counted)
+    names = [f"p{i:03}" for i in range(100)]
+    edges = [f"start {name}" for name in names]
+    run_id = await runs.submit(workflow(*(node(name) for name in names), edges=edges))
+    async with running(engine_settings):
+        assert await runs.finish(run_id) == "succeeded"
+    assert loads < 20  # Of about 200 events.
 
 
 async def test_steps_are_claimed_in_a_fixed_order(

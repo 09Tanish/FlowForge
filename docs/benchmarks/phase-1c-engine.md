@@ -28,29 +28,53 @@ uv run python tests/benchmarks/engine.py 10 100 1000 linear
 
 ## Results
 
-TABLE
+| Shape | Nodes | Executed | Total s | ms per step | Statements per step | Transaction ms, median / p95 | Claim ms, median / p95 | State ms | Loaded completely | CPU | Memory MiB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| linear | 10 | 10 | 0.78 | 78.1 | 17.6 | 6.7 / 20.2 | 11.8 / 17.6 | 1.0 | 10.0 % | 33 % | 94 |
+| branching | 10 | 5 | 0.65 | 129.6 | 19.4 | 6.7 / 25.0 | 11.7 / 21.2 | 1.0 | 20.0 % | 28 % | 94 |
+| fan-out | 10 | 10 | 0.75 | 75.0 | 17.0 | 10.3 / 28.6 | 14.3 / 26.9 | 1.3 | 20.0 % | 35 % | 95 |
+| wide join | 10 | 10 | 0.73 | 72.8 | 16.8 | 10.4 / 26.3 | 12.9 / 26.3 | 1.2 | 10.0 % | 33 % | 95 |
+| linear | 100 | 100 | 3.28 | 32.8 | 16.3 | 7.2 / 12.7 | 10.3 / 14.2 | 0.9 | 1.0 % | 61 % | 97 |
+| branching | 100 | 77 | 2.65 | 34.5 | 16.6 | 7.9 / 13.5 | 10.3 / 14.3 | 0.9 | 1.3 % | 58 % | 97 |
+| fan-out | 100 | 100 | 2.58 | 25.8 | 15.2 | 9.5 / 20.3 | 11.1 / 17.0 | 1.1 | 1.0 % | 67 % | 97 |
+| wide join | 100 | 100 | 2.68 | 26.8 | 15.3 | 9.8 / 20.1 | 11.9 / 16.5 | 1.1 | 1.0 % | 67 % | 99 |
+| linear | 1,000 | 1,000 | 29.35 | 29.4 | 16.1 | 7.7 / 13.0 | 11.0 / 13.5 | 0.9 | 0.1 % | 68 % | 107 |
+| branching | 1,000 | 797 | 25.23 | 31.7 | 16.4 | 8.2 / 13.8 | 11.1 / 14.0 | 0.9 | 0.1 % | 67 % | 108 |
+| fan-out | 1,000 | 1,000 | 22.97 | 23.0 | 15.1 | 10.0 / 19.6 | 12.1 / 15.3 | 1.1 | 1.1 % | 79 % | 108 |
+| wide join | 1,000 | 1,000 | 23.38 | 23.4 | 15.1 | 10.4 / 20.8 | 12.4 / 15.5 | 1.1 | 0.6 % | 79 % | 111 |
+| linear | 10,000 | 10,000 | 292.08 | 29.2 | 16.1 | 7.5 / 12.9 | 10.8 / 13.9 | 0.9 | – | 67 % | 183 |
+| branching | 10,000 | 7,997 | 231.40 | 28.9 | 16.4 | 7.6 / 13.3 | 10.6 / 14.1 | 0.9 | – | 68 % | 202 |
+| fan-out | 10,000 | 10,000 | 244.67 | 24.5 | 15.1 | 10.0 / 18.9 | 13.0 / 17.8 | 1.2 | 0.8 % | 80 % | 190 |
+| wide join | 10,000 | 10,000 | 237.65 | 23.8 | 15.1 | 9.9 / 18.5 | 12.7 / 17.6 | 1.1 | 0.6 % | 81 % | 212 |
+
+*Loaded completely* is how often the engine couldn't use the remembered state, for each step. It wasn't counted for the
+first two lines with 10,000 nodes. Those were also measured before the second correction below, which doesn't affect
+runs with one step at a time.
 
 ## What they say
 
-- **The time for each step doesn't grow with the size of the run.** It is about 30 ms for 1,000 and for 10,000 nodes.
+- **The time for each step doesn't grow with the size of the run.** It is 23 to 32 ms for 1,000 nodes and 24 to 29 ms
+  for 10,000.
 - **Saving is the bottleneck, not calculating.** A step needs three transactions with about 16 statements. The core
-  needs about 0.1 ms of the 30.
-- **Parallel steps of one run aren't faster than a chain.** Each result locks the run, so they take turns. Nodes that
+  needs about 0.1 ms of it.
+- **Parallel steps of one run are only about 20 % faster than a chain.** Each result locks the run, so they take turns. Nodes that
   take long, which don't exist yet, would overlap: only their results are saved one after the other.
 - Small runs look slow because of the pauses before the first step.
 
-## The confirmed bottleneck, and its correction
+## Confirmed bottlenecks, and their corrections
 
-Before this phase, every event loaded the state of the whole run. The same chain of 1,000 steps:
+**1. Every event loaded the state of the whole run.** The engine now remembers it, and checks the number of the last
+event. A chain of 1,000 steps took 43.5 s without and 30.6 s with it, and 22.2 instead of 16.1 statements for each step.
 
-| | Loading each time | Remembering, and checking the last event |
-| --- | --- | --- |
-| Total | 43.53 s | 30.57 s |
-| For each step | 43.5 ms | 30.6 ms |
-| Statements for each step | 22.2 | 16.1 |
-| State of the run | 7.5 ms | 1.0 ms |
+**2. With parallel steps, the remembered state was nearly always outdated.** A result looked it up, then waited for the
+lock, and meanwhile another step changed the run. A fan-out of 10,000 nodes was stopped after 14 minutes with 7,772
+steps, about 107 ms each. The engine now looks after it has the lock: 24.5 ms each, 245 seconds for all. A test counts
+the loads.
 
 The lock and the check in PostgreSQL remain, so [nothing is less safe](../architecture/execution-engine.md#the-cache).
+
+**Also found:** a merge with 9,998 inputs failed with `internal_error`, because the query for them was too complex for
+PostgreSQL. It is corrected and has a test, `test_a_merge_can_have_very_many_inputs`.
 
 ## Recovery
 

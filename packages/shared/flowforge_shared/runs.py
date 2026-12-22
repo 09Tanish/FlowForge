@@ -4,7 +4,7 @@ The caller owns the transaction, so what one event changes is saved together or 
 """
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from types import MappingProxyType
@@ -61,6 +61,9 @@ class SavedRun:
     id: UUID
     sequence: int
     execution: Execution
+
+
+Remembered = Callable[[UUID], SavedRun | None]
 
 
 @dataclass(frozen=True)
@@ -128,25 +131,29 @@ async def load_execution(session: AsyncSession, run_id: UUID) -> Execution:
     return Execution(RunState(run), MappingProxyType(loaded))
 
 
-async def lock_run(session: AsyncSession, run_id: UUID, known: SavedRun | None = None) -> SavedRun:
+async def lock_run(
+    session: AsyncSession, run_id: UUID, remembered: Remembered | None = None
+) -> SavedRun:
     """Lock a run until the transaction ends, so that its events are decided one after another."""
     locked = await session.scalar(select(Run.id).where(Run.id == run_id).with_for_update())
     if locked is None:
         raise RunNotFoundError
-    return await load_locked_run(session, run_id, known)
+    return await load_locked_run(session, run_id, remembered)
 
 
 async def load_locked_run(
-    session: AsyncSession, run_id: UUID, known: SavedRun | None = None
+    session: AsyncSession, run_id: UUID, remembered: Remembered | None = None
 ) -> SavedRun:
     """Load the state of a run that this transaction has locked.
 
-    Every change of the state adds an event. If the last one is still the known one, then so is the
-    state, and it doesn't have to be loaded.
+    Every change of the state adds an event. If the last one is still the remembered one, then so
+    is the state, and it doesn't have to be loaded. The caller may have waited for the lock while
+    another step changed the run, so what it remembers is asked for only now.
     """
     # Its own statement: one that waits for the lock would still see the events from before.
     query = select(func.max(RunEvent.sequence)).where(RunEvent.run_id == run_id)
     sequence = await session.scalar(query) or 0
+    known = remembered(run_id) if remembered else None
     if known and known.sequence == sequence:
         return known
     return SavedRun(run_id, sequence, await load_execution(session, run_id))

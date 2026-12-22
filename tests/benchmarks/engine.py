@@ -31,6 +31,7 @@ from flowforge_api.main import create_app  # noqa: E402
 from flowforge_engine import main, orchestrator, worker  # noqa: E402
 from flowforge_engine.config import EngineSettings  # noqa: E402
 from flowforge_engine.storage import Storage  # noqa: E402
+from flowforge_shared import runs as saved_runs  # noqa: E402
 from flowforge_shared.database import create_engine  # noqa: E402
 
 
@@ -71,8 +72,9 @@ class Meter:
         self.transactions: list[float] = []
         self.claims: list[float] = []
         self.loads: list[float] = []
+        self.complete_loads = 0
         load, claim = worker.load_locked_run, worker.Worker.claim
-        lock = worker.lock_run
+        load_completely = saved_runs.load_execution
         transaction = Storage.transaction
 
         async def timed_load(*args: Any) -> Any:
@@ -80,6 +82,10 @@ class Meter:
             result = await load(*args)
             self.loads.append(time.perf_counter() - started)
             return result
+
+        async def counted_load(*args: Any) -> Any:
+            self.complete_loads += 1
+            return await load_completely(*args)
 
         async def timed_claim(this: worker.Worker) -> Any:
             started = time.perf_counter()
@@ -103,9 +109,9 @@ class Meter:
                 meter.transactions.append(time.perf_counter() - self.started)
                 return result
 
-        vars(worker)["load_locked_run"] = timed_load
-        vars(orchestrator)["load_locked_run"] = timed_load
-        vars(worker)["lock_run"] = lock
+        for module in (saved_runs, worker, orchestrator):
+            vars(module)["load_locked_run"] = timed_load
+        vars(saved_runs)["load_execution"] = counted_load
         worker.Worker.claim = timed_claim  # type: ignore[method-assign]
         Storage.transaction = lambda this: Timed(transaction(this))  # type: ignore[method-assign,assignment,return-value]
 
@@ -116,7 +122,7 @@ class Meter:
         event.listen(engine.sync_engine, "before_cursor_execute", count)
 
     def reset(self) -> None:
-        self.statements = 0
+        self.statements = self.complete_loads = 0
         for values in (self.transactions, self.claims, self.loads):
             values.clear()
 
@@ -155,7 +161,8 @@ async def measure(
         f"{meter.statements / executed:.1f} | {ms(meter.transactions)} / "
         f"{ms(meter.transactions, high=True)} | {ms(meter.claims)} / "
         f"{ms(meter.claims, high=True)} | "
-        f"{ms(meter.loads)} | {cpu / (time.perf_counter() - started) * 100:.0f} % | {memory:.0f} |",
+        f"{ms(meter.loads)} | {meter.complete_loads / executed * 100:.1f} % | "
+        f"{cpu / (time.perf_counter() - started) * 100:.0f} % | {memory:.0f} |",
         flush=True,
     )
 
@@ -203,9 +210,10 @@ async def run(sizes: list[int], kinds: list[str]) -> None:
             return
         print(
             "| Shape | Nodes | Executed | Total s | ms per step | Statements per step | "
-            "Transaction ms, median / p95 | Claim ms, median / p95 | State ms | CPU | Memory MiB |"
+            "Transaction ms, median / p95 | Claim ms, median / p95 | State ms | "
+            "Loaded completely | CPU | Memory MiB |"
         )
-        print("|" + " --- |" * 11)
+        print("|" + " --- |" * 12)
         for nodes in sizes:
             for kind in kinds:
                 await measure(runs, EngineSettings(), meter, kind, nodes)

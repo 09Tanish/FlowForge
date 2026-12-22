@@ -122,7 +122,7 @@ class Orchestrator:
                 return True
             with blaming(run.id):
                 plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
-                saved = await load_locked_run(session, run.id, self.storage.states.get(run.id))
+                saved = await load_locked_run(session, run.id, self.storage.states.get)
                 failure = self._why_not_again(plan, attempt.node_id, attempt.attempt)
                 event = (StepFailed if failure else StepLost)(attempt.node_id, attempt.attempt)
                 _, saved = await save_event(session, plan, saved, event, failure=failure)
