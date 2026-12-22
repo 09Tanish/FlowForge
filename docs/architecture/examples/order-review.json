@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "order-review",
+  "version": 3,
+  "name": "Review large orders",
+  "description": "Marks an order for review if its total is above 1000, and records it in both cases.",
+  "nodes": [
+    { "id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start" },
+    {
+      "id": "order",
+      "type": "core.constant",
+      "type_version": 1,
+      "name": "Example order",
+      "settings": { "value": { "number": "A-1001", "total": 1250, "customer": "Example Ltd" } }
+    },
+    {
+      "id": "is_large",
+      "type": "core.condition",
+      "type_version": 1,
+      "name": "Above 1000?",
+      "settings": { "field": "total", "operator": "greater_than", "value": 1000 }
+    },
+    {
+      "id": "for_review",
+      "type": "core.map_fields",
+      "type_version": 1,
+      "name": "Prepare the review",
+      "settings": { "fields": { "order": "number", "amount": "total" } }
+    },
+    {
+      "id": "join",
+      "type": "core.merge",
+      "type_version": 1,
+      "name": "Bring both paths together"
+    },
+    {
+      "id": "record",
+      "type": "core.pass_through",
+      "type_version": 1,
+      "name": "Record",
+      "metadata": { "editor": { "x": 960, "y": 120 } }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start", "target": "order" },
+    { "id": "e2", "source": "order", "target": "is_large" },
+    { "id": "e3", "source": "is_large", "source_port": "true", "target": "for_review" },
+    { "id": "e4", "source": "is_large", "source_port": "false", "target": "join" },
+    { "id": "e5", "source": "for_review", "target": "join" },
+    { "id": "e6", "source": "join", "target": "record" }
+  ],
+  "metadata": { "editor": { "zoom": 0.8 } }
+}

@@ -37,6 +37,28 @@ jobs:
       - name: Unit tests
         run: uv run pytest
 
+  core:
+    name: Core rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install and import the core alone
+        run: |
+          uv sync --locked --package flowforge-core --no-dev
+          uv run --no-sync python -c "import flowforge_core.planning"
+          uv run --no-sync python -c "
+          from importlib.util import find_spec
+          assert not any(map(find_spec, ['fastapi', 'sqlalchemy', 'redis', 'flowforge_shared']))"
+      - run: uv sync --locked
+      - name: Tests and branch coverage
+        run: >-
+          uv run pytest packages/core --cov=flowforge_core --cov-branch
+          --cov-report=term-missing --cov-fail-under=95
+
   frontend:
     name: Frontend
     runs-on: ubuntu-24.04

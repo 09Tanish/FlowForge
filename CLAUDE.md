@@ -7,8 +7,8 @@ orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`
 
 ## Current phase: 1 (core workflow execution engine)
 
-The owner approved the start on 2026-12-22. The architecture is in `docs/decisions/0002` to `0005`. The
-phase has three pull requests: groundwork, core rules, engine. `docs/PROJECT_STATUS.md` says which is
+The owner approved the start on 2026-12-22. The architecture is in `docs/decisions/0002` to `0006`. The
+phase has three parts: 1A groundwork (merged), 1B core rules, 1C engine. `docs/PROJECT_STATUS.md` says which is
 current. Wait for the owner to merge one before starting the next.
 
 **Phase approval policy**
@@ -49,7 +49,9 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 ## Layout
 
 - `packages/shared`: settings, logging and database access for every Python process.
-- `packages/core`: comes with the next pull request of Phase 1.
+- `packages/core`: the workflow format, node contracts, validation, state machines and planning. No input,
+  output, clock or random values. `docs/architecture/execution-planning.md` says what the engine must do.
+  A change of the format needs a new `schema_version`: see `docs/architecture/workflow-versioning.md`.
 - `apps/api/flowforge_api`: the API. `apps/api/migrations`: Alembic.
 - `apps/web`: `app/` routes, `components/`, `lib/api.ts` (the only place that calls the API).
 - `services/*`, `infrastructure/*`: descriptions only until their phase.

@@ -1,0 +1,13 @@
+[project]
+name = "flowforge-core"
+version = "0.1.0"
+description = "Workflow rules, without input or output"
+requires-python = ">=3.13,<3.14"
+dependencies = ["pydantic>=2.14,<3"]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["flowforge_core"]

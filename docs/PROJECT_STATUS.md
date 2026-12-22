@@ -13,25 +13,27 @@
 - API: validated configuration, health and readiness endpoints, JSON logs, request IDs, one error shape,
   CORS, OpenAPI, bounded shutdown.
 - Data: PostgreSQL and Redis connections, and Alembic with an empty baseline.
+- Workflow rules as a library: format, node contracts, validation, state machines and planning. Nothing uses
+  them yet, and no node can be executed.
 - Web: responsive shell with four sections, live API and system status, light and dark themes.
-- Delivery: Docker Compose stack, five test suites, GitHub Actions.
+- Delivery: Docker Compose stack, six test suites, GitHub Actions.
 
 ## Doesn't exist yet
 
-- Workflows, runs, the engine, the orchestrator, workers and the scheduler.
+- Saved workflows, runs, the engine, the orchestrator, workers and the scheduler.
 - Any application table, and any use of Redis beyond a connection check.
 - Sign-in and access control.
 - Metrics, dashboards and deployment.
 
 ## Phase 1
 
-| Pull request | Contents | State |
+| Part | Contents | State |
 | --- | --- | --- |
-| Groundwork | Shared Python workspace, migration lock (F-09), safe logging of background errors (F-15) | In review |
-| Core rules | Workflow definition format, graph validation, state rules for runs and steps. No database. | Not started |
-| Engine | Tables, API, engine process, crash and restart tests, read-only view | Not started |
+| 1A Groundwork | Shared Python workspace, migration lock (F-09), safe logging of background errors (F-15) | Merged in [PR 4](https://github.com/09Tanish/FlowForge/pull/4) |
+| 1B Core rules | Workflow format, node contracts, validation, state machines, planning. No database. | In review |
+| 1C Engine | Tables, API, engine process, crash and restart tests, read-only view | Not started |
 
-The architecture is recorded in [decisions](decisions/README.md) 0002 to 0005.
+The architecture is recorded in [decisions](decisions/README.md) 0002 to 0006.
 
 ## Open findings
 

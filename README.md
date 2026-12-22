@@ -36,6 +36,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 | `apps/api`          | FastAPI application and database migrations                    |
 | `apps/web`          | Next.js interface                                              |
 | `services/`         | Planned orchestrator, worker and scheduler (descriptions only) |
+| `packages/core`     | Workflow format and rules, without a database                  |
 | `packages/shared`   | Settings, logging and database access for every Python process |
 | `infrastructure/`   | Planned monitoring configuration                               |
 | `tests/integration` | Tests against real PostgreSQL and Redis containers             |
@@ -47,6 +48,12 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 - [System overview](docs/architecture/system-overview.md)
 - [Service responsibilities](docs/architecture/service-responsibilities.md)
 - [Data flow](docs/architecture/data-flow.md)
+- [Workflow definition](docs/architecture/workflow-definition.md), [versions](docs/architecture/workflow-versioning.md)
+- [Node contracts](docs/architecture/node-contracts.md)
+- [Graph validation](docs/architecture/graph-validation.md)
+- [Execution planning](docs/architecture/execution-planning.md), [state machines](docs/architecture/state-machines.md),
+  [branches and failures](docs/architecture/failure-semantics.md)
+- [Core benchmark](docs/benchmarks/phase-1b.md)
 - [Technology decisions](docs/architecture/technology-decisions.md)
 - [Setup](docs/development/setup.md), [testing](docs/development/testing.md) and
   [contributing](docs/development/contributing.md)

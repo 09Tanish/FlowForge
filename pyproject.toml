@@ -1,20 +1,24 @@
 # The Python workspace. Run every Python command from this directory.
 [tool.uv.workspace]
-members = ["apps/api", "packages/shared"]
+members = ["apps/api", "packages/core", "packages/shared"]
 
 [dependency-groups]
 dev = [
     "httpx>=0.29,<0.30",
+    "hypothesis>=6.177,<7",
+    "jsonschema>=4.26,<5",
     "mypy>=2.5,<3",
     "pytest>=9.2,<10",
     "pytest-asyncio>=1.5,<2",
+    "pytest-cov>=7.1,<8",
     "ruff>=0.17,<0.18",
+    "types-jsonschema>=4.26,<5",
 ]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["packages/shared/tests", "apps/api/tests"]
+testpaths = ["packages/core/tests", "packages/shared/tests", "apps/api/tests"]
 filterwarnings = ["error"]
 
 [tool.mypy]
@@ -22,4 +26,4 @@ strict = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 mypy_path = "tests/integration"
-files = ["packages/shared", "apps/api", "tests/integration"]
+files = ["packages/core", "packages/shared", "apps/api", "tests/integration"]
