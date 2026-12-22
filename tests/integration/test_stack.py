@@ -82,9 +82,13 @@ def test_api_runs_as_an_unprivileged_user(stack: Stack) -> None:
 
 def test_api_stops_gracefully_and_logs_only_safe_json(stack: Stack) -> None:
     stack.compose("stop", "api")
-    lines = stack.compose("logs", "--no-log-prefix", "api").splitlines()
+    try:
+        lines = stack.compose("logs", "--no-log-prefix", "api").splitlines()
+        code = exit_code(stack)
+    finally:
+        stack.compose("up", "--wait", "--no-recreate", "--no-deps", "api")
     messages = [json.loads(line)["message"] for line in lines]
     assert messages[-1] == "Finished server process [1]"
     assert "API stopped" in messages
     assert not any(PASSWORD in line or "Traceback" in line for line in lines)
-    assert exit_code(stack) == 0
+    assert code == 0
