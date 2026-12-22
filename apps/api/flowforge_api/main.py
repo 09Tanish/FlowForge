@@ -1,0 +1,68 @@
+"""Application factory."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from importlib.metadata import version
+
+from fastapi import APIRouter, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from flowforge_api import health
+from flowforge_api.config import Settings, load_settings
+from flowforge_api.database import create_engine
+from flowforge_api.errors import ErrorResponse, register_error_handlers
+from flowforge_api.logging import configure_logging
+from flowforge_api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
+from flowforge_api.redis import create_redis
+
+API_V1_PREFIX = "/api/v1"
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings: Settings = app.state.settings
+    app.state.engine = create_engine(settings)
+    app.state.redis = create_redis(settings)
+    logger.info("API started", extra={"environment": settings.environment, "version": app.version})
+    try:
+        yield
+    finally:
+        try:
+            await app.state.redis.aclose()
+        finally:
+            await app.state.engine.dispose()
+        logger.info("API stopped, connections closed")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    if settings is None:
+        configure_logging()  # So that a configuration error is logged as JSON too.
+        settings = load_settings()
+    configure_logging(settings.log_level)
+
+    app = FastAPI(
+        title="FlowForge API",
+        version=version("flowforge-api"),
+        openapi_url=f"{API_V1_PREFIX}/openapi.json",
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+
+    # The last middleware added is the outermost, so CORS headers also reach error responses.
+    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Content-Type", REQUEST_ID_HEADER],
+        expose_headers=[REQUEST_ID_HEADER],
+    )
+    register_error_handlers(app)
+
+    v1 = APIRouter(prefix=API_V1_PREFIX, responses={"default": {"model": ErrorResponse}})
+    v1.include_router(health.router)
+    app.include_router(v1)
+    return app
