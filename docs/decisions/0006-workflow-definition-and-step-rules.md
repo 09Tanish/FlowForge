@@ -1,6 +1,6 @@
 # 0006: Workflow format and step rules
 
-Status: proposed. Accepted when the owner merges the pull request that adds it.
+Status: accepted by the owner on 2026-12-22, with the clarification on attempts below.
 
 ## Context
 
@@ -15,7 +15,13 @@ generated workflows, replay and exchange with n8n should not need a new one.
 - Unknown fields are refused. `metadata` is the only place for foreign or visual data.
 - Node types are described by [contracts](../architecture/node-contracts.md). An input accepts one connection
   unless its contract allows more, so branches meet in a merge node.
-- A graph can't contain loops, and a step runs at most once in a run.
+- A graph can't contain loops. **A step has one accepted outcome in each run**, however many connections lead
+  to it.
+- **It can take several attempts to get there.** If a worker disappears, the step is started again with the
+  next attempt number. A repeated result, or one from an earlier attempt, never replaces the accepted one.
+- **Effects outside FlowForge can happen more than once.** A worker can disappear after calling a service and
+  before reporting it. Such steps need an idempotency key, or a check of what already happened. FlowForge
+  doesn't promise exactly-once execution.
 - A step waits for everything before it. It runs if every required input has an active connection, and is
   [skipped](../architecture/failure-semantics.md) otherwise.
 - A failed step fails the run. Steps that are running may finish. Cancelling ends everything at once.

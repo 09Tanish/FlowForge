@@ -59,6 +59,18 @@ If a running step loses its worker after a failure, it is cancelled and not star
 Not built yet: retries, categories of failures, and continuing after an error. Continuing can become an
 additional output port, so the format doesn't have to change.
 
+## Attempts and outside effects
+
+A step has **one accepted outcome** in a run, but it may need several **attempts** to get there. When a worker
+disappears, `StepLost` makes the step ready again, and the next start gets the next number.
+
+- Only the current attempt can end a step. Results of earlier attempts are `late` and ignored, also after the
+  step has ended.
+- Repeating an accepted result changes nothing. Contradicting it is an error.
+- **FlowForge can't know whether a lost attempt has already done something elsewhere**, such as charged a card.
+  The next attempt does it again. Steps with such effects need an idempotency key that the other service
+  understands, or have to look up what already happened. Exactly-once execution isn't promised.
+
 ## Cancellation
 
 `CancelRun` ends the run and all unfinished steps at once, including running ones. A worker that is still

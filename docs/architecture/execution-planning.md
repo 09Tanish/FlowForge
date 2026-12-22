@@ -92,8 +92,8 @@ Attempts match the numbered attempts of [decision 0002](../decisions/0002-postgr
 ## Known limitations
 
 - **No loops.** An n8n workflow with a loop can't be converted.
-- A step runs at most once in a run. n8n can run a node several times, once for each branch or batch of
-  items. A converter has to recognise these cases and refuse them or change the workflow.
+- A step has one accepted outcome in a run, even if it took [several attempts](failure-semantics.md). n8n can
+  run a node several times on purpose, once for each branch or batch of items. A converter has to recognise these cases and refuse them or change the workflow.
 - Ports can't depend on the settings of a node. A switch with any number of outputs needs a new version of
   the contract.
 - Types don't describe the fields of an object.

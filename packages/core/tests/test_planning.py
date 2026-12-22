@@ -256,6 +256,20 @@ def test_events_of_an_earlier_attempt_are_late() -> None:
     assert run.states == "*p"
 
 
+def test_a_step_keeps_one_outcome_however_many_attempts_report() -> None:
+    run = Run("a:start b", "a>b")
+    run.start("a")
+    run.send(StepLost("a", 1))
+    run.start("a")
+    assert run.send(StepSucceeded("a", 2, MAIN)).ready == ("b",)
+    accepted = run.execution
+    for late in (StepSucceeded("a", 1, NOTHING), StepFailed("a", 1), StepLost("a", 1)):
+        assert run.send(late).ignored is Ignored.LATE
+    assert run.send(StepSucceeded("a", 2, MAIN)).ignored is Ignored.DUPLICATE
+    assert run.execution == accepted
+    assert accepted.steps["a"] == Step(StepState.SUCCEEDED, 2, MAIN)
+
+
 @pytest.mark.parametrize(
     ("first", "second", "result"),
     [

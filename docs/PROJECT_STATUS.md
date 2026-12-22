@@ -33,8 +33,7 @@
 | 1B Core rules | Workflow format, node contracts, validation, state machines, planning. No database. | In review |
 | 1C Engine | Tables, API, engine process, crash and restart tests, read-only view | Not started |
 
-The architecture is recorded in [decisions](decisions/README.md) 0002 to 0005. 0006, the workflow format and step
-rules, is proposed with 1B.
+The architecture is recorded in [decisions](decisions/README.md) 0002 to 0006.
 
 ## Open findings
 
