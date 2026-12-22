@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 from fastapi import FastAPI
@@ -104,8 +105,35 @@ async def test_cors_allows_only_configured_origins(client: AsyncClient) -> None:
     assert "access-control-allow-origin" not in refused.headers
 
 
-async def test_openapi_documents_both_endpoints(client: AsyncClient) -> None:
+async def test_openapi_documents_every_endpoint(client: AsyncClient) -> None:
     schema = (await client.get("/api/v1/openapi.json")).json()
-    assert schema["paths"].keys() == {"/api/v1/health", "/api/v1/ready"}
+    operations = {
+        f"{method.upper()} {path.removeprefix('/api/v1')}"
+        for path, methods in schema["paths"].items()
+        for method in methods
+    }
+    assert operations == {
+        "GET /health",
+        "GET /ready",
+        "POST /workflows",
+        "GET /workflows",
+        "GET /workflows/{workflow_id}",
+        "PATCH /workflows/{workflow_id}",
+        "POST /workflows/{workflow_id}/validate",
+        "POST /workflows/{workflow_id}/publish",
+        "GET /workflows/{workflow_id}/versions",
+        "GET /workflows/{workflow_id}/versions/{version}",
+        "POST /workflows/{workflow_id}/archive",
+        "POST /workflows/{workflow_id}/runs",
+        "GET /runs",
+        "GET /runs/{run_id}",
+        "GET /runs/{run_id}/steps",
+        "GET /runs/{run_id}/events",
+    }
+    # Some bodies are described by hand, so every reference has to lead somewhere.
+    names = set(re.findall(r'"#/components/schemas/([^"]+)"', json.dumps(schema)))
+    assert names <= schema["components"]["schemas"].keys()
+    for path in ("/api/v1/workflows", "/api/v1/workflows/{workflow_id}/runs"):
+        assert "requestBody" in schema["paths"][path]["post"]
     assert "503" in schema["paths"]["/api/v1/ready"]["get"]["responses"]
     assert (await client.get("/docs")).status_code == 200
