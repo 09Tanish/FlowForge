@@ -26,7 +26,7 @@ need the owner's approval first.
 - Data: PostgreSQL with seven tables, and Alembic migrations.
 - Web, read only: workflows, executions with steps, data, errors and timeline, live system status, light and dark
   themes.
-- Operation: Docker Compose stack, seven test suites, GitHub Actions.
+- Operation: Docker Compose stack, eight test suites, GitHub Actions.
 
 ## Doesn't exist yet
 
@@ -49,7 +49,9 @@ need the owner's approval first.
 - **Changed behaviour:** without Redis runs wait. In Phase 1 they continued. One integration test described the old behaviour and was
   replaced by a stricter one.
 - No migration was needed. `dispatched_at` and its index exist since `0002`.
-- @TESTS@
+- 740 tests: 453 without services, 231 integration (48 of them for the delivery), 39 frontend, 17 end-to-end. Before: 657.
+- 29 protections were broken on purpose. 27 breakages make a test fail, and two change nothing because of a second protection.
+- **Open for 2B:** several engines on one large run are slower than one.
 - [Failure matrix](architecture/delivery-failure-matrix.md), [benchmark](benchmarks/phase-2a.md).
 
 ## Phase 1

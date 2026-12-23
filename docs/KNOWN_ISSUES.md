@@ -3,8 +3,8 @@
 - **No sign-in.** Anyone who can reach the ports can use the API. Compose publishes them on `127.0.0.1`
   only. Don't expose FlowForge to a network before Phase 5.
 - **Workflows are created and started through the API only.** The interface shows them and can't change anything.
-- **Only one engine process is supported.** It executes about 45 to 65 steps per
-  second, however many places it has. See the [measurements](benchmarks/phase-2a.md).
+- **Only one engine process is supported.** It executes about 50 to 60 steps per
+  second, however many places it has. Several on one large run are even slower. See the [measurements](benchmarks/phase-2a.md).
 - **Without Redis no new step starts.** Runs wait and nothing is lost: see
   [Redis delivery](architecture/redis-delivery.md#limits). In Phase 1 Redis wasn't needed.
 - **A step may be sent to Redis several times** if all workers are busy for longer than `ENGINE_RECONCILE_SECONDS`. The copies are

@@ -73,8 +73,11 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **A run that can't be read is tried again every minute**, until it is cancelled. Only the log shows it. The interface
   could say so.
 - **A late result of the last allowed attempt is logged as an error**, although it is ignored correctly.
-- **One engine process executes at most about 65 steps per second, and one large run 46.** See
-  [the engine under load](benchmarks/phase-1-load.md#what-phase-2-should-address).
+- **One engine process executes at most about 60 steps per second, and one large run about 50.** See the
+  [benchmark](benchmarks/phase-2a.md).
+- **Several engines on one large run are slower than one**: 53 steps per second with one, about 28 with two and 22 with four. Phase 1
+  stayed at 40. Each engine loads the whole state again after a change by another one, while it holds the lock. **First task for
+  milestone 2B**: see the [benchmark](benchmarks/phase-2a.md#several-engines).
 - **Between processes nothing wakes the dispatcher.** With several engines it notices a step that another one made ready after up to
   0.5 seconds. Milestone 2B has to decide how workers tell it.
 - **Every engine process has a dispatcher.** Several of them send copies, which are refused. Milestone 2B should let only one be

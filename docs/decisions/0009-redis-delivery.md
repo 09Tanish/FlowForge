@@ -56,7 +56,8 @@ Details: [Redis delivery](../architecture/redis-delivery.md).
 ## Consequences
 
 - Redis is needed for progress, though never for safety. The engine isn't healthy without it.
-- Each step takes one more hop. The [benchmark](../benchmarks/phase-2a.md) says what that costs.
+- Each step takes one more hop. Chains get 5 to 10 % slower, parallel steps a third faster. Several engines on one large run get slower than one,
+  which milestone 2B has to solve: see the [benchmark](../benchmarks/phase-2a.md).
 - A step can be sent several times if workers are busy for longer than `ENGINE_RECONCILE_SECONDS`. That costs a refused
   claim, not an execution.
 - Redis 8.8 or newer is required, because of `XNACK`.
