@@ -59,6 +59,10 @@ or 24.5 ms for each step, with 176 MiB (one measurement).
 - **Why parallel steps got faster.** Before, a claim skipped a run that was locked because a result was being saved, found nothing and waited for the
   next occasion. Now the worker knows which step it wants and waits a few milliseconds for the lock. The connections in use rose from
   1.3 to 1.8. The search is also shared by up to 20 steps, which saves about 2 statements for each.
+- **One more correction came from these figures.** With parallel steps the engine loaded the whole state for 1 to 3 % of the events instead of
+  0.3 %, because a claim that waits for the lock continues before the engine has remembered the last state. It now remembers it at the
+  moment of the commit, and is back at 0.3 %. The figures above are from before this correction. A single measurement after it was the
+  same within the noise: 39.9 ms for a chain, 20.1 for a fan-out.
 - **Why chains got slower.** Each step takes one more hop: look for it, send it, receive it. Nothing else can happen meanwhile, as a chain
   has only one ready step.
 - **Why many runs stayed the same.** The process needs a whole core, before and after.

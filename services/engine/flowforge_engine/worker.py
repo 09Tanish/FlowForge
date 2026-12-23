@@ -225,8 +225,8 @@ class Worker:
                 event = StepStarted(node, attempt)
                 _, saved = await save_event(session, plan, saved, event, lease=lease)
                 sources = active_inputs(plan, saved.execution, node)
+            self.storage.keep_when_committed(session, saved)
         # Committed. Only from here on may the step be executed.
-        self.storage.keep(saved)
         claim = Claim(run_id, plan, node, attempt, sources)
         self._ours_until[claim] = claimed_from + settings.engine_lease_seconds
         return claim
@@ -406,7 +406,7 @@ class Worker:
             decision, saved = await save_event(
                 session, claim.plan, saved, event, outputs=outputs, failure=failure
             )
-        self.storage.keep(saved)
+            self.storage.keep_when_committed(session, saved)
         if decision.ready:
             self.storage.dispatch.set()
         if decision.ignored:

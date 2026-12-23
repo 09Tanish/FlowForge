@@ -90,7 +90,7 @@ PostgreSQL and Redis a few times each second, whatever is stored there.
 ## The cache
 
 The core decides from the state of the whole run. Loading it for every event took 7.5 ms with 1,000 steps, so the
-engine remembers the state after each commit. Every change of a run adds an event with the next number.
+engine remembers the state at the moment of each commit. Every change of a run adds an event with the next number.
 **After locking the run, the engine compares the number of the last event**, and loads the state again if it
 differs, for example because the API cancelled the run. The copy is never trusted without this check. Plans of
 published versions are kept as well, because versions never change. Both caches hold up to 50,000 steps.

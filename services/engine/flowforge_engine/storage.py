@@ -14,7 +14,7 @@ from time import monotonic
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from flowforge_core.builtin import BUILTIN_TYPES
@@ -113,8 +113,15 @@ class Storage:
         self._plans.put((workflow_id, version), plan, len(plan.order))
         return plan
 
+    def keep_when_committed(self, session: AsyncSession, saved: SavedRun) -> None:
+        """Remember a state from the moment of the commit, and never without one.
+
+        Whoever waits for the lock on the run continues at that moment, and asks for the state. At
+        the end of the transaction it would be too late: returning the connection takes longer.
+        """
+        event.listen(session.sync_session, "after_commit", lambda _: self.keep(saved), once=True)
+
     def keep(self, saved: SavedRun) -> None:
-        """Remember a state. Only after its transaction was committed."""
         if saved.execution.run.is_terminal:
             self.states.remove(saved.id)
         else:

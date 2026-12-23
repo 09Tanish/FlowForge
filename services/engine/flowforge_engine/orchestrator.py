@@ -64,8 +64,8 @@ class Orchestrator:
                 plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                 saved = await lock_run(session, run.id)
                 decision, saved = await recover_run(session, plan, saved)
+            self.storage.keep_when_committed(session, saved)
         self._checked_until = run.id
-        self.storage.keep(saved)
         self.storage.dispatch.set()
         extra = {"run_id": run.id, "completed_steps": len(decision.transitions)}
         logger.info("Continuing an unfinished run", extra=extra)
@@ -88,7 +88,7 @@ class Orchestrator:
                 plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                 saved = await load_locked_run(session, run.id)
                 _, saved = await save_event(session, plan, saved, StartRun())
-        self.storage.keep(saved)
+            self.storage.keep_when_committed(session, saved)
         self.storage.dispatch.set()
         logger.info("Run started", extra={"run_id": run.id})
         return True
@@ -130,7 +130,7 @@ class Orchestrator:
                 failure = self._why_not_again(plan, attempt.node_id, attempt.attempt)
                 event = (StepFailed if failure else StepLost)(attempt.node_id, attempt.attempt)
                 _, saved = await save_event(session, plan, saved, event, failure=failure)
-        self.storage.keep(saved)
+            self.storage.keep_when_committed(session, saved)
         self.storage.dispatch.set()
         self.storage.monitor.report(
             Happened.ATTEMPT_LOST,
