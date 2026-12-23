@@ -1,13 +1,17 @@
+import time
+import tracemalloc
 from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
 
+from flowforge_core.builtin import BUILTIN_TYPES
 from flowforge_core.contracts import DataType, InputPort, NodeSettings, NodeType, OutputPort
 from flowforge_core.definition import Node
 from flowforge_core.failures import FailureCode, NodeError
+from flowforge_core.serialization import canonical_json
 from flowforge_engine.execution import execute_node
-from flowforge_engine.handlers import Handler, Task
+from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Task
 
 
 class Settings(NodeSettings):
@@ -106,6 +110,40 @@ def test_outputs_are_checked(outputs: Any, expected: FailureCode) -> None:
 
 def test_the_largest_output_is_allowed() -> None:
     assert execute(lambda _: {"any": "x" * 98}) == {"any": "x" * 98}  # And two quotes.
+
+
+def test_an_object_is_measured_exactly() -> None:
+    value: dict[str, Any] = {"a": "é" * 20, "b": [1, 2], "c": {"d": None}}
+    value["e"] = "x" * (100 - len(canonical_json(value | {"e": ""}).encode()))
+    assert len(canonical_json(value).encode()) == 100
+    assert execute(lambda _: {"any": value}) == {"any": value}
+    assert code(lambda _: {"any": value | {"e": f"{value['e']}x"}}) is FailureCode.OUTPUT_TOO_LARGE
+    assert execute(lambda _: {"any": {}}) == {"any": {}}
+
+
+def test_repeating_a_large_value_is_refused_quickly() -> None:
+    """One valid node could keep the engine busy for 20 seconds and use 400 MiB."""
+    large = "x" * 1_000_000
+    node = Node(
+        id="map",
+        type="core.map_fields",
+        type_version=1,
+        name="Map",
+        settings={"fields": {f"f{i}": "large" for i in range(200)}},
+    )
+    contract = BUILTIN_TYPES.latest("core.map_fields")
+    received = {"main": [{"large": large}]}
+    started = time.process_time()
+    tracemalloc.start()
+    with pytest.raises(NodeError) as caught:
+        execute_node(
+            node, contract, BUILTIN_HANDLERS, received, run_input=None, max_bytes=1024 * 1024
+        )
+    _, most = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert caught.value.code is FailureCode.OUTPUT_TOO_LARGE
+    assert most < 20 * 1024 * 1024
+    assert time.process_time() - started < 5
 
 
 def test_invalid_settings() -> None:

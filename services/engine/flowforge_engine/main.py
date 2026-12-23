@@ -15,10 +15,14 @@ from flowforge_shared.database import create_engine
 logger = logging.getLogger(__name__)
 
 
+class StuckError(Exception):
+    """Handlers that never end hold every place. A new process has to continue."""
+
+
 async def run_engine(
     settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers = BUILTIN_HANDLERS
 ) -> None:
-    """Execute runs until told to stop."""
+    """Execute runs until told to stop. Raises StuckError if only a restart can help."""
     database = create_engine(settings)
     storage = Storage(database, settings)
     orchestrator = Orchestrator(storage, handlers)
@@ -38,6 +42,8 @@ async def run_engine(
     try:
         await asyncio.gather(orchestrator_loop.run(orchestrator.work), worker_loop.run(worker.work))
         await worker.finish()
+        if worker.is_stuck:
+            raise StuckError
     finally:
         renewing.cancel()
         waking.cancel()

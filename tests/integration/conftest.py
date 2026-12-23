@@ -1,5 +1,6 @@
 """Runs the real stack as a separate Compose project with its own ports and volumes."""
 
+import asyncio
 import json
 import os
 import subprocess
@@ -22,6 +23,7 @@ from flowforge_engine.config import EngineSettings
 from flowforge_shared.database import create_engine
 
 ROOT = Path(__file__).resolve().parents[2]
+STARTED: list[asyncio.subprocess.Process] = []  # Engines, see processes.py.
 PASSWORD = "integration:p@ss/word"  # URL-special characters, to prove they are escaped.
 # A different slot lets a second execution of the tests work at the same time.
 SLOT = int(os.environ.get("TEST_SLOT", "0"))
@@ -165,3 +167,17 @@ async def runs(settings: ApiSettings, engine_database: str) -> AsyncIterator[Run
         async with app.state.engine.begin() as connection:
             await connection.execute(text("TRUNCATE runs CASCADE"))
         yield Runs(http, app.state.engine)
+
+
+@pytest.fixture
+async def log(tmp_path: Path) -> AsyncIterator[Path]:
+    """Where the engine process notes each execution of a node."""
+    path = tmp_path / "executions"
+    path.touch()
+    yield path
+    # After a failed test, a remaining engine would execute the runs of the next ones.
+    while STARTED:
+        process = STARTED.pop()
+        if process.returncode is None:
+            process.kill()
+            await process.wait()

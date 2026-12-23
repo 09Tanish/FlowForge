@@ -67,6 +67,18 @@ async def test_repeating_a_request_returns_the_same_run(api: AsyncClient) -> Non
         assert code(response) == (409, "idempotency_key_reused")
 
 
+async def test_an_input_that_grows_when_it_is_stored_is_refused(api: AsyncClient) -> None:
+    workflow_id = await published(api)
+    # 1e15 is stored as 1000000000000000.0, so the first step would find more than it may read.
+    for amount, status in ((50_000, 201), (60_000, 413)):
+        body = '{"input": {"x": [' + ",".join(["1e15"] * amount) + "]}}"
+        headers = key() | {"Content-Type": "application/json"}
+        response = await api.post(f"/workflows/{workflow_id}/runs", content=body, headers=headers)
+        assert response.status_code == status
+    assert code(response) == (413, "content_too_large")
+    assert len(await pages(api, "/runs", workflow_id=workflow_id)) == 1
+
+
 async def test_simultaneous_submissions_create_one_run(api: AsyncClient) -> None:
     workflow_id = await published(api)
     headers = key()

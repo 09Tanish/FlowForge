@@ -28,6 +28,7 @@ from flowforge_core.planning import (
     StepStarted,
     StepSucceeded,
     apply_event,
+    cancel,
     initial_execution,
     recover,
 )
@@ -159,6 +160,15 @@ async def load_locked_run(
     return SavedRun(run_id, sequence, await load_execution(session, run_id))
 
 
+async def cancel_run(session: AsyncSession, run_id: UUID) -> Decision:
+    """Lock a run and cancel it. The definition isn't needed, so its node types may be unknown."""
+    saved = await lock_run(session, run_id)
+    decision = cancel(saved.execution)
+    if not decision.ignored:
+        await _save_cancellation(session, saved, decision)
+    return decision
+
+
 async def record_event(
     session: AsyncSession, plan: ExecutionPlan, run_id: UUID, event: Event, **data: Any
 ) -> Decision:
@@ -193,6 +203,8 @@ async def save_event(  # noqa: PLR0913 - the last three belong to one kind of ev
     if decision.ignored:
         return decision, saved
 
+    if isinstance(event, CancelRun):
+        return decision, await _save_cancellation(session, saved, decision)
     run_id = saved.id
     attempt = event.attempt if isinstance(event, StepStarted) else None
     await _save_steps(session, run_id, decision, attempt)
@@ -212,18 +224,24 @@ async def save_event(  # noqa: PLR0913 - the last three belong to one kind of ev
         lost = LEASE_LOST if isinstance(event, StepLost) else None
         outcome = _OUTCOMES[type(event)]
         await _close_attempts(session, run_id, [event.node], outcome, failure or lost)
-    else:
-        running = [c.node for c in decision.transitions if c.before is StepState.RUNNING]
-        if running:
-            await _close_attempts(session, run_id, running, "cancelled")
     if outputs:
         rows = [
             {"run_id": run_id, "node_id": getattr(event, "node", None), "port": port, "data": data}
             for port, data in outputs.items()
         ]
         await session.execute(insert(StepOutput), rows)
-    step = None if isinstance(event, StartRun | CancelRun) else (event.node, event.attempt)
+    step = None if isinstance(event, StartRun) else (event.node, event.attempt)
     return decision, await _save_run(session, saved, decision, _EVENT_TYPES[type(event)], step)
+
+
+async def _save_cancellation(
+    session: AsyncSession, saved: SavedRun, decision: Decision
+) -> SavedRun:
+    await _save_steps(session, saved.id, decision)
+    running = [c.node for c in decision.transitions if c.before is StepState.RUNNING]
+    if running:
+        await _close_attempts(session, saved.id, running, "cancelled")
+    return await _save_run(session, saved, decision, _EVENT_TYPES[CancelRun])
 
 
 async def recover_run(

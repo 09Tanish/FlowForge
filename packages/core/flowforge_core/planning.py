@@ -170,22 +170,31 @@ def apply_event(plan: ExecutionPlan, execution: Execution, event: Event) -> Deci
             if execution.run is not RunState.PENDING:
                 cancelled = execution.run is RunState.CANCELLED
                 return Decision(execution, (), Ignored.LATE if cancelled else Ignored.DUPLICATE)
-            changes = _Changes(plan, execution)
+            changes = _PlannedChanges(plan, execution)
             changes.set_run(RunState.RUNNING)
             changes.release(plan.order)
         case CancelRun():
-            if execution.run.is_terminal:
-                cancelled = execution.run is RunState.CANCELLED
-                return Decision(execution, (), Ignored.DUPLICATE if cancelled else Ignored.LATE)
-            changes = _Changes(plan, execution)
-            changes.cancel(StepState.PENDING, StepState.READY, StepState.RUNNING)
-            changes.set_run(RunState.CANCELLED)
+            return cancel(execution)
         case _:
             ignored = _check_step_event(plan, execution, event)
             if ignored:
                 return Decision(execution, (), ignored)
-            changes = _Changes(plan, execution)
+            changes = _PlannedChanges(plan, execution)
             changes.record(event)
+    return changes.decide()
+
+
+def cancel(execution: Execution) -> Decision:
+    """What CancelRun changes. It needs no plan, so a run can always be cancelled.
+
+    A plan can't be made if this release no longer knows one of the node types.
+    """
+    if execution.run.is_terminal:
+        cancelled = execution.run is RunState.CANCELLED
+        return Decision(execution, (), Ignored.DUPLICATE if cancelled else Ignored.LATE)
+    changes = _Changes(execution, tuple(sorted(execution.steps)))
+    changes.cancel(StepState.PENDING, StepState.READY, StepState.RUNNING)
+    changes.set_run(RunState.CANCELLED)
     return changes.decide()
 
 
@@ -195,7 +204,7 @@ def recover(plan: ExecutionPlan, execution: Execution) -> Decision:
     Raises ExecutionError if the state contradicts the workflow. Calling it again changes nothing.
     """
     _check_consistency(plan, execution)
-    changes = _Changes(plan, execution)
+    changes = _PlannedChanges(plan, execution)
     if execution.run is RunState.RUNNING:
         if changes.has_failure():
             changes.cancel(StepState.PENDING, StepState.READY)
@@ -260,9 +269,9 @@ def _outcome(plan: ExecutionPlan, steps: Mapping[str, Step], node: str) -> StepS
 class _Changes:
     """Collects the consequences of one event on a private copy."""
 
-    def __init__(self, plan: ExecutionPlan, execution: Execution) -> None:
-        self.plan = plan
+    def __init__(self, execution: Execution, order: tuple[str, ...]) -> None:
         self.run = execution.run
+        self.order = order
         steps = execution.steps
         # Every event copies all steps. dict() is about ten times slower for a read-only view.
         self.steps = steps.copy() if isinstance(steps, MappingProxyType) else dict(steps)
@@ -277,6 +286,23 @@ class _Changes:
         check_step_transition(node, before, step.state)
         self.steps[node] = step
         self.transitions.append(Transition(node, before, step.state))
+
+    def cancel(self, *states: StepState) -> None:
+        for node in self.order:
+            if self.steps[node].state in states:
+                self.set_step(node, replace(self.steps[node], state=StepState.CANCELLED))
+
+    def decide(self) -> Decision:
+        execution = Execution(self.run, MappingProxyType(self.steps))
+        return Decision(execution, tuple(self.transitions))
+
+
+class _PlannedChanges(_Changes):
+    """The consequences that depend on the connections between the steps."""
+
+    def __init__(self, plan: ExecutionPlan, execution: Execution) -> None:
+        super().__init__(execution, plan.order)
+        self.plan = plan
 
     def record(self, event: StepEvent) -> None:
         node, step = event.node, self.steps[event.node]
@@ -312,11 +338,6 @@ class _Changes:
                 for successor in self.plan.graph.successors[node]:
                     heappush(positions, self.plan.position[successor])
 
-    def cancel(self, *states: StepState) -> None:
-        for node in self.plan.order:
-            if self.steps[node].state in states:
-                self.set_step(node, replace(self.steps[node], state=StepState.CANCELLED))
-
     def has_failure(self) -> bool:
         return any(step.state is StepState.FAILED for step in self.steps.values())
 
@@ -324,10 +345,6 @@ class _Changes:
         # Backwards, because an unfinished step is usually near the end.
         if all(self.steps[node].state.is_terminal for node in reversed(self.plan.order)):
             self.set_run(RunState.FAILED if self.has_failure() else RunState.SUCCEEDED)
-
-    def decide(self) -> Decision:
-        execution = Execution(self.run, MappingProxyType(self.steps))
-        return Decision(execution, tuple(self.transitions))
 
 
 def _check_step_event(

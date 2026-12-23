@@ -68,11 +68,27 @@ def _check_output(contract: NodeType, name: str, value: Any, max_bytes: int) -> 
         message = "The node returned something that its contract doesn't allow."
         raise NodeError(FailureCode.INVALID_OUTPUT, message)
     try:
-        check_json_value(value)
-        size = len(canonical_json(value).encode())
+        fits = _check_json(value, max_bytes)
     except ValueError:
         message = f"The output {name!r} can't be stored as JSON, or is nested too deeply."
         raise NodeError(FailureCode.INVALID_OUTPUT, message) from None
-    if size > max_bytes:
+    if not fits:
         message = f"The output {name!r} is larger than {max_bytes // 1024} KiB."
         raise NodeError(FailureCode.OUTPUT_TOO_LARGE, message)
+
+
+def _check_json(value: Any, max_bytes: int) -> bool:
+    """Raise ValueError if it isn't JSON, and return whether it fits into this many bytes.
+
+    An object is checked field by field, up to the limit. It can contain the same large value 200
+    times, and checking all of them took 20 seconds and 400 MiB.
+    """
+    fields = [{key: value[key]} for key in value] if isinstance(value, dict) and value else [value]
+    # Each field counts one less, because one comma replaces a closing and an opening brace.
+    size = 1
+    for field in fields:
+        check_json_value(field)
+        size += len(canonical_json(field).encode()) - 1
+        if size > max_bytes:
+            return False
+    return True

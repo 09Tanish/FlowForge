@@ -2,7 +2,6 @@
 
 import asyncio
 import signal
-import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -10,9 +9,10 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from conftest import ROOT, Stack
-from engines import Parts, Runs, chain, node, running, workflow
+from conftest import Stack
+from engines import Parts, Runs, chain, expire, hide_type, node, running, workflow
 from httpx import AsyncClient
+from processes import executions_in, start_process
 
 from flowforge_engine import worker as worker_module
 from flowforge_engine.config import EngineSettings
@@ -21,35 +21,9 @@ from flowforge_engine.storage import UnusableRunError
 from flowforge_engine.worker import LeaseOverError
 from flowforge_shared.runs import Failure
 
-PROCESS = ROOT / "tests" / "integration" / "engine_process.py"
 ATTEMPTS = """
     SELECT attempt, outcome, error_code FROM step_attempts WHERE node_id = 's00001' ORDER BY attempt
 """
-
-
-@pytest.fixture
-def log(tmp_path: Path) -> Path:
-    path = tmp_path / "executions"
-    path.touch()
-    return path
-
-
-def executions_in(log: Path) -> int:
-    return len(log.read_text().splitlines())
-
-
-async def start_process(
-    stack: Stack, log: Path, point: str, name: str = "s00001"
-) -> asyncio.subprocess.Process:
-    environment = {
-        **stack.environment,
-        "POSTGRES_DB": "engine_test",
-        "ENGINE_POLL_SECONDS": "0.02",
-        "ENGINE_LEASE_SECONDS": "1",
-    }
-    return await asyncio.create_subprocess_exec(
-        sys.executable, str(PROCESS), point, name, str(log), env=environment
-    )
 
 
 @pytest.mark.parametrize(
@@ -139,12 +113,6 @@ async def test_a_step_with_outside_effects_is_not_repeated(
     assert await runs.finish(run_id) == "failed"
     step = await runs.step(run_id, "s00000")
     assert step["last_attempt"]["error"]["code"] == "outcome_unknown"
-
-
-async def expire(runs: Runs) -> None:
-    await runs.rows(
-        "UPDATE step_attempts SET lease_expires_at = now() - interval '1 s' WHERE outcome IS NULL"
-    )
 
 
 async def test_a_late_result_never_replaces_a_newer_one(
@@ -289,11 +257,7 @@ async def test_a_run_that_cannot_continue_does_not_stop_the_others(
 ) -> None:
     """Such as one with a node type that only a newer release knows, or with damaged rows."""
     newer, damaged, good = [await runs.submit(chain(2)) for _ in range(3)]
-    change = "UPDATE workflow_versions SET definition = replace(definition::text, {}, {})::json"
-    change += f" WHERE workflow_id = (SELECT workflow_id FROM runs WHERE id = '{newer}')"  # noqa: S608
-    change = change.format("'core.pass_through'", "'core.future'")
-    # Versions can't be changed, so the test has to switch their protection off.
-    await runs.rows(f"DO $$ BEGIN SET LOCAL session_replication_role = replica; {change}; END $$")
+    await hide_type(runs, newer)
     parts = Parts(runs.database, engine_settings)
     with pytest.raises(UnusableRunError):
         await parts.orchestrator.start_next_run()

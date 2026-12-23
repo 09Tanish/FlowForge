@@ -75,6 +75,6 @@ if __name__ == "__main__":
     _, chosen, target, path = sys.argv
     configure_logging()
     die_at(chosen, target)
-    seconds = 60 if chosen == "slow" else 0
+    seconds = {"slow": 60, "hang": 10**6}.get(chosen, 0)
     handlers = logged(Path(path), die_during=chosen == "during execution", seconds=seconds)
     asyncio.run(run_until_signal(EngineSettings(), handlers))

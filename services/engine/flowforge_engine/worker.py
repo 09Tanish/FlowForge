@@ -7,7 +7,11 @@ works. docs/architecture/task-claiming.md and execution-leases.md explain the ru
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from concurrent.futures import Future
+from contextlib import suppress
 from dataclasses import dataclass
+from functools import partial
+from threading import Thread
 from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
@@ -64,11 +68,16 @@ class Worker:
         self.owner = uuid4()
         self._loop = loop
         self._tasks: dict[Claim, asyncio.Task[None]] = {}
+        # Handlers that are still executing. The value: since when nobody waits for them any more.
+        self._threads: dict[Claim, float | None] = {}
         # Until when each claim is surely ours, by the local clock. Shorter than in PostgreSQL.
         self._ours_until: dict[Claim, float] = {}
 
     async def work(self) -> bool:
-        if len(self._tasks) >= self.storage.settings.engine_concurrency:
+        # An abandoned handler keeps its place, so that their number is limited.
+        if len(self._tasks.keys() | self._threads.keys()) >= self._places:
+            if self.is_stuck:
+                self._loop.stopping.set()
             return False  # The end of a step wakes the loop.
         claim = await self.claim()
         if claim is None:
@@ -77,6 +86,20 @@ class Worker:
         self._tasks[claim] = task
         task.add_done_callback(lambda _: self._forget(claim))
         return True
+
+    @property
+    def _places(self) -> int:
+        return self.storage.settings.engine_concurrency
+
+    @property
+    def is_stuck(self) -> bool:
+        """Whether every place is held by a handler that didn't end long after its time was over.
+
+        Nothing in Python can end a thread. Only a new process gets the places back.
+        """
+        patience = self.storage.settings.engine_step_timeout_seconds
+        abandoned = [since for since in self._threads.values() if since is not None]
+        return len(abandoned) >= self._places and monotonic() - max(abandoned) > patience
 
     async def finish(self) -> None:
         """Wait for the steps that are being executed, then leave the others to their leases."""
@@ -175,7 +198,36 @@ class Worker:
     def _forget(self, claim: Claim) -> None:
         self._tasks.pop(claim, None)
         self._ours_until.pop(claim, None)
+        if claim in self._threads:
+            self._threads[claim] = monotonic()
+            logger.warning("A handler continues although nobody waits for it", extra=claim.about)
         self._loop.wake.set()  # A place is free, and other steps may be ready.
+
+    def _run_in_thread[T](self, claim: Claim, work: Callable[[], T]) -> asyncio.Future[T]:
+        """Like asyncio.to_thread, but a thread that never ends can't hold up anything else.
+
+        The threads of asyncio are few, are needed for other work too, and Python waits for them
+        before it exits.
+        """
+        loop = asyncio.get_running_loop()
+        result: Future[T] = Future()
+        result.set_running_or_notify_cancel()
+
+        def run() -> None:
+            try:
+                result.set_result(work())
+            except BaseException as error:
+                result.set_exception(error)
+            with suppress(RuntimeError):  # The engine has stopped in the meantime.
+                loop.call_soon_threadsafe(self._leave, claim)
+
+        Thread(target=run, name=f"node-{claim.node}", daemon=True).start()
+        self._threads[claim] = None
+        return asyncio.wrap_future(result)
+
+    def _leave(self, claim: Claim) -> None:
+        if self._threads.pop(claim) is not None:
+            self._loop.wake.set()  # Otherwise the end of the step does it, after saving.
 
     async def _handle(self, claim: Claim) -> None:
         try:
@@ -213,7 +265,7 @@ class Worker:
             return {}, self._fail(claim, FailureCode.INTERNAL_ERROR, message, unexpected=True)
         try:
             async with asyncio.timeout(settings.engine_step_timeout_seconds):
-                outputs = await asyncio.to_thread(
+                work = partial(
                     execute_node,
                     next(n for n in claim.plan.definition.nodes if n.id == claim.node),
                     claim.plan.contracts[claim.node],
@@ -222,6 +274,7 @@ class Worker:
                     run_input=run_input,
                     max_bytes=settings.engine_max_data_bytes,
                 )
+                outputs = await self._run_in_thread(claim, work)
         except NodeError as error:
             return {}, self._fail(claim, error.code, error.message)
         except TimeoutError:

@@ -142,6 +142,13 @@ class Loop:
             self.wake.clear()
             try:
                 more = await work()
+            except UnusableRunError as error:
+                # Without a pause: many such runs would otherwise hold up all the others.
+                self.storage.set_aside(error.run_id)
+                logger.error(
+                    "This run can't be continued", exc_info=error, extra={"run_id": error.run_id}
+                )
+                continue
             except Exception as error:
                 failures += 1
                 self._report(error, failures)
@@ -163,12 +170,7 @@ class Loop:
             pass
 
     def _report(self, error: Exception, failures: int) -> None:
-        if isinstance(error, UnusableRunError):
-            self.storage.set_aside(error.run_id)
-            logger.error(
-                "This run can't be continued", exc_info=error, extra={"run_id": error.run_id}
-            )
-        elif is_unavailable(error):
+        if is_unavailable(error):
             if failures == 1:  # Not again for every attempt while it is down.
                 logger.error("PostgreSQL did not answer", exc_info=error)
         else:

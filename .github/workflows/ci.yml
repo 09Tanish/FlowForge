@@ -115,6 +115,12 @@ jobs:
         run: uv run pytest tests/integration/test_engine_execution.py -v
       - name: Kill the engine and the database, and recover
         run: uv run pytest tests/integration/test_engine_recovery.py -v
+      - name: Cancel runs with known and missing node types
+        run: uv run pytest tests/integration/test_engine_cancellation.py -v
+      - name: Break connections, leases and handlers
+        run: >-
+          uv run pytest -v tests/integration/test_engine_invariants.py
+          tests/integration/test_engine_resources.py
       - name: Kill and restart the containers
         run: uv run pytest tests/integration/test_engine_container.py -v
       - name: Demonstrations

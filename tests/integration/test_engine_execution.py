@@ -7,12 +7,12 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from engines import Parts, Runs, chain, node, running, workflow
+from engines import Parts, Runs, chain, node, replacing, running, workflow
 from helpers import published, start
 
 from flowforge_core.failures import FailureCode, NodeError
 from flowforge_engine.config import EngineSettings
-from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Handlers, Task
+from flowforge_engine.handlers import BUILTIN_HANDLERS, Task
 from flowforge_shared import runs as saved_runs
 
 ORDER = workflow(
@@ -36,10 +36,6 @@ PARALLEL = workflow(
     # Not in the order of the names, to see that the edges decide.
     edges=[*(f"start p{i}" for i in range(6)), *(f"p{i} join" for i in (3, 1, 5, 0, 4, 2))],
 )
-
-
-def replacing(run: Any, *, kind: str = "pass_through", repeatable: bool = True) -> Handlers:
-    return {**BUILTIN_HANDLERS, (f"core.{kind}", 1): Handler(run, repeatable)}
 
 
 async def test_a_basic_transformation(runs: Runs, engine_settings: EngineSettings) -> None:

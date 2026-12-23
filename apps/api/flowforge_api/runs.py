@@ -32,10 +32,11 @@ from flowforge_core.definition import Identifier, WorkflowDefinition
 from flowforge_core.failures import FailureCode
 from flowforge_core.issues import InvalidWorkflowError
 from flowforge_core.json_values import JsonObject, parse_strictly, thaw
-from flowforge_core.planning import CancelRun, ExecutionPlan, Ignored, plan_execution
+from flowforge_core.planning import ExecutionPlan, Ignored, plan_execution
 from flowforge_core.serialization import canonical_json
 from flowforge_core.states import RunState, StepState
-from flowforge_shared.runs import create_run, record_event
+from flowforge_shared.runs import RunNotFoundError, create_run
+from flowforge_shared.runs import cancel_run as cancel_saved_run
 from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput, WorkflowVersion
 
 MAX_RUN_BYTES = 1024 * 1024
@@ -212,6 +213,11 @@ async def submit_run(
             for problem in error.errors(include_url=False, include_context=False)
         ]
         raise RequestValidationError(problems) from None
+    # Again as it is stored, because 1e15 becomes 1000000000000000.0. The engine has the same limit.
+    stored = await asyncio.to_thread(lambda: canonical_json(thaw(wanted.input)))
+    if len(stored.encode()) > MAX_RUN_BYTES:
+        message = f"The input is larger than {MAX_RUN_BYTES // 1024} KiB when it is stored."
+        raise ApiError(413, "content_too_large", message)
 
     async with transaction(request) as session:
         # The lock keeps the workflow from being archived until the run is saved.
@@ -230,7 +236,7 @@ async def submit_run(
     assert run and described  # noqa: S101 - it was found, or created just now by this or another request
     if created is None:
         same_version = wanted.version in (None, run.workflow_version)
-        same_input = canonical_json(run.input) == canonical_json(thaw(wanted.input))
+        same_input = canonical_json(run.input) == stored
         if not (same_version and same_input):
             message = "This Idempotency-Key was used for a different run."
             raise ApiError(409, "idempotency_key_reused", message)
@@ -281,15 +287,14 @@ async def read_run(request: Request, run_id: UUID) -> RunResponse:
 async def cancel_run(request: Request, run_id: UUID) -> RunResponse:
     """Nothing new is started, and results that arrive later are ignored.
 
-    Repeating the request is harmless. What a step has already done outside FlowForge isn't undone.
+    Repeating the request is harmless. It works without the engine, and also if this release lacks
+    a node type of the workflow. What a step has already done outside FlowForge isn't undone.
     """
     async with transaction(request) as session:
-        query = select(Run.workflow_id, Run.workflow_version).where(Run.id == run_id)
-        run = (await session.execute(query)).one_or_none()
-        if run is None:
-            raise _run_not_found()
-        plan = await _plan(session, run.workflow_id, run.workflow_version)
-        decision = await record_event(session, plan, run_id, CancelRun())
+        try:
+            decision = await cancel_saved_run(session, run_id)
+        except RunNotFoundError:
+            raise _run_not_found() from None
         if decision.ignored is Ignored.LATE:
             message = f"This run has already {decision.execution.run}."
             raise ApiError(409, "run_finished", message)
