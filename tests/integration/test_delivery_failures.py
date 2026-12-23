@@ -191,19 +191,24 @@ async def test_d_the_same_message_many_times(
     for _ in range(100):
         await own_redis.client.xadd(gated_settings.engine_stream, copy.encode())  # type: ignore[arg-type]
     executions = Executions()
+    # So patient that no copy expires. Each one has to be refused, however slow the machine is.
+    patient = gated_settings.model_copy(
+        update={"engine_reconcile_seconds": 60, "engine_redelivery_seconds": 60}
+    )
     with caplog.at_level("INFO"):
         # Three engines at once, so that the copies really compete.
         async with (
-            running(gated_settings, executions.handlers),
-            running(gated_settings, executions.handlers),
-            running(gated_settings, executions.handlers),
+            running(patient, executions.handlers),
+            running(patient, executions.handlers),
+            running(patient, executions.handlers),
         ):
             assert await runs.finish(run_id) == "succeeded"
             await runs.wait(lambda: is_empty(own_redis.client, gated_settings))
     await started_once(runs, run_id, 2)
     assert executions.number == 1
-    refused = counts(caplog)
-    assert sum(n for name, n in refused.items() if name.startswith("claim_refused")) >= 100
+    counted = counts(caplog)
+    assert sum(n for name, n in counted.items() if name.startswith("claim_refused")) >= 100
+    assert not counted["messages_expired"]
 
 
 async def test_d_two_copies_at_the_same_moment(runs: Runs, gated_settings: EngineSettings) -> None:
@@ -317,7 +322,8 @@ async def test_ghi_the_engine_dies(  # noqa: PLR0913 - the parts of the example
     attempts: list[tuple[int, str]],
 ) -> None:
     run_id = await runs.submit(chain(3), {"kept": True})
-    process = await start_process(stack, log, point, "s00001")
+    # So patient that the reconciliation can't be what helps, and nothing is sent twice.
+    process = await start_process(stack, log, point, "s00001", ENGINE_RECONCILE_SECONDS="60")
     assert await asyncio.wait_for(process.wait(), 20) == -signal.SIGKILL
     executed = executions_in(log)
     assert executed == 1  # Only the step before it.
@@ -328,7 +334,6 @@ async def test_ghi_the_engine_dies(  # noqa: PLR0913 - the parts of the example
         ((unacknowledged,),) = [(await redis.xlen(engine_settings.engine_stream),)]
     ((claimed,),) = await runs.rows("SELECT count(*) FROM step_attempts WHERE node_id = 's00001'")
     assert (unacknowledged, claimed) == before
-    # So patient that the reconciliation can't be what helps.
     patient = engine_settings.model_copy(update={"engine_reconcile_seconds": 60})
     executions = Executions()
     async with running(patient, executions.handlers):

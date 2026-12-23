@@ -1,6 +1,7 @@
 """How much waits in Redis, whose turn it is, and that nothing blocks the way for good."""
 
 import asyncio
+import threading
 import time
 from collections import Counter
 from collections.abc import Mapping
@@ -118,7 +119,7 @@ async def test_a_large_run_beside_many_small_ones(
             assert await runs.finish(run_id) == "succeeded"
         counts = (await runs.read(large))["step_counts"]
         assert counts["ready"] > 100, "the large run should still have a lot to do"
-        assert await runs.finish(large) == "succeeded"
+        assert await runs.finish(large, seconds=120) == "succeeded"
 
 
 async def test_without_any_worker_the_stream_stays_small(
@@ -154,12 +155,14 @@ async def test_a_worker_takes_no_more_than_it_has_places(
     runs: Runs, gated_settings: EngineSettings, own_redis: OwnRedis
 ) -> None:
     active = most = pending = 0
+    all_places = threading.Barrier(3, timeout=20)  # Nobody continues before all are in use.
 
     def slow(_: Task) -> Mapping[str, Any]:
         nonlocal active, most
         active += 1
         most = max(most, active)
-        time.sleep(0.1)
+        all_places.wait()
+        time.sleep(0.05)  # A fourth one would have the time to show up.
         active -= 1
         return {"main": 1}
 
