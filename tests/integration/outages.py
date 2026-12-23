@@ -1,7 +1,9 @@
 """Ways to break Redis and PostgreSQL without touching anything that belongs to a developer."""
 
 import asyncio
+import socket
 import subprocess
+import time
 from contextlib import suppress
 from typing import Any, Literal, Self
 
@@ -111,7 +113,18 @@ class OwnRedis:
         self._docker("run", "--detach", "--name", self.name, "-p", published, IMAGE, *server)
 
     def start(self) -> None:
+        """Return when Redis answers. Docker returns earlier, and accepts connections for it."""
         self._docker("start", self.name)
+        for _ in range(100):
+            with (
+                suppress(OSError),
+                socket.create_connection(("127.0.0.1", self.port), timeout=1) as connection,
+            ):
+                connection.sendall(b"PING\r\n")
+                if connection.recv(1):  # An error, as there is no password. But an answer.
+                    return
+            time.sleep(0.1)
+        raise AssertionError("The disposable Redis doesn't answer")
 
     def stop(self) -> None:
         """It keeps nothing, so stopping it also loses everything."""

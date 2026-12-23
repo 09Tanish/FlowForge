@@ -42,7 +42,6 @@ async def test_redis_is_away_and_comes_back(
             with within(LIMIT), pytest.raises((RedisConnectionError, RedisTimeoutError)):
                 await ping_redis(redis)
         await asyncio.to_thread(own_redis.start)
-        await asyncio.sleep(0.3)
         await asyncio.gather(*(ping_redis(redis) for _ in range(5)))
 
 
