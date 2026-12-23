@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from flowforge_core.builtin import BUILTIN_TYPES
 from flowforge_core.definition import WorkflowDefinition
+from flowforge_core.failures import FailureCode
 from flowforge_core.json_values import parse_strictly
 from flowforge_core.planning import (
     CancelRun,
@@ -35,12 +36,21 @@ from flowforge_core.planning import (
 )
 from flowforge_core.states import ExecutionError, RunState, StepState
 from flowforge_shared import runs
-from flowforge_shared.runs import RunNotFoundError, load_execution, record_event
+from flowforge_shared.runs import (
+    Failure,
+    Lease,
+    RunNotFoundError,
+    load_execution,
+    lock_run,
+    record_event,
+)
 
 EXAMPLE = json.loads(
     (ROOT / "docs" / "architecture" / "examples" / "order-review.json").read_text(encoding="utf-8")
 )
 MAIN = {"main": {"total": 1}}
+OWNER = uuid4()
+FAILURE = Failure(FailureCode.NODE_FAILED, "It failed.", uuid4())
 TABLES = ("runs", "steps", "step_attempts", "step_outputs", "run_events")
 
 
@@ -53,12 +63,21 @@ class Saved:
     async def send(self, event: Event, outputs: dict[str, Any] | None = None) -> Decision:
         """Record an event, and check that the database now says what the core decided."""
         async with AsyncSession(self.engine) as session, session.begin():
-            decision = await record_event(session, self.plan, self.id, event, outputs)
+            decision = await record_event(
+                session, self.plan, self.id, event, **self.data(event), outputs=outputs
+            )
         async with AsyncSession(self.engine) as session:
             saved = await load_execution(session, self.id)
         assert saved == decision.execution
         assert recover(self.plan, saved) == Decision(saved)
         return decision
+
+    @staticmethod
+    def data(event: Event) -> dict[str, Any]:
+        """What has to be known about an event besides the event itself."""
+        if isinstance(event, StepStarted):
+            return {"lease": Lease(OWNER, seconds=30)}
+        return {"failure": FAILURE} if isinstance(event, StepFailed) else {}
 
     async def succeed(self, node: str, attempt: int, outputs: dict[str, Any]) -> Decision:
         return await self.send(StepSucceeded(node, attempt, frozenset(outputs)), outputs)
@@ -160,7 +179,9 @@ async def test_the_same_event_from_several_places_counts_once(run: Saved) -> Non
 
     async def deliver(event: Event, outputs: dict[str, Any] | None = None) -> Decision:
         async with AsyncSession(run.engine) as session, session.begin():
-            return await record_event(session, run.plan, run.id, event, outputs)
+            return await record_event(
+                session, run.plan, run.id, event, **run.data(event), outputs=outputs
+            )
 
     success = StepSucceeded("start", 1, frozenset({"main"}))
     for event, outputs in ((StepStarted("start", 1), None), (success, MAIN)):
@@ -228,6 +249,43 @@ async def test_random_runs_are_remembered_after_every_event(run: Saved, seed: in
             decision = await run.succeed(node, attempt, {rng.choice(ports): seed})
 
 
+async def test_a_known_state_is_only_used_while_it_is_current(run: Saved) -> None:
+    async with AsyncSession(run.engine) as session, session.begin():
+        first = await lock_run(session, run.id)
+        assert await lock_run(session, run.id, lambda _: first) is first
+    await run.send(StartRun())
+    async with AsyncSession(run.engine) as session, session.begin():
+        second = await lock_run(session, run.id, lambda _: first)
+    assert (first.sequence, second.sequence) == (1, 2)
+    assert second.execution.run is RunState.RUNNING
+
+
+async def test_events_need_the_data_that_belongs_to_them(run: Saved) -> None:
+    async with AsyncSession(run.engine) as session, session.begin():
+        for event, data in (
+            (StartRun(), {"lease": Lease(OWNER, 1)}),
+            (StepStarted("start", 1), {}),
+            (StepFailed("start", 1), {}),
+            (StepLost("start", 1), {"failure": FAILURE}),
+        ):
+            with pytest.raises(ValueError, match="needs a"):
+                await record_event(session, run.plan, run.id, event, **data)
+
+
+async def test_a_failure_is_saved_with_its_reason(run: Saved) -> None:
+    await run.send(StartRun())
+    await run.send(StepStarted("start", 1))
+    await run.send(StepLost("start", 1))
+    await run.send(StepStarted("start", 2))
+    decision = await run.send(StepFailed("start", 2))
+    assert decision.execution.run is RunState.FAILED
+    columns = "attempt, outcome, error_code, error_message, error_reference"
+    assert await run.rows("step_attempts", columns) == [
+        (1, "lost", "lease_lost", "The engine stopped before this attempt ended.", None),
+        (2, "failed", "node_failed", "It failed.", FAILURE.reference),
+    ]
+
+
 async def test_an_unknown_run(run: Saved) -> None:
     async with AsyncSession(run.engine) as session:
         with pytest.raises(RunNotFoundError):
@@ -271,15 +329,15 @@ async def test_an_unknown_run(run: Saved) -> None:
         ("UPDATE steps SET attempt = -1 WHERE run_id = :run", "ck_steps_attempt"),
         ("INSERT INTO steps VALUES (gen_random_uuid(), 'x', 'pending')", "fk_steps_run_id_runs"),
         (
-            "INSERT INTO step_attempts VALUES (:run, 'ghost', 1, NULL, now())",
+            "INSERT INTO step_attempts VALUES (:run, 'ghost', 1, NULL, now(), NULL, :run, now())",
             "fk_step_attempts_run_id_steps",
         ),
         (
-            "INSERT INTO step_attempts VALUES (:run, 'start', 2, NULL, now())",
+            "INSERT INTO step_attempts VALUES (:run, 'start', 2, NULL, now(), NULL, :run, now())",
             "uq_step_attempts_open",
         ),
         (
-            "INSERT INTO step_attempts VALUES (:run, 'order', 0, NULL, now())",
+            "INSERT INTO step_attempts VALUES (:run, 'order', 0, NULL, now(), NULL, :run, now())",
             "ck_step_attempts_attempt",
         ),
         (
@@ -287,8 +345,24 @@ async def test_an_unknown_run(run: Saved) -> None:
             "ck_step_attempts_outcome",
         ),
         (
-            "UPDATE step_attempts SET outcome = 'lost' WHERE run_id = :run",
+            "UPDATE step_attempts SET outcome = 'succeeded' WHERE run_id = :run",
             "ck_step_attempts_finished_at",
+        ),
+        (
+            "UPDATE step_attempts SET outcome = 'failed', finished_at = now() WHERE run_id = :run",
+            "ck_step_attempts_error",
+        ),
+        (
+            "UPDATE step_attempts SET error_code = 'timeout', error_message = 'x' WHERE run_id = :run",
+            "ck_step_attempts_error",
+        ),
+        (
+            "UPDATE step_attempts SET outcome = 'failed', finished_at = now(), error_code = 'other', error_message = 'x' WHERE run_id = :run",
+            "ck_step_attempts_error_code",
+        ),
+        (
+            "UPDATE step_attempts SET lease_owner = NULL WHERE run_id = :run",
+            "lease_owner",
         ),
         (
             "INSERT INTO step_outputs VALUES (:run, 'ghost', 'main', '1')",

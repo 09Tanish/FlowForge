@@ -23,12 +23,14 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from flowforge_core.failures import FailureCode
 from flowforge_core.states import RunState, StepState
 from flowforge_shared.database import Base
 
 EVENT_TYPES = (
     "run_created",
     "run_started",
+    "run_recovered",
     "run_cancelled",
     "step_started",
     "step_succeeded",
@@ -84,6 +86,7 @@ class WorkflowVersion(Base):
     )
     version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     definition: Mapped[dict[str, Any]] = mapped_column(JSON)
+    name: Mapped[str] = mapped_column(Text, Computed("definition ->> 'name'", persisted=True))
     published_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
 
 
@@ -105,6 +108,14 @@ class Run(Base):
         ),
         Index("ix_runs_created_at_id", "created_at", "id"),
         Index("ix_runs_workflow_id_created_at_id", "workflow_id", "created_at", "id"),
+        Index("ix_runs_state_created_at_id", "state", "created_at", "id"),
+        Index(
+            "ix_runs_claim",
+            text("claimed_at NULLS FIRST"),
+            "created_at",
+            "id",
+            postgresql_where=text("state = 'running'"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -116,6 +127,8 @@ class Run(Base):
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(Timestamp)
     finished_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    # When a step of this run was last claimed. The run that waited longest goes next.
+    claimed_at: Mapped[datetime | None] = mapped_column(Timestamp)
 
 
 class Step(Base):
@@ -126,6 +139,7 @@ class Step(Base):
         CheckConstraint(_one_of("state", StepState), "state"),
         CheckConstraint("attempt >= 0", "attempt"),
         Index("ix_steps_ready", "dispatched_at", postgresql_where=text("state = 'ready'")),
+        Index("ix_steps_claim", "run_id", "node_id", postgresql_where=text("state = 'ready'")),
     )
 
     run_id: Mapped[UUID] = mapped_column(
@@ -149,6 +163,15 @@ class StepAttempt(Base):
         CheckConstraint("attempt >= 1", "attempt"),
         CheckConstraint(_one_of("outcome", ATTEMPT_OUTCOMES), "outcome"),
         CheckConstraint("(outcome IS NULL) = (finished_at IS NULL)", "finished_at"),
+        CheckConstraint(_one_of("error_code", FailureCode), "error_code"),
+        CheckConstraint(
+            "(error_code IS NOT NULL) = coalesce(outcome IN ('failed', 'lost'), false) "
+            "AND (error_code IS NULL) = (error_message IS NULL)",
+            "error",
+        ),
+        Index(
+            "ix_step_attempts_lease", "lease_expires_at", postgresql_where=text("outcome IS NULL")
+        ),
         # At most one open attempt for each step, whatever the code does.
         Index(
             "uq_step_attempts_open",
@@ -165,6 +188,13 @@ class StepAttempt(Base):
     outcome: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime] = mapped_column(Timestamp)
     finished_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    # The engine process that executes it, and until when. By the clock of PostgreSQL.
+    lease_owner: Mapped[UUID]
+    lease_expires_at: Mapped[datetime] = mapped_column(Timestamp)
+    error_code: Mapped[str | None] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    # Also in the log entry with the technical details, if there is one.
+    error_reference: Mapped[UUID | None]
 
 
 class StepOutput(Base):

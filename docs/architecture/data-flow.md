@@ -22,14 +22,14 @@ A failed request, except a 503 from readiness, has this shape:
 2. A request with a key creates one run of that version, with all of its steps
    [in one transaction](transaction-boundaries.md). Everything is pending.
 
-## Planned: executing the run
+## Implemented: executing the run
 
-The rules exist in `packages/core` and the [storage](run-persistence.md) in `packages/shared`. The engine
-that uses them follows in Phase 1C.2.
-
-1. The engine starts the run. Its first steps become ready.
-2. A worker claims a ready step, executes it, and reports the result.
-3. The orchestrator asks [the core](execution-planning.md) what follows, and saves it in the same
-   transaction. This repeats until the run has [ended](state-machines.md).
+1. The [engine](execution-engine.md) finds the pending run and starts it. Its first steps become ready.
+2. The worker [claims](task-claiming.md) a ready step, loads what the steps before it sent, and
+   [executes](node-execution.md) the node without an open transaction.
+3. It saves the outputs, the end of the attempt and the [next steps](execution-planning.md) in one transaction. This
+   repeats until the run has [ended](state-machines.md).
+4. The web interface reads runs, steps and events from the API. It asks again every few seconds while a run is in
+   progress.
 
 Every change of state is committed to PostgreSQL before anything acts on it.

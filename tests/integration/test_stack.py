@@ -3,7 +3,7 @@ import time
 from typing import Any
 
 import pytest
-from conftest import PASSWORD, Response, Stack
+from conftest import PASSWORD, PROJECT, Response, Stack
 
 READY: dict[str, Any] = {"status": "ready", "checks": {"postgres": "ok", "redis": "ok"}}
 
@@ -72,7 +72,7 @@ def test_api_stops_cleanly_while_postgres_hangs(stack: Stack) -> None:
 def test_the_image_belongs_to_this_project_only(stack: Stack) -> None:
     # A shared name would replace the image behind a developer's running stack.
     images = stack.compose("config", "--images").splitlines()
-    assert "flowforge-test-api" in images
+    assert f"{PROJECT}-api" in images
     assert "flowforge-api" not in images
 
 

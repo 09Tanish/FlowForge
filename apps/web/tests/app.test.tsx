@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DashboardPage from "@/app/page";
 import ErrorPage from "@/app/error";
-import ExecutionsPage from "@/app/executions/page";
 import SettingsPage from "@/app/settings/page";
 import WorkflowsPage from "@/app/workflows/page";
 import { Shell } from "@/components/shell";
@@ -92,6 +91,14 @@ describe("system status", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("doesn't contradict itself when only the readiness check fails", async () => {
+    stubApi({ health: HEALTHY, ready: { status: 500, body: {} } });
+    show(<DashboardPage />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The API works, but it didn't say");
+    expect(screen.getByText("API connected")).toBeVisible();
+    expect(screen.getAllByText("Unknown")).toHaveLength(2);
+  });
+
   it("notices a change by itself", async () => {
     vi.useFakeTimers();
     const api = stubApi({ health: HEALTHY, ready: readiness() });
@@ -105,15 +112,6 @@ describe("system status", () => {
 });
 
 describe("pages", () => {
-  it.each([
-    ["Workflows", WorkflowsPage],
-    ["Executions", ExecutionsPage],
-  ])("%s says it is not available yet", (name, Page) => {
-    render(<Page />);
-    expect(screen.getByRole("heading", { level: 1, name })).toBeVisible();
-    expect(screen.getByRole("heading", { name: `${name} aren't available yet` })).toBeVisible();
-  });
-
   it("Settings shows the live API version", async () => {
     stubApi({ health: HEALTHY, ready: readiness() });
     show(<SettingsPage />, "/settings");

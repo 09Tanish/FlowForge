@@ -22,6 +22,22 @@ class DataType(StrEnum):
         """Whether a connection is allowed. With ANY, only the data itself can tell."""
         return self is target or DataType.ANY in (self, target)
 
+    def accepts(self, value: object) -> bool:
+        """Whether a JSON value has this type. Nothing is converted, and true isn't a number."""
+        match self:
+            case DataType.ANY:
+                return True
+            case DataType.OBJECT:
+                return isinstance(value, dict)
+            case DataType.ARRAY:
+                return isinstance(value, list)
+            case DataType.STRING:
+                return isinstance(value, str)
+            case DataType.BOOLEAN:
+                return isinstance(value, bool)
+            case DataType.NUMBER:
+                return isinstance(value, int | float) and not isinstance(value, bool)
+
 
 @dataclass(frozen=True)
 class InputPort:

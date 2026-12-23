@@ -4,10 +4,12 @@
 | --- | --- | --- |
 | `packages/core/tests` | Nothing | Workflow format, node contracts, validation, graph algorithms, planning, random workflows and runs |
 | `packages/shared/tests` | Nothing | Logging of failures outside a request |
+| `services/engine/tests` | Nothing | Handlers, checks of data, limits, the loop, the cache, settings |
 | `apps/api/tests` | Nothing | Endpoints without a database, request checks, configuration, errors, logging, timeouts, request IDs, CORS |
 | `apps/web/tests` | Nothing | Rendering, navigation, API client, loading and error states |
 | `tests/integration` | Docker | Workflows, versions, runs and their storage, constraints, rollback, simultaneous requests, migrations, real connections, simultaneous upgrades, stopped and hung dependencies, recovery, shutdown |
-| `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens |
+| `tests/integration/test_engine_*.py` | Docker | Real runs, claims, fairness, leases, cancellation, engines that kill themselves at chosen points, killed containers, database outages, hanging handlers, missing node types |
+| `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
 
 ## Python, from the root
 
@@ -33,7 +35,8 @@ Coverage of the core, which has to stay at 95 % or more including branches:
 uv run pytest packages/core --cov=flowforge_core --cov-branch --cov-report=term-missing --cov-fail-under=95
 ```
 
-The [benchmark](../benchmarks/phase-1b.md) isn't part of the tests, because its times depend on the machine.
+The benchmarks of the [core](../benchmarks/phase-1b.md), the [engine](../benchmarks/phase-1c-engine.md) and the engine
+[under load](../benchmarks/phase-1-load.md) aren't part of the tests, because their times depend on the machine.
 
 ## Integration, from the root
 
@@ -45,8 +48,30 @@ This builds the API image and starts a separate Compose project, `flowforge-test
 16380 and 18000. It removes that project and its volumes afterwards. Your development data,
 containers and image aren't touched. The tests really stop, restart and freeze PostgreSQL and Redis.
 
+To run two parts at the same time, give each a number. It gets its own project and ports, moved by that number:
+
+```bash
+TEST_SLOT=1 uv run pytest tests/integration/test_engine_recovery.py
+```
+
+If a test fails, the logs of the containers are saved in `test-results/`.
+
 Most tests of workflows and runs start the API inside the test process, but always with the real PostgreSQL. This
 lets them break something in the middle of a transaction. Restarts and logs are tested with the container.
+
+## Demonstrations, from the root
+
+```bash
+uv run python tests/demos/demonstrate.py --keep
+```
+
+This starts its own project, `flowforge-demo`, executes six workflows through the public API, one of them with a
+killed engine, and prints a report like [this one](../demonstrations/phase-1c.md). Look at the runs on
+http://localhost:13000, then remove everything:
+
+```bash
+uv run python tests/demos/demonstrate.py --remove
+```
 
 ## Frontend, from `apps/web`
 
@@ -92,7 +117,7 @@ npx playwright install chromium
 npm test
 ```
 
-Set `E2E_BASE_URL` to test another address.
+Set `E2E_BASE_URL` and `E2E_API_URL` to test other addresses. The tests leave their workflows and runs behind.
 
 ## CI
 

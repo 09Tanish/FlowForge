@@ -1,6 +1,6 @@
 # The Python workspace. Run every Python command from this directory.
 [tool.uv.workspace]
-members = ["apps/api", "packages/core", "packages/shared"]
+members = ["apps/api", "packages/core", "packages/shared", "services/engine"]
 
 [dependency-groups]
 dev = [
@@ -18,7 +18,12 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["packages/core/tests", "packages/shared/tests", "apps/api/tests"]
+testpaths = [
+    "packages/core/tests",
+    "packages/shared/tests",
+    "apps/api/tests",
+    "services/engine/tests",
+]
 filterwarnings = ["error"]
 
 [tool.mypy]
@@ -26,4 +31,4 @@ strict = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 mypy_path = "tests/integration"
-files = ["packages/core", "packages/shared", "apps/api", "tests/integration"]
+files = ["packages/core", "packages/shared", "apps/api", "services/engine", "tests/integration", "tests/demos"]

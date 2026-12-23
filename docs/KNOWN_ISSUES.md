@@ -2,7 +2,16 @@
 
 - **No sign-in.** Anyone who can reach the ports can use the API. Compose publishes them on `127.0.0.1`
   only. Don't expose FlowForge to a network before Phase 5.
-- **Runs aren't executed yet.** They stay `pending` until Phase 1C.2.
+- **Workflows are created and started through the API only.** The interface shows them and can't change anything.
+- **Only one engine process is supported.** It executes about 45 to 65 steps per
+  second, however many places it has. See the [measurements](benchmarks/phase-1-load.md).
+- **After a crash, an interrupted step waits for its lease**, up to 30 seconds. Others continue at once.
+- **A node may be executed twice if the engine dies during it.** Its result counts once. Outside effects can't be
+  undone, not by cancelling either.
+- **A node that exceeds its time can't be stopped**, only ignored. It keeps its place until it returns. If such nodes
+  hold every place, the engine restarts itself. The built-in nodes only calculate, so this isn't expected with them.
+- **A run that this release can't read stays as it is** and is tried again every minute, until it is cancelled. The log
+  names it. This needs a missing node type or damaged rows, not a crash.
 - **Workflows and inputs are stored as readable text.** FlowForge can't recognise a password in them. A
   published version can't be changed or deleted, so a secret in it stays there.
 - **Nothing deletes runs**, and an archived workflow can't be reactivated through the API.
@@ -13,8 +22,8 @@
 - **The API address is compiled into the web image**, so each address needs its own build.
 - **No Content-Security-Policy yet.** Other basic security headers are set. Planned for Phase 5.
 - **A Redis command to a hung server is retried ten times**, the client's default, so it can take many
-  times `DEPENDENCY_TIMEOUT_SECONDS`. Readiness has its own limit. Decide on retries when Phase 1 or 2
-  first sends commands.
+  times `DEPENDENCY_TIMEOUT_SECONDS`. Readiness has its own limit. The engine doesn't use Redis. This must be
+  corrected before Phase 2 sends commands.
 - **Compose uses plain HTTP and one database user.** It is for development, not production.
 - **Image tags are exact versions but not digests**, so a rebuilt tag could differ slightly.
 - **The sidebar's collapsed state isn't remembered** after a reload.

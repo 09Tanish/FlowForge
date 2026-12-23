@@ -94,7 +94,42 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
       # Builds the API image, migrates a real database, then stops and restarts PostgreSQL and Redis.
-      - run: uv run pytest tests/integration -v
+      - run: uv run pytest tests/integration -v --ignore-glob='*/test_engine_*.py'
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: integration-container-logs
+          path: test-results
+
+  engine:
+    name: Engine and crash recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - name: Execute real runs
+        run: uv run pytest tests/integration/test_engine_execution.py -v
+      - name: Kill the engine and the database, and recover
+        run: uv run pytest tests/integration/test_engine_recovery.py -v
+      - name: Cancel runs with known and missing node types
+        run: uv run pytest tests/integration/test_engine_cancellation.py -v
+      - name: Break connections, leases and handlers
+        run: >-
+          uv run pytest -v tests/integration/test_engine_invariants.py
+          tests/integration/test_engine_resources.py
+      - name: Kill and restart the containers
+        run: uv run pytest tests/integration/test_engine_container.py -v
+      - name: Demonstrations
+        run: uv run python tests/demos/demonstrate.py >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: engine-container-logs
+          path: test-results
 
   e2e:
     name: Docker build and end-to-end

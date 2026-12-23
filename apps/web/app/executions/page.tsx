@@ -1,16 +1,16 @@
-import { ListChecks } from "lucide-react";
 import type { Metadata } from "next";
-import { EmptyState } from "@/components/empty-state";
+import { RunList } from "@/components/run-list";
 
 export const metadata: Metadata = { title: "Executions" };
 
 export default function ExecutionsPage() {
   return (
-    <div className="grid gap-6">
-      <h1>Executions</h1>
-      <EmptyState icon={ListChecks} title="Executions aren't available yet">
-        Running workflows is planned for Phase 1. Each run and its result will be listed here.
-      </EmptyState>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <header>
+        <h1>Executions</h1>
+        <p className="text-muted mt-1">Every run of a workflow, newest first.</p>
+      </header>
+      <RunList />
     </div>
   );
 }

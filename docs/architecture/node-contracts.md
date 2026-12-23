@@ -4,7 +4,7 @@ A contract describes one version of a node type: its settings, its ports, and wh
 them. Validation needs nothing else. The code is in `contracts.py` and `builtin.py` in
 `packages/core/flowforge_core`.
 
-A contract doesn't execute anything. The engine adds that in Phase 1C.
+A contract doesn't execute anything. The engine has a handler for each: see [node execution](node-execution.md).
 
 ## Contents
 
@@ -26,14 +26,14 @@ A type without inputs **starts** a workflow. Every other node needs a connection
 `any`, `object`, `array`, `string`, `number` and `boolean`. A connection is allowed if both types are equal
 or one of them is `any`. Nothing is converted.
 
-With `any`, only the data itself can show whether it fits. **The engine has to check it when a step starts**,
-and has to fail the step if it doesn't.
+With `any`, only the data itself can show whether it fits. **The engine checks it when a step starts**,
+and fails the step if it doesn't.
 
 ## Built-in types
 
 All are version 1.
 
-| Type | Inputs | Outputs | Settings | Planned behaviour |
+| Type | Inputs | Outputs | Settings | Behaviour |
 | --- | --- | --- | --- | --- |
 | `core.manual_start` | None | `main`: any | None | Passes on the input of the run |
 | `core.constant` | `main`: any | `main`: any | `value` | Returns the value and ignores its input |

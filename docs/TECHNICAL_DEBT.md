@@ -13,7 +13,8 @@ on the audit branch.
 
 | ID | Severity | Finding | Correct before |
 | --- | --- | --- | --- |
-| F-17 | P2 | Redis commands retry for far longer than the configured limit | **Redis carries any work** |
+| F-17 | P2 | Redis commands retry for far longer than the configured limit | **Redis carries any work**, so before Phase 2 |
+| – | Owner's requirement | No approved policy for retention, sensitive data and credentials | **Several people use FlowForge** |
 
 ### F-17 Redis commands retry for far longer than the configured limit
 
@@ -28,15 +29,26 @@ on the audit branch.
   timeout.
 - **Proof needed:** A command to a frozen Redis ends within a stated time.
 
+### Retention, sensitive data and credentials
+
+The owner accepted [decision 0007](decisions/0007-persistence.md) under this condition: keeping everything for good is
+fine for local development, but a policy has to be approved **before a deployment for several users**. It has to answer:
+
+- **Retention:** how long runs, their data and events are kept. Nothing deletes them today. One run of 10,000 steps
+  leaves about 50,000 rows.
+- **Removal of sensitive data:** how a secret gets out of a published version, which a trigger protects, and out of
+  inputs and outputs. Today an administrator has to disable the trigger by hand. Backups are part of the question.
+- **Credentials:** workflows must refer to a credential instead of containing it. FlowForge has no store for them
+  and can't recognise a secret in settings. Until then no node type may need one.
+- **Who may see the data:** anyone who can reach the API can read inputs and outputs.
+
 ## Correct when the area is next changed
 
 | ID | Severity | Finding | Where |
 | --- | --- | --- | --- |
-| F-07 | P3 | Contradictory explanation when only readiness fails | `connection-error.tsx`, `system-map.tsx` |
-| F-08 | P3 | An old poll can overwrite a newer result for up to 15 seconds | `system-status.tsx` |
 | F-10 | P3 | The first readiness check can take 4 seconds against a limit of 2 | `health.py` |
 | F-11 | P3 | An `HTTPException` with a non-standard status becomes a 500 | `errors.py` |
-| F-12 | P3 | CI doesn't lint `tests/e2e`, save container logs of a failed integration run, or audit dependencies | `ci.yml` |
+| F-12 | P3 | CI doesn't lint `tests/e2e` or audit dependencies. Logs of failed integration runs are saved since Phase 1C.2. | `ci.yml` |
 | F-14 | P3 | `npm run dev` creates an untracked `AGENTS.md` | `next.config.ts` |
 | F-16 | P3 | The container images contain packages with known vulnerabilities | Dockerfiles, `docker-compose.yml` |
 
@@ -53,6 +65,7 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 
 - **None is in a FlowForge dependency.** The running API and web server use neither `pip` nor `npm`.
 - **Not checked:** whether each one can be exploited here. The ports are bound to `127.0.0.1`.
+- The engine image uses the same Python image as the API. It hasn't been scanned separately.
 - **Correction:** Remove `pip` and `npm` from the final images, update the base images, and add a scan to
   CI. Required before any deployment.
 
@@ -65,26 +78,51 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 
 - **The core copies the state of all steps for every event.** Measured at 0.1 ms for 10,000 steps, so a whole
   run grows faster than its size. Change it only if larger workflows are needed.
-- **Secrets in workflow settings can't be detected.** Node types that need one must wait for a credential
-  store.
-- **Every event reads the state of the whole run.** 41 ms for each event with 10,000 steps, 13 ms with 1,000. See
-  [run persistence](architecture/run-persistence.md). Decide in Phase 1C.2 whether the engine keeps it in memory.
-- **The filter `state` of the run list has no index.** With a million runs, a state without any match took
-  49 ms. Add one together with the engine's query for unfinished runs.
+- **Each step costs about 16 statements and 25 to 30 ms**, nearly all of it for saving. Steps of one run also wait for the lock
+  on it. Phase 2 has to measure this with several workers. See the [benchmark](benchmarks/phase-1c-engine.md).
+- **A handler can't be stopped when its time is over**, because Python can't end a thread. Since the final audit the
+  consequences are [limited](architecture/node-execution.md#what-can-be-interrupted). Before node types wait for
+  other services, in Phase 4, they need the [boundary](architecture/phase-2-readiness.md#isolation-of-connectors-and-foreign-code)
+  that is proposed.
+- **A run that can't be read is tried again every minute**, until it is cancelled. Only the log shows it. The interface
+  could say so.
+- **A late result of the last allowed attempt is logged as an error**, although it is ignored correctly.
+- **One engine process executes at most about 65 steps per second, and one large run 46.** See
+  [the engine under load](benchmarks/phase-1-load.md#what-phase-2-should-address).
 - **Nothing limits simultaneous large requests.** Several bodies of 10 MiB at once need a lot of memory.
   Phase 5, before anyone else can reach the API.
-- **Runs are never deleted.** A retention rule needs the owner's decision.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.
-- **Fixed ports for integration tests.** Two runs on one machine would collide.
-- **`main` isn't protected.** Requiring the five CI jobs is a repository setting for the owner.
+- **`main` isn't protected.** Requiring the six CI jobs is a repository setting for the owner.
 - **Production accepts one-character passwords** and `localhost` origins. Phase 5.
 - **`/docs` is public** and loads scripts from a CDN. Phase 5.
 - **GitHub Actions are pinned by tag**, not by commit. Phase 5.
+
+## Corrected in the final audit of Phase 1
+
+| ID | Finding | Correction | Proof |
+| --- | --- | --- | --- |
+| F-19 (P2) | A run couldn't be cancelled if this release lacks one of its node types | The core cancels without a definition | `test_engine_cancellation.py`, 6 of its 7 tests failed before |
+| F-20 (P2) | Handlers that hang used up the shared threads, so other steps failed without having started, and the engine couldn't stop | A thread for each handler, a limit that includes abandoned ones, and a restart if all are stuck | `test_engine_resources.py` |
+| F-21 (P2) | One valid `core.map_fields` step could take 20 seconds and 400 MiB | The size is checked field by field | `test_repeating_a_large_value_is_refused_quickly` |
+| F-22 (P2) | Many runs that can't continue delayed all the others, by up to 5 seconds each | They are set aside without a pause | `test_many_unusable_runs_do_not_delay_the_others` |
+| F-18 (P3) | An accepted run input could be larger once it is stored, and then fail in the first step | The API measures the stored form | `test_an_input_that_grows_when_it_is_stored_is_refused` |
+
+Details are in the [audit](reviews/phase-1-final-audit.md).
+
+## Corrected in Phase 1C.2
+
+| Finding | Correction | Proof |
+| --- | --- | --- |
+| Every event read the state of the whole run | The engine remembers it and checks the number of the last event | [Benchmark](benchmarks/phase-1c-engine.md). `test_the_state_is_remembered_with_parallel_steps` counts the loads. `test_cancelling_at_any_moment` changes runs behind its back. |
+| The filter `state` had no index | `ix_runs_state_created_at_id` | Migration `0003` |
+| Fixed ports for integration tests | `TEST_SLOT` | The suites were run side by side |
 
 ## Corrected since Phase 0 was accepted
 
 | ID | Finding | Proof |
 | --- | --- | --- |
+| F-07 | Contradictory explanation when only readiness fails | `doesn't contradict itself when only the readiness check fails` in `app.test.tsx` |
+| F-08 | An old poll could overwrite a newer result | `never lets an old answer replace a newer one` in `polling.test.ts` |
 | F-09 | Concurrent migrations weren't locked | `test_simultaneous_upgrades_wait_for_each_other`, three upgrades with a real table |
 | F-13 | The testing guide left out two type checks, and used `&&` | The guide lists every check that CI runs, one command per block. Not tried on Windows. |
 | F-15 | Errors in background work reached the log with their message | `test_failed_background_work_is_logged_without_its_message`, for tasks, callbacks, threads and destructors |

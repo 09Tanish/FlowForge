@@ -19,6 +19,7 @@ flowchart LR
 | `plan_execution` | Validates a workflow and prepares it. One plan serves every run of that version. | O(V + E), plus sorting |
 | `initial_execution` | The state of a new run: everything pending | O(V) |
 | `apply_event` | What one event changes | See below |
+| `cancel` | What `CancelRun` changes. Needs no plan, so it works with unknown node types. | O(V), plus sorting |
 | `recover` | Checks a saved state and finishes what a crash interrupted | O(V + E), plus sorting |
 | `active_inputs` | Which connections supply each input of a step | O(edges to the step) |
 | `summarize` | Steps by state, and what each waiting step waits for | O(V + E) |
@@ -57,9 +58,9 @@ If `is_large` uses `false`, `for_review` is skipped and `join` becomes ready in 
 `parallel_groups` in `graph.py` shows the shape of a workflow: which nodes are at the same distance from a
 start. The engine must not wait for a whole group. Each step starts as soon as its own inputs allow it.
 
-## Contract for the engine, Phase 1C.2
+## Contract for the engine
 
-The engine must:
+The [engine](execution-engine.md) must, and does:
 
 1. Save the definition, and create runs only from a published version that is valid.
 2. Lock the row of the run, load the state of its steps, call `apply_event`, and save **all** transitions in
@@ -80,9 +81,9 @@ Attempts match the numbered attempts of [decision 0002](../decisions/0002-postgr
 | Feature | Already possible | Still needed |
 | --- | --- | --- |
 | Replay | Events and definition give the same decisions again | A tool. Events, inputs and definitions are saved. |
-| Checkpoints and recovery | `recover` continues from a saved state | The engine. States and outputs can be saved. |
+| Checkpoints and recovery | [The engine continues](crash-recovery.md) from the saved state | – |
 | Simulation | Planning runs without executing anything | Example outputs for each node type |
-| Visual debugging | Issues and transitions name nodes and edges. `summarize` explains waiting steps. | An API and the editor |
+| Visual debugging | Issues and transitions name nodes and edges. `summarize` explains waiting steps. | The editor. The API shows steps, data and events. |
 | Metrics and costs per node | Every attempt has a number to attach them to | A usage field in `step_attempts` |
 | AI-generated workflows | JSON Schema, and structured errors to correct them with | The generator |
 | Failure recovery | Failures are separate events | Categories, retries, a waiting state |

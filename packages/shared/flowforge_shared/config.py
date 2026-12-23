@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     postgres_db: str = Field(min_length=1)
 
     dependency_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
+    # Covers one transaction, including waiting for a lock.
+    database_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
 
     @model_validator(mode="after")
     def refuse_dev_passwords_in_production(self) -> Self:

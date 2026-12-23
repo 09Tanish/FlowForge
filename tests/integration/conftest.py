@@ -1,5 +1,6 @@
 """Runs the real stack as a separate Compose project with its own ports and volumes."""
 
+import asyncio
 import json
 import os
 import subprocess
@@ -11,25 +12,32 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from engines import Runs
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from flowforge_api.config import ApiSettings
 from flowforge_api.main import create_app
+from flowforge_engine.config import EngineSettings
 from flowforge_shared.database import create_engine
 
 ROOT = Path(__file__).resolve().parents[2]
+STARTED: list[asyncio.subprocess.Process] = []  # Engines, see processes.py.
 PASSWORD = "integration:p@ss/word"  # URL-special characters, to prove they are escaped.
+# A different slot lets a second execution of the tests work at the same time.
+SLOT = int(os.environ.get("TEST_SLOT", "0"))
+PROJECT = f"flowforge-test{SLOT or ''}"
 ENVIRONMENT = {
     "ENVIRONMENT": "test",
-    "API_PORT": "18000",
+    "API_PORT": str(18000 + SLOT),
     "POSTGRES_HOST": "127.0.0.1",
-    "POSTGRES_PORT": "15433",
+    "POSTGRES_PORT": str(15433 + SLOT),
     "POSTGRES_USER": "flowforge",
     "POSTGRES_PASSWORD": PASSWORD,
     "POSTGRES_DB": "flowforge",
     "REDIS_HOST": "127.0.0.1",
-    "REDIS_PORT": "16380",
+    "REDIS_PORT": str(16380 + SLOT),
     "REDIS_PASSWORD": PASSWORD,
 }
 
@@ -45,7 +53,7 @@ class Stack:
         self.environment = {**os.environ, **ENVIRONMENT}
 
     def compose(self, *args: str) -> str:
-        command = ["docker", "compose", "-p", "flowforge-test", "--env-file", ".env.example"]
+        command = ["docker", "compose", "-p", PROJECT, "--env-file", ".env.example"]
         result = subprocess.run(
             [*command, *args],
             cwd=ROOT,
@@ -83,13 +91,18 @@ class Stack:
 
 
 @pytest.fixture(scope="session")
-def stack() -> Iterator[Stack]:
+def stack(request: pytest.FixtureRequest) -> Iterator[Stack]:
     running = Stack()
     running.compose("down", "--volumes")
     try:
         running.compose("up", "--build", "--wait", "api")
         yield running
     finally:
+        if request.session.testsfailed:
+            # The containers are about to be removed, and CI keeps this folder.
+            logs = ROOT / "test-results"
+            logs.mkdir(exist_ok=True)
+            (logs / f"{PROJECT}.log").write_text(running.compose("logs", "--no-color"))
         running.compose("down", "--volumes")
 
 
@@ -116,3 +129,55 @@ async def engine(settings: ApiSettings) -> AsyncIterator[AsyncEngine]:
     created = create_engine(settings)
     yield created
     await created.dispose()
+
+
+@pytest.fixture(scope="session")
+def engine_database(stack: Stack) -> str:
+    """A database of its own, so that an engine doesn't execute the runs of the other tests."""
+    stack.query("CREATE DATABASE engine_test")
+    subprocess.run(
+        ["alembic", "upgrade", "head"],
+        cwd=ROOT / "apps" / "api",
+        env={**stack.environment, "POSTGRES_DB": "engine_test"},
+        capture_output=True,
+        check=True,
+    )
+    return "engine_test"
+
+
+@pytest.fixture
+def engine_settings(settings: ApiSettings, engine_database: str) -> EngineSettings:
+    """Impatient, so that the tests are quick."""
+    return EngineSettings(
+        postgres_db=engine_database,
+        engine_poll_seconds=0.02,
+        engine_lease_seconds=1,
+        engine_step_timeout_seconds=5,
+    )
+
+
+@pytest.fixture
+async def runs(settings: ApiSettings, engine_database: str) -> AsyncIterator[Runs]:
+    """The API with the database of the engine, which starts without any runs."""
+    app = create_app(settings.model_copy(update={"postgres_db": engine_database}))
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test/api/v1") as http,
+    ):
+        async with app.state.engine.begin() as connection:
+            await connection.execute(text("TRUNCATE runs CASCADE"))
+        yield Runs(http, app.state.engine)
+
+
+@pytest.fixture
+async def log(tmp_path: Path) -> AsyncIterator[Path]:
+    """Where the engine process notes each execution of a node."""
+    path = tmp_path / "executions"
+    path.touch()
+    yield path
+    # After a failed test, a remaining engine would execute the runs of the next ones.
+    while STARTED:
+        process = STARTED.pop()
+        if process.returncode is None:
+            process.kill()
+            await process.wait()

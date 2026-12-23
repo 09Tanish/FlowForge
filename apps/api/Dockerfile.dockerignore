@@ -5,6 +5,7 @@
 !apps/api/alembic.ini
 !apps/api/flowforge_api
 !apps/api/migrations
+!services/engine/pyproject.toml
 !packages/core/pyproject.toml
 !packages/core/flowforge_core
 !packages/shared/pyproject.toml

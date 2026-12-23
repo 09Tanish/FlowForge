@@ -13,7 +13,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The start order is PostgreSQL and Redis, then migrations, the API and the web interface. Data is kept
+The start order is PostgreSQL and Redis, then migrations, the API, the engine and the web interface. Data is kept
 in Docker volumes. `docker compose down` keeps them. **`docker compose down --volumes` deletes the
 data.**
 
@@ -27,8 +27,9 @@ data.**
 | `CORS_ORIGINS` | Browser origins that may call the API, separated by commas. No trailing slash. |
 | `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
+| `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Compose passes on `ENGINE_CONCURRENCY` and `ENGINE_LEASE_SECONDS`. |
 | `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, readiness check and closing a connection. Default 2. |
-| `DATABASE_TIMEOUT_SECONDS` | Limit for the work of one API request in PostgreSQL, including waiting for a lock. Default 10. |
+| `DATABASE_TIMEOUT_SECONDS` | Limit for one transaction of the API or the engine in PostgreSQL, including waiting for a lock. Default 10. |
 | `SHUTDOWN_TIMEOUT_SECONDS` | Time for open requests to finish. Default 10. |
 
 Compose doesn't pass on the last three, so containers use the defaults. If you change `WEB_PORT`, also
@@ -59,6 +60,12 @@ uv run --env-file .env alembic -c apps/api/alembic.ini upgrade head
 
 ```bash
 uv run --env-file .env uvicorn flowforge_api.main:create_app --factory --reload --reload-dir apps/api --reload-dir packages --no-access-log
+```
+
+Engine, from the root:
+
+```bash
+uv run --env-file .env python -m flowforge_engine
 ```
 
 Web, from `apps/web`:

@@ -3,9 +3,9 @@
 A distributed workflow automation platform with its own orchestration and execution engine. It is
 built in six reviewed phases.
 
-**Current state: Phase 1 is in progress.** The API saves, validates and publishes workflows, and accepts
-runs. The web interface shows live system status. **FlowForge can't execute workflows yet**: a run stays
-pending. See the [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
+**Current state: Phase 1 is complete.** The API saves, validates and publishes workflows. The
+engine executes them, and continues after a crash. The web interface shows workflows and executions, read only: there
+is no editor yet. See the [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
 
 ## Run it
 
@@ -35,11 +35,14 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 | ------------------- | -------------------------------------------------------------- |
 | `apps/api`          | FastAPI application and database migrations                    |
 | `apps/web`          | Next.js interface                                              |
-| `services/`         | Planned orchestrator, worker and scheduler (descriptions only) |
+| `services/engine`   | Executes runs                                                  |
+| `services/scheduler` | Planned (description only)                                    |
 | `packages/core`     | Workflow format and rules, without a database                  |
 | `packages/shared`   | Settings, logging, tables and run storage for every Python process |
 | `infrastructure/`   | Planned monitoring configuration                               |
 | `tests/integration` | Tests against real PostgreSQL and Redis containers             |
+| `tests/demos`       | Six demonstrations against a stack of their own                |
+| `tests/benchmarks`  | Measures complete runs                                         |
 | `tests/e2e`         | Browser tests against the full stack                           |
 | `docs/`             | Architecture, decisions and development guides                 |
 
@@ -53,6 +56,12 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 - [Graph validation](docs/architecture/graph-validation.md)
 - [Execution planning](docs/architecture/execution-planning.md), [state machines](docs/architecture/state-machines.md),
   [branches and failures](docs/architecture/failure-semantics.md)
+- [Execution engine](docs/architecture/execution-engine.md): [claiming](docs/architecture/task-claiming.md),
+  [leases](docs/architecture/execution-leases.md), [crash recovery](docs/architecture/crash-recovery.md),
+  [nodes](docs/architecture/node-execution.md), [cancellation](docs/architecture/cancellation.md) and
+  [errors](docs/architecture/error-handling.md)
+- [Demonstrations with real runs](docs/demonstrations/phase-1c.md)
+- [Engine benchmark](docs/benchmarks/phase-1c-engine.md)
 - [Core benchmark](docs/benchmarks/phase-1b.md)
 - [Database schema](docs/architecture/database-schema.md), [workflow persistence](docs/architecture/workflow-persistence.md),
   [run persistence](docs/architecture/run-persistence.md), [transactions](docs/architecture/transaction-boundaries.md)

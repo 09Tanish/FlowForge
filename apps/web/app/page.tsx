@@ -2,7 +2,6 @@ import { ConnectionError } from "@/components/connection-error";
 import { SystemMap } from "@/components/system-map";
 
 const PLANNED = [
-  { name: "Running workflows", phase: "Phase 1" },
   { name: "Scheduled runs and scalable workers", phase: "Phase 2" },
   { name: "Visual workflow builder", phase: "Phase 3" },
   { name: "Integrations with other services", phase: "Phase 4" },

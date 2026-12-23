@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "9999"
-down_revision = "0002"
+down_revision = "0003"
 
 
 def upgrade() -> None:
@@ -58,7 +58,7 @@ def copy_migrations(target: Path, extra: str) -> Path:
 
 
 def test_compose_migrated_the_database(stack: Stack) -> None:
-    assert stack.query("SELECT version_num FROM alembic_version") == "0002"
+    assert stack.query("SELECT version_num FROM alembic_version") == "0003"
 
 
 @pytest.fixture
@@ -71,17 +71,17 @@ def empty_database(stack: Stack) -> Iterator[None]:
 @pytest.mark.usefixtures("empty_database")
 def test_migrations_run_up_and_down_and_match_the_models(stack: Stack) -> None:
     alembic(stack, "upgrade", "head")
-    assert "0002 (head)" in alembic(stack, "current")
+    assert "0003 (head)" in alembic(stack, "current")
     alembic(stack, "check")
     alembic(stack, "downgrade", "base")
-    assert "0002" not in alembic(stack, "current")
+    assert "0003" not in alembic(stack, "current")
     left = "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace"
     assert stack.query(f"{left} AND relname NOT LIKE 'alembic%'", DATABASE) == "0"
     assert (
         stack.query("SELECT count(*) FROM pg_proc WHERE proname = 'refuse_change'", DATABASE) == "0"
     )
     alembic(stack, "upgrade", "head")
-    assert "0002 (head)" in alembic(stack, "current")
+    assert "0003 (head)" in alembic(stack, "current")
 
 
 @pytest.mark.usefixtures("empty_database")
@@ -98,6 +98,43 @@ def test_upgrading_the_baseline_keeps_existing_data(stack: Stack) -> None:
     )
     alembic(stack, "upgrade", "head")
     assert stack.query("SELECT name FROM workflows", DATABASE) == "Kept"
+
+
+OLD_ATTEMPTS = """
+    INSERT INTO workflows (id, draft) VALUES (gen_random_uuid(), '{"name": "Old"}');
+    INSERT INTO workflow_versions
+        SELECT id, 1, json_build_object('id', id, 'version', 1, 'name', 'Old') FROM workflows;
+    INSERT INTO runs (id, workflow_id, workflow_version, state, input, idempotency_key, started_at)
+        SELECT gen_random_uuid(), id, 1, 'running', '{}', 'key', now() FROM workflows;
+    INSERT INTO steps SELECT id, node, 'running', 1
+        FROM runs, unnest(ARRAY['open', 'failed', 'lost', 'done']) node;
+    INSERT INTO step_attempts SELECT run_id, node_id, 1,
+        CASE node_id WHEN 'open' THEN NULL WHEN 'done' THEN 'succeeded' ELSE node_id END, now(),
+        CASE node_id WHEN 'open' THEN NULL ELSE now() END FROM steps;
+"""
+
+
+@pytest.mark.usefixtures("empty_database")
+def test_attempts_from_before_leases_are_kept_both_ways(stack: Stack) -> None:
+    alembic(stack, "upgrade", "0002")
+    stack.query(OLD_ATTEMPTS, DATABASE)
+    old = "SELECT string_agg(a::text, ' ' ORDER BY node_id) FROM step_attempts a"
+    before = stack.query(old, DATABASE)
+    alembic(stack, "upgrade", "head")
+    described = """
+        SELECT string_agg(node_id || ' ' || coalesce(error_code, '-') || ' ' ||
+            (lease_expires_at <= now()), ', ' ORDER BY node_id) FROM step_attempts
+    """
+    assert stack.query(described, DATABASE) == (
+        "done - true, failed internal_error true, lost lease_lost true, open - true"
+    )
+    assert stack.query("SELECT name FROM workflow_versions", DATABASE) == "Old"
+    stack.query(
+        "INSERT INTO run_events SELECT id, 1, 'run_recovered', NULL, NULL, now() FROM runs",
+        DATABASE,
+    )
+    alembic(stack, "downgrade", "0002")
+    assert stack.query(old, DATABASE) == before
 
 
 CONSTRAINTS = """
@@ -155,7 +192,7 @@ def test_a_failing_migration_leaves_nothing_behind(stack: Stack, tmp_path: Path)
     process = start_alembic(stack, "upgrade", "9999", folder=folder)
     process.communicate(timeout=60)
     assert process.returncode != 0
-    assert "0002 (head)" in alembic(stack, "current")
+    assert "0003 (head)" in alembic(stack, "current")
     assert stack.query("SELECT to_regclass('example') IS NULL", DATABASE) == "t"
 
 
@@ -166,4 +203,4 @@ def test_simultaneous_upgrades_wait_for_each_other(stack: Stack, tmp_path: Path)
     outputs = [upgrade.communicate(timeout=60)[0] for upgrade in upgrades]
     assert [upgrade.returncode for upgrade in upgrades] == [0, 0, 0], "\n".join(outputs)
     # Exactly one of them did the work.
-    assert sum("Running upgrade 0002 -> 9999" in output for output in outputs) == 1
+    assert sum("Running upgrade 0003 -> 9999" in output for output in outputs) == 1

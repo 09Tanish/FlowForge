@@ -29,17 +29,20 @@ async def test_a_new_run_waits_with_all_of_its_steps(api: AsyncClient) -> None:
     assert run == {
         "id": run["id"],
         "workflow_id": workflow_id,
+        "workflow_name": "Example",
         "workflow_version": 1,
         "state": "pending",
+        "step_counts": {"pending": 2},
         "input": {"order": 7},
         "created_at": run["created_at"],
         "started_at": None,
         "finished_at": None,
     }
     assert (await api.get(f"/runs/{run['id']}")).json() == run
-    assert await pages(api, f"/runs/{run['id']}/steps", limit=1) == [
-        {"node_id": "start", "state": "pending", "attempt": 0},
-        {"node_id": "value", "state": "pending", "attempt": 0},
+    steps = await pages(api, f"/runs/{run['id']}/steps", limit=1)
+    assert [(s["node_id"], s["state"], s["attempt"], s["last_attempt"]) for s in steps] == [
+        ("start", "pending", 0, None),
+        ("value", "pending", 0, None),
     ]
     (event,) = await pages(api, f"/runs/{run['id']}/events")
     assert (event["sequence"], event["type"], event["node_id"]) == (1, "run_created", None)
@@ -62,6 +65,18 @@ async def test_repeating_a_request_returns_the_same_run(api: AsyncClient) -> Non
     for body in different:
         response = await api.post(url, json=body, headers=headers)
         assert code(response) == (409, "idempotency_key_reused")
+
+
+async def test_an_input_that_grows_when_it_is_stored_is_refused(api: AsyncClient) -> None:
+    workflow_id = await published(api)
+    # 1e15 is stored as 1000000000000000.0, so the first step would find more than it may read.
+    for amount, status in ((50_000, 201), (60_000, 413)):
+        body = '{"input": {"x": [' + ",".join(["1e15"] * amount) + "]}}"
+        headers = key() | {"Content-Type": "application/json"}
+        response = await api.post(f"/workflows/{workflow_id}/runs", content=body, headers=headers)
+        assert response.status_code == status
+    assert code(response) == (413, "content_too_large")
+    assert len(await pages(api, "/runs", workflow_id=workflow_id)) == 1
 
 
 async def test_simultaneous_submissions_create_one_run(api: AsyncClient) -> None:

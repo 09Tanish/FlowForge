@@ -9,17 +9,18 @@ flowchart LR
   migrate["Migration job<br/>Alembic, runs once"] --> pg[("PostgreSQL")]
   api -->|"workflows, versions, runs"| pg
   api -->|"readiness check"| redis[("Redis")]
+  engine["Engine<br/>orchestrator and worker"] -->|"claims, results"| pg
 ```
 
 The browser calls the API directly, so the API allows only the origins in `CORS_ORIGINS`. The API can
 start and stay up without its dependencies. `/api/v1/health` then still answers 200, and
-`/api/v1/ready` answers 503 and names what is down. The tables are in [database schema](database-schema.md). Runs are
-saved, and nothing executes them yet.
+`/api/v1/ready` answers 503 and names what is down. The tables are in [database schema](database-schema.md). The
+[engine](execution-engine.md) executes runs. It and the API meet only in PostgreSQL.
 
 ## Planned
 
-Dashed parts don't exist yet. This is the layout from Phase 2. Phase 1 has one engine process and no Redis
-delivery.
+Dashed parts don't exist yet. This is the layout from Phase 2. Today the orchestrator and the worker are one
+process, and PostgreSQL hands out the steps.
 
 ```mermaid
 flowchart LR

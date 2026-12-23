@@ -1,0 +1,50 @@
+import {
+  Ban,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  CircleX,
+  LoaderCircle,
+  SkipForward,
+} from "lucide-react";
+import type { StepState } from "@/lib/api";
+
+const LOOK = {
+  pending: { Icon: CircleDashed, word: "Pending", color: "text-muted" },
+  ready: { Icon: CircleDot, word: "Ready", color: "text-wait" },
+  running: { Icon: LoaderCircle, word: "Running", color: "text-wait" },
+  succeeded: { Icon: CircleCheck, word: "Succeeded", color: "text-ok" },
+  failed: { Icon: CircleX, word: "Failed", color: "text-bad" },
+  cancelled: { Icon: Ban, word: "Cancelled", color: "text-muted" },
+  skipped: { Icon: SkipForward, word: "Skipped", color: "text-muted" },
+};
+
+export function RunStateLabel({ state }: { state: StepState }) {
+  const { Icon, word, color } = LOOK[state];
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-sm font-medium ${color}`}>
+      <Icon
+        aria-hidden
+        className={`size-4 shrink-0 ${state === "running" ? "motion-safe:animate-spin" : ""}`}
+      />
+      {word}
+    </span>
+  );
+}
+
+const ORDER: StepState[] = [
+  "succeeded",
+  "failed",
+  "running",
+  "ready",
+  "pending",
+  "skipped",
+  "cancelled",
+];
+
+/** Such as "4 succeeded, 1 skipped". */
+export function describeCounts(counts: Partial<Record<StepState, number>>): string {
+  return ORDER.filter((state) => counts[state])
+    .map((state) => `${counts[state]?.toLocaleString("en-GB")} ${state}`)
+    .join(", ");
+}

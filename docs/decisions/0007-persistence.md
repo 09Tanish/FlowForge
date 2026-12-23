@@ -1,6 +1,12 @@
 # 0007: How workflows and runs are saved
 
-Status: proposed on 2026-12-22, together with the pull request for Phase 1C.1.
+Status: accepted by the owner on 2026-12-22, with this clarification:
+
+> Published versions must remain immutable during normal application operations. Permanent retention is acceptable
+> for local development. Before multi-user deployment, introduce an approved retention, sensitive-data removal and
+> credential-management policy.
+
+The requirement is recorded in [technical debt](../TECHNICAL_DEBT.md#needed-at-a-fixed-point).
 
 ## Context
 
