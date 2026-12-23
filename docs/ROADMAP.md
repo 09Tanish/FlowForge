@@ -6,7 +6,7 @@ A phase starts only after the owner approves it.
 | --- | --- | --- |
 | 0 | Architecture and infrastructure foundation | Accepted |
 | 1 | Core workflow execution engine | Accepted |
-| 2 | Distributed execution and reliability | Milestone 2A in review, see below |
+| 2 | Distributed execution and reliability | Milestone 2A accepted, see below |
 | 3 | Visual workflow builder | Not started |
 | 4 | Integrations and advanced automation | Not started |
 | 5 | Monitoring, security, scaling and production readiness | Not started |
@@ -18,7 +18,7 @@ pull request and report, and starts after the one before it was accepted.
 
 | Milestone | Contents | State |
 | --- | --- | --- |
-| 2A | Reliable delivery of steps through Redis. Still one engine process. | In review |
+| 2A | Reliable delivery of steps through Redis. Still one engine process. | Accepted |
 | 2B | Distributed workers and orchestration | Not started |
 | 2C | Retry policies and management of failed steps | Not started |
 | 2D | Observability, performance and reliability | Not started |

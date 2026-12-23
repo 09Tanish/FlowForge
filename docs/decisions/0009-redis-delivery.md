@@ -1,7 +1,7 @@
 # 0009: How Redis delivers steps, and the rules for Phase 2
 
-Status: the principles P2-1 to P2-9 were accepted by the owner on 2026-12-23. How milestone 2A implements them is
-**up for review** with its pull request. Replaces the first point of
+Status: the principles P2-1 to P2-9 were accepted by the owner on 2026-12-23. How milestone 2A implements them
+was accepted on the same day, including that runs wait while Redis is away. Replaces the first point of
 [0002](0002-postgres-hands-out-work-in-phase-1.md): from now on Redis Streams hands out steps. Implements
 [0001](0001-postgres-truth-redis-delivery.md) and [0003](0003-step-row-records-dispatch.md), which stay as they are,
 with one clarification of 0001 in P2-1.

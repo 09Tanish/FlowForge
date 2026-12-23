@@ -5,7 +5,7 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 2, distributed execution. Milestone 2A, Redis delivery, is in review
+## Current phase: 2, distributed execution. Milestone 2A, Redis delivery, is accepted
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
 milestones. **Only 2A is approved.** Don't start 2B, 2C, 2D or 2E before the owner approves that milestone. So no separate

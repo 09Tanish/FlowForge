@@ -1,13 +1,13 @@
 # Project status
 
-**Phases 0 and 1 are accepted. Phase 2 has begun**: milestone 2A, reliable delivery through Redis, is in review. The other milestones
+**Phases 0 and 1 are accepted. Phase 2 has begun**: milestone 2A, reliable delivery through Redis, is accepted. The other milestones
 need the owner's approval first.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestone 2A in review. 2B to 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 2 | Milestone 2A accepted. 2B to 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
 | 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
@@ -40,12 +40,13 @@ need the owner's approval first.
 
 | Milestone | Contents | State |
 | --- | --- | --- |
-| 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | In review |
+| 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B to 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
 
 ### Milestone 2A
 
 - The owner accepted the principles P2-1 to P2-9 on 2026-12-23: [decision 0009](decisions/0009-redis-delivery.md).
+- The owner accepted the milestone on 2026-12-23, including that runs wait while Redis is away.
 - **Changed behaviour:** without Redis runs wait. In Phase 1 they continued. One integration test described the old behaviour and was
   replaced by a stricter one.
 - No migration was needed. `dispatched_at` and its index exist since `0002`.
