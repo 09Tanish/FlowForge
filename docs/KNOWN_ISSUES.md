@@ -3,13 +3,15 @@
 - **No sign-in.** Anyone who can reach the ports can use the API. Compose publishes them on `127.0.0.1`
   only. Don't expose FlowForge to a network before Phase 5.
 - **Workflows are created and started through the API only.** The interface shows them and can't change anything.
-- **Only one engine process is supported.** It needs about 30 ms for each step of a run.
+- **Only one engine process is supported.** It executes about 45 to 65 steps per
+  second, however many places it has. See the [measurements](benchmarks/phase-1-load.md).
 - **After a crash, an interrupted step waits for its lease**, up to 30 seconds. Others continue at once.
 - **A node may be executed twice if the engine dies during it.** Its result counts once. Outside effects can't be
   undone, not by cancelling either.
-- **A node that exceeds its time can't be stopped**, only ignored. The built-in nodes can't hang.
-- **A run that this release can't read stays as it is** is tried again every minute, and can't be
-  cancelled. The log names it. This needs a missing node type or damaged rows, not a crash.
+- **A node that exceeds its time can't be stopped**, only ignored. It keeps its place until it returns. If such nodes
+  hold every place, the engine restarts itself. The built-in nodes only calculate, so this isn't expected with them.
+- **A run that this release can't read stays as it is** and is tried again every minute, until it is cancelled. The log
+  names it. This needs a missing node type or damaged rows, not a crash.
 - **Workflows and inputs are stored as readable text.** FlowForge can't recognise a password in them. A
   published version can't be changed or deleted, so a secret in it stays there.
 - **Nothing deletes runs**, and an archived workflow can't be reactivated through the API.

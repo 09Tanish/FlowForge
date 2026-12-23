@@ -1,11 +1,11 @@
 # Project status
 
-**Phase 0 is accepted. Phase 1 is in progress.** The owner approved its start on 2026-12-22.
+**Phases 0 and 1 are accepted. Phase 2 hasn't started** and needs the owner's approval first.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
-| 1 | In progress | Pull requests below |
+| 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
 | 2 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
@@ -39,7 +39,14 @@
 | 1A Groundwork | Shared Python workspace, migration lock (F-09), safe logging of background errors (F-15) | Merged in [PR 4](https://github.com/09Tanish/FlowForge/pull/4) |
 | 1B Core rules | Workflow format, node contracts, validation, state machines, planning. No database. | Merged in [PR 6](https://github.com/09Tanish/FlowForge/pull/6) |
 | 1C.1 Persistence and API | Tables, migration, workflow and run API, storage of run state | Merged in [PR 7](https://github.com/09Tanish/FlowForge/pull/7) |
-| 1C.2 Execution engine | Engine process, leases, recovery, crash and restart tests, read-only view | In review |
+| 1C.2 Execution engine | Engine process, leases, recovery, crash and restart tests, read-only view, final audit | Merged in [PR 8](https://github.com/09Tanish/FlowForge/pull/8) |
+
+### Phase 1C.2 completion
+
+- The owner accepted decision 0008 on 2026-12-23, and allowed the merge under conditions that the
+  [acceptance record](acceptance/phase-1-acceptance.md#conditions-of-the-merge) lists.
+- The final audit found five defects. All are corrected.
+- 657 tests: 418 without services, 183 integration, 39 frontend, 17 end-to-end.
 
 ### Phase 1C.1 completion
 
@@ -59,7 +66,8 @@
   several attempts.
 - 349 tests: 308 without services, 15 integration, 17 frontend, 9 end-to-end. Coverage of the core was 99.9 %.
 
-The architecture is recorded in [decisions](decisions/README.md) 0002 to 0008. 0008 is proposed with Phase 1C.2.
+The architecture is recorded in [decisions](decisions/README.md) 0002 to 0008. The proposals for Phase 2 are in
+[Phase 2 readiness](architecture/phase-2-readiness.md). None of them is decided.
 
 ## Open findings
 

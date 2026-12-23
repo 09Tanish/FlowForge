@@ -77,8 +77,13 @@ are saved together. If it does complete something, it adds the event `run_recove
 | The limit of attempts | `test_a_step_that_always_ends_the_engine_fails_in_the_end` |
 | No repetition of outside effects | `test_a_step_with_outside_effects_is_not_repeated` |
 | An outage of PostgreSQL | `test_an_outage_of_the_database`, `test_the_engine_reconnects_to_a_restarted_database` |
+| A broken connection before and after the commit of a result | `test_the_connection_breaks_while_a_result_is_saved` |
+| No part of a result after a rollback | `test_a_rollback_leaves_no_part_of_a_result` |
+| Cancelling during recovery and during a renewal | `test_cancelling_at_the_same_time` |
+| Outages, stolen leases and cancellations at random | `test_everything_at_once` |
 | Killed and restarted container | `test_a_killed_engine_continues_after_a_restart` |
 
 After every one of these, the tests also check the whole history: no gaps in the events, no step before its
-dependencies, one accepted attempt for each finished step, no output without a success. A run with a crash
+dependencies, one accepted attempt for each finished step, no output without a success. They also send the saved events
+to the core again, which has to arrive at exactly the saved state. A run with a crash
 can be seen in the [demonstrations](../demonstrations/phase-1c.md).

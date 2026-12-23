@@ -19,6 +19,7 @@ flowchart LR
 | `plan_execution` | Validates a workflow and prepares it. One plan serves every run of that version. | O(V + E), plus sorting |
 | `initial_execution` | The state of a new run: everything pending | O(V) |
 | `apply_event` | What one event changes | See below |
+| `cancel` | What `CancelRun` changes. Needs no plan, so it works with unknown node types. | O(V), plus sorting |
 | `recover` | Checks a saved state and finishes what a crash interrupted | O(V + E), plus sorting |
 | `active_inputs` | Which connections supply each input of a step | O(edges to the step) |
 | `summarize` | Steps by state, and what each waiting step waits for | O(V + E) |

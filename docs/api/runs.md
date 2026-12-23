@@ -149,7 +149,8 @@ lost. Its codes are in [error handling](../architecture/error-handling.md#codes)
 curl -X POST http://localhost:8000/api/v1/runs/599bafdd-d833-487b-9719-7565231343e0/cancel
 ```
 
-The answer is the run, now `cancelled`. Repeating it is harmless. A run that has succeeded or failed gives
+The answer is the run, now `cancelled`. It works for every run that hasn't ended, also without an engine and with node
+types that this release doesn't know. Repeating it is harmless. A run that has succeeded or failed gives
 `409 run_finished`. **Effects that steps already had outside FlowForge can't be undone**: see
 [cancellation](../architecture/cancellation.md).
 
@@ -165,5 +166,5 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
 | 409 | `run_finished` | A run that has succeeded or failed can't be cancelled |
 | 409 | `idempotency_key_reused` | The key belongs to a different run |
 | 409 | `version_not_runnable` | The version was valid once, but this release lacks one of its node types |
-| 413 | `content_too_large` | More than 1 MiB |
+| 413 | `content_too_large` | More than 1 MiB, as sent or as stored. `1e15` is stored as `1000000000000000.0`. |
 | 422 | `unprocessable_content` | The key is missing, or a field isn't valid |

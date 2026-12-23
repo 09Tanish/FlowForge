@@ -73,7 +73,8 @@ disappears, `StepLost` makes the step ready again, and the next start gets the n
 
 ## Cancellation
 
-`CancelRun` ends the run and all unfinished steps at once, including running ones. A worker that is still
+`CancelRun` ends the run and all unfinished steps at once, including running ones. This is the only decision that needs
+no definition. A worker that is still
 busy gets no say: its result is `late` and ignored. **What it has already done elsewhere, such as a sent
 message, can't be undone.**
 

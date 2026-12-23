@@ -31,6 +31,8 @@ stateDiagram-v2
   worker stops waiting for it.
 - A renewal is a transaction of its own and locks only the attempt, so it never waits for a decision about the run
   for long.
+- A renewal counts from the moment it was asked for. If it had to wait for longer than the lease, the lease is over
+  again when the answer arrives, and the worker knows that. The next renewal continues it, if nobody took over.
 - If PostgreSQL is away, the worker keeps the result and tries again until its lease is surely over. It
   measures that with its own clock, starting **before** it asked for the lease, so it always gives up first.
 

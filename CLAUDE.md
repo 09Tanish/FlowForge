@@ -5,11 +5,11 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 1 (core workflow execution engine)
+## Current phase: none (Phase 1 accepted, Phase 2 not approved)
 
-The owner approved the start on 2026-12-22. The architecture is in `docs/decisions/0002` to `0008`. The
-parts are 1A groundwork (merged), 1B core rules (merged), 1C.1 persistence and API (merged), 1C.2 execution engine,
-recovery and read-only UI. `docs/PROJECT_STATUS.md` says which is current. Wait for the owner to merge one before starting the next.
+Phase 1, the core workflow execution engine, was accepted with the merge of PR 8: see `docs/acceptance/phase-1-acceptance.md`.
+Its architecture is in `docs/decisions/0002` to `0008`. `docs/architecture/phase-2-readiness.md` contains proposals for
+Phase 2, not decisions. Don't implement any of them before the owner approves the phase.
 
 **Phase approval policy**
 
@@ -76,10 +76,12 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - A request uses one `transaction(request)` and answers after it. Lock the workflow or run before deciding about
   it. Read bodies with `read_json_object`, never without a limit.
 - Contents of workflows, inputs and outputs are never logged.
-- Never change the state of a run or step except through `save_event` or `recover_run`: see
+- Never change the state of a run or step except through `save_event`, `cancel_run` or `recover_run`: see
   `docs/architecture/transaction-boundaries.md`.
 - Never execute a node inside a transaction, or before its `StepStarted` is committed. Lock the run before its steps and
   attempts. Change a run only together with an event, because the engine recognises changes by the last event.
+- Cancelling must work without the definition and without an engine. Don't make it depend on a plan.
+- A handler can't be interrupted. Start it only with `Worker._run_in_thread`, which limits their number.
 - A node handler raises `NodeError` with a stable code and no data in the message, and says honestly whether it is
   `repeatable`.
 - Every schema change is a migration with a working downgrade. Never edit a merged migration.

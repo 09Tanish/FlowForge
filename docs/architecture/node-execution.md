@@ -54,9 +54,33 @@ A path that wasn't chosen sends nothing, so it isn't in the list. After a condit
 
 A merge of many large values can therefore fail although each of them is allowed.
 
-**A handler that exceeds its time can't be stopped**, because Python can't end a thread. The step fails on time,
-but the thread goes on until the handler returns. The built-in handlers can't hang. Node types that wait for others,
-in Phase 4, need their own limits or a separate process.
+An object is measured field by field, and refused as soon as it is too large. `core.map_fields` can put the same
+value into 200 fields: before Phase 1 was accepted, one such step took 20 seconds and 400 MiB just to be refused.
+
+## What can be interrupted
+
+| | Interrupted? |
+| --- | --- |
+| A step that wasn't claimed yet | Yes. It never starts. |
+| Loading inputs, saving a result | Yes. The transaction is rolled back. |
+| **A handler that is executing** | **No, only logically cancelled**: its result is ignored. Python can't end a thread. |
+| All handlers of an engine | Yes, by ending the process |
+
+This is the same for a timeout, a cancelled run, and an attempt that was given up. The step ends on time, but the thread
+goes on until the handler returns. What it may do until then is limited:
+
+- **It keeps its place.** Each handler has a thread of its own, and there are never more than `ENGINE_CONCURRENCY`,
+  abandoned ones included. Threads and memory can't pile up, and no step waits for a thread until its time is over.
+- **If all places are held** by handlers that didn't return within twice their time, the engine can't work any more. It
+  has saved the failures already, logs `StuckError` and ends with exit code 1. Compose starts a new one. This is the
+  only hard end of a handler that FlowForge has.
+- **It can't hold up a stop.** Python doesn't wait for these threads when the process ends.
+- **It can't disturb the next attempt.** Each attempt loads its own copy of the data, and the attempt number decides
+  whose result counts.
+
+The six built-in handlers only calculate with at most 1 MiB, so none of this happens with them in normal operation.
+Tests use handlers that hang. **Node types that wait for others or execute foreign code need a real boundary**: see the
+[proposal](phase-2-readiness.md#isolation-of-connectors-and-foreign-code).
 
 ## Adding a handler
 

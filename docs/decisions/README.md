@@ -10,4 +10,4 @@ rewrite an accepted record. Add a new one that replaces it.
 - [0005: One engine process in Phase 1](0005-one-engine-process-in-phase-1.md)
 - [0006: Workflow format and step rules](0006-workflow-definition-and-step-rules.md)
 - [0007: How workflows and runs are saved](0007-persistence.md)
-- [0008: How the engine reserves, recovers and fails steps](0008-leases-and-recovery.md) (proposed)
+- [0008: How the engine reserves, recovers and fails steps](0008-leases-and-recovery.md)

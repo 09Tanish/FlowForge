@@ -54,8 +54,8 @@ It then returns the same run.
 
 ## Events of a run
 
-`save_event` in `packages/shared/flowforge_shared/runs.py` saves everything that happens to a run. The engine and the
-API, for cancelling, both use it.
+`save_event` in `packages/shared/flowforge_shared/runs.py` saves everything that happens to a run in the engine. The API
+uses `cancel_run` in the same file, which does the same for `CancelRun` without the definition of the workflow.
 
 ```mermaid
 sequenceDiagram
@@ -102,7 +102,7 @@ sequenceDiagram
 | State, output and event agree | They are in one transaction |
 | Two events of one run are never decided from the same old state | The lock on the run |
 | A late result can't replace the accepted one | The core ignores it by its attempt number. The primary key of the outputs would refuse it as well. |
-| There is one state machine | `save_event` contains no rule about states. It saves what the core decided. |
+| There is one state machine | `save_event` and `cancel_run` contain no rule about states. They save what the core decided. |
 | A step is executed only after its start was saved | The engine commits `StepStarted` **before** it executes anything |
 
 ## When several transactions lock

@@ -3,7 +3,7 @@
 A distributed workflow automation platform with its own orchestration and execution engine. It is
 built in six reviewed phases.
 
-**Current state: Phase 1 is in progress.** The API saves, validates and publishes workflows. The
+**Current state: Phase 1 is complete.** The API saves, validates and publishes workflows. The
 engine executes them, and continues after a crash. The web interface shows workflows and executions, read only: there
 is no editor yet. See the [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
 

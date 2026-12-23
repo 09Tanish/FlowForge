@@ -1,6 +1,7 @@
 # 0008: How the engine reserves, recovers and fails steps
 
-Status: proposed on 2026-12-22, together with the pull request for Phase 1C.2.
+Status: accepted by the owner on 2026-12-23, subject to the
+[final audit of Phase 1](../reviews/phase-1-final-audit.md), which confirmed it.
 
 ## Context
 

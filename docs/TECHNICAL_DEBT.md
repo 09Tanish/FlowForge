@@ -80,10 +80,15 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   run grows faster than its size. Change it only if larger workflows are needed.
 - **Each step costs about 16 statements and 25 to 30 ms**, nearly all of it for saving. Steps of one run also wait for the lock
   on it. Phase 2 has to measure this with several workers. See the [benchmark](benchmarks/phase-1c-engine.md).
-- **A handler can't be stopped when its time is over**, because Python can't end a thread. Before node types wait for
-  other services, in Phase 4, they need limits of their own or a separate process.
-- **A run that can't be read is tried again every minute, forever.** Only the log shows it, and the API can't cancel
-  it, because the core needs the definition. Decide on a way to end such runs before node types are ever removed.
+- **A handler can't be stopped when its time is over**, because Python can't end a thread. Since the final audit the
+  consequences are [limited](architecture/node-execution.md#what-can-be-interrupted). Before node types wait for
+  other services, in Phase 4, they need the [boundary](architecture/phase-2-readiness.md#isolation-of-connectors-and-foreign-code)
+  that is proposed.
+- **A run that can't be read is tried again every minute**, until it is cancelled. Only the log shows it. The interface
+  could say so.
+- **A late result of the last allowed attempt is logged as an error**, although it is ignored correctly.
+- **One engine process executes at most about 65 steps per second, and one large run 46.** See
+  [the engine under load](benchmarks/phase-1-load.md#what-phase-2-should-address).
 - **Nothing limits simultaneous large requests.** Several bodies of 10 MiB at once need a lot of memory.
   Phase 5, before anyone else can reach the API.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.
@@ -91,6 +96,18 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **Production accepts one-character passwords** and `localhost` origins. Phase 5.
 - **`/docs` is public** and loads scripts from a CDN. Phase 5.
 - **GitHub Actions are pinned by tag**, not by commit. Phase 5.
+
+## Corrected in the final audit of Phase 1
+
+| ID | Finding | Correction | Proof |
+| --- | --- | --- | --- |
+| F-19 (P2) | A run couldn't be cancelled if this release lacks one of its node types | The core cancels without a definition | `test_engine_cancellation.py`, 6 of its 7 tests failed before |
+| F-20 (P2) | Handlers that hang used up the shared threads, so other steps failed without having started, and the engine couldn't stop | A thread for each handler, a limit that includes abandoned ones, and a restart if all are stuck | `test_engine_resources.py` |
+| F-21 (P2) | One valid `core.map_fields` step could take 20 seconds and 400 MiB | The size is checked field by field | `test_repeating_a_large_value_is_refused_quickly` |
+| F-22 (P2) | Many runs that can't continue delayed all the others, by up to 5 seconds each | They are set aside without a pause | `test_many_unusable_runs_do_not_delay_the_others` |
+| F-18 (P3) | An accepted run input could be larger once it is stored, and then fail in the first step | The API measures the stored form | `test_an_input_that_grows_when_it_is_stored_is_refused` |
+
+Details are in the [audit](reviews/phase-1-final-audit.md).
 
 ## Corrected in Phase 1C.2
 

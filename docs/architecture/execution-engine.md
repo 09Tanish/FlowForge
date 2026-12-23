@@ -11,7 +11,7 @@ flowchart LR
     orchestrator["Orchestrator loop"]
     worker["Worker loop"]
     renewal["Lease renewal"]
-    threads["Handlers in threads"]
+    threads["One thread for each handler"]
     worker --> threads
   end
   orchestrator -->|"start runs, end lost attempts"| pg
@@ -91,14 +91,16 @@ published versions are kept as well, because versions never change. Both caches 
 
 If one run can't be read, for example because this release lacks its node type, the engine logs its ID and leaves
 it alone for 60 seconds, so the others continue. The run **keeps its state** until the reason is gone. It isn't
-failed automatically, because an update may repair it. The API can't cancel it either (`409 version_not_runnable`),
-because the core needs the definition for every decision.
+failed automatically, because an update may repair it. [Cancelling](cancellation.md) it is always possible, and is the
+way to end it for good. Any number of such runs doesn't delay the others.
 
 ## Start and stop
 
 - Compose starts the engine after the migrations. It doesn't wait for Redis or the API.
 - `SIGTERM` stops claiming. Steps in progress get `ENGINE_SHUTDOWN_SECONDS` (10) to finish. What is still running
   then is left to its lease, as after a crash.
+- If hanging handlers hold every place, the engine ends with exit code 1, and Compose starts it again: see
+  [what can be interrupted](node-execution.md#what-can-be-interrupted).
 - The container is healthy if both loops completed a round in the last 30 seconds.
 
 ## Settings
@@ -121,7 +123,8 @@ Compose passes on the first two.
 | --- | --- | --- |
 | Runs stay pending | The engine isn't running | `docker compose ps engine`, then `docker compose logs engine` |
 | A step stays running after a crash | Its lease isn't over yet | Wait up to `ENGINE_LEASE_SECONDS` |
-| `This run can't be continued` in the log | Unknown node type or damaged rows | Update FlowForge |
+| `This run can't be continued` in the log | Unknown node type or damaged rows | Update FlowForge, or cancel the run |
+| `StuckError`, then a restart | Handlers that never return | Look for steps that failed with `timeout` |
 | `PostgreSQL did not answer` | It is down or overloaded | The engine continues by itself, and logs `Working again` |
 | A step failed with a reference | | Look for the reference in the log of the engine |
 | `recovery_limit_exceeded` | The engine died three times during this step | Look for restarts, for example because of memory |

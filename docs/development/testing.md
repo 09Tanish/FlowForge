@@ -8,7 +8,7 @@
 | `apps/api/tests` | Nothing | Endpoints without a database, request checks, configuration, errors, logging, timeouts, request IDs, CORS |
 | `apps/web/tests` | Nothing | Rendering, navigation, API client, loading and error states |
 | `tests/integration` | Docker | Workflows, versions, runs and their storage, constraints, rollback, simultaneous requests, migrations, real connections, simultaneous upgrades, stopped and hung dependencies, recovery, shutdown |
-| `tests/integration/test_engine_*.py` | Docker | Real runs, claims, fairness, leases, cancellation, engines that kill themselves at chosen points, killed containers, database outages |
+| `tests/integration/test_engine_*.py` | Docker | Real runs, claims, fairness, leases, cancellation, engines that kill themselves at chosen points, killed containers, database outages, hanging handlers, missing node types |
 | `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
 
 ## Python, from the root
@@ -35,8 +35,8 @@ Coverage of the core, which has to stay at 95 % or more including branches:
 uv run pytest packages/core --cov=flowforge_core --cov-branch --cov-report=term-missing --cov-fail-under=95
 ```
 
-The benchmarks of the [core](../benchmarks/phase-1b.md) and the [engine](../benchmarks/phase-1c-engine.md) aren't part of
-the tests, because their times depend on the machine.
+The benchmarks of the [core](../benchmarks/phase-1b.md), the [engine](../benchmarks/phase-1c-engine.md) and the engine
+[under load](../benchmarks/phase-1-load.md) aren't part of the tests, because their times depend on the machine.
 
 ## Integration, from the root
 
