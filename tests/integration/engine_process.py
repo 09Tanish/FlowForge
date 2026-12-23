@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from flowforge_core.planning import StepStarted, StepSucceeded
-from flowforge_engine import storage, worker
+from flowforge_engine import storage, stream, worker
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Handlers, Task
 from flowforge_engine.main import run_until_signal
@@ -45,6 +45,7 @@ def logged(log: Path, *, die_during: bool = False, seconds: float = 0) -> Handle
 def die_at(point: str, node: str) -> None:
     save, handle = runs.save_event, worker.Worker._handle
     keep = storage.Storage.keep
+    acknowledge_really = stream.TaskStream.acknowledge
     kinds: dict[str, type[StepStarted | StepSucceeded]] = {
         "before claim": StepStarted,
         "before result": StepSucceeded,
@@ -59,7 +60,17 @@ def die_at(point: str, node: str) -> None:
     async def handle_claim(self: worker.Worker, claim: worker.Claim) -> None:
         if point == "after claim" and claim.node == node:
             die()
+        if point in ("before acknowledging", "after acknowledging") and claim.node == node:
+            await asyncio.sleep(60)  # The process ends before that.
         await handle(self, claim)
+
+    async def acknowledge(self: stream.TaskStream, delivery: stream.Delivery) -> None:
+        is_target = delivery.message and delivery.message.node_id == node
+        if point == "before acknowledging" and is_target:
+            die()
+        await acknowledge_really(self, delivery)
+        if point == "after acknowledging" and is_target:
+            die()
 
     def keep_state(self: storage.Storage, saved: Any) -> None:
         keep(self, saved)
@@ -68,6 +79,7 @@ def die_at(point: str, node: str) -> None:
 
     vars(worker)["save_event"] = save_event
     worker.Worker._handle = handle_claim  # type: ignore[method-assign]
+    stream.TaskStream.acknowledge = acknowledge  # type: ignore[method-assign]
     storage.Storage.keep = keep_state  # type: ignore[method-assign]
 
 

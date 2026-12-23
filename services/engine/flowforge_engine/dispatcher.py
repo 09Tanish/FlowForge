@@ -100,27 +100,26 @@ class Dispatcher:
         # While there is something to send, sending shows whether the stream exists.
         if (not waiting or not self.stream.is_open.is_set()) and await self._repair():
             return True
+        # No transaction is open while messages are sent, however long Redis takes.
+        more = await self._send(waiting) if waiting else False
         await self._clean()
-        if not waiting:
-            return False
-        # No transaction is open here, however long Redis takes.
-        messages = [step.message for step in waiting]
+        return more
+
+    async def _send(self, waiting: Sequence[Waiting]) -> bool:
+        monitor = self.storage.monitor
         try:
-            added = await self.stream.submit(messages)
+            added = await self.stream.submit([step.message for step in waiting])
         except Exception as error:
             # Any of them may have arrived. All stay unrecorded, and are sent again.
-            self.storage.monitor.report(
-                Happened.SENDING_FAILED, type(error).__name__, number=len(messages)
-            )
+            monitor.report(Happened.SENDING_FAILED, type(error).__name__, number=len(waiting))
             raise
         sent = [step for step, success in zip(waiting, added, strict=True) if success]
         for step in sent:
-            reason = "again" if step.again else "first"
-            self.storage.monitor.report(Happened.MESSAGE_SENT, reason, step.message.about)
+            about = step.message.about
+            monitor.report(Happened.MESSAGE_SENT, "again" if step.again else "first", about)
         await self.record([step.message for step in sent])
-        if len(sent) < len(waiting):
-            missing = len(waiting) - len(sent)
-            self.storage.monitor.report(Happened.SENDING_FAILED, "not_added", number=missing)
+        if missing := len(waiting) - len(sent):
+            monitor.report(Happened.SENDING_FAILED, "not_added", number=missing)
             return not self.stream.is_open.is_set()  # Then it can be repaired at once.
         return len(sent) == self.storage.settings.engine_dispatch_batch
 

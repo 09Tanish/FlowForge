@@ -92,8 +92,8 @@ class TaskStream:
 
     async def expire(self, seconds: float) -> int:
         """Remove messages of a certain age, also those that a consumer has never acknowledged."""
-        now, _ = await self._client.time()
-        oldest = f"{int((now - seconds) * 1000)}-0"
+        now, microseconds = await self._client.time()  # IDs are times by the clock of Redis.
+        oldest = f"{int((now - seconds) * 1000 + microseconds / 1000)}-0"
         return int(
             await self._client.xtrim(
                 self.name, minid=oldest, approximate=False, ref_policy="DELREF"
