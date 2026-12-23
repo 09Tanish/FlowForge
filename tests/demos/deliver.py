@@ -58,7 +58,8 @@ def finished(run_id: str, steps: int, repeated: int = 0) -> None:
     check(f"the run succeeded with all {steps} steps", run["step_counts"] == {"succeeded": steps})
     check("the data arrived at the last step", output(run_id, f"step_{steps - 1:03}") == {"n": 1})
     more = {name: number for name, number in counts.items() if number > 1}
-    check(f"at most {repeated} steps were started again: {more or 'none'}", len(more) <= repeated)
+    allowed = "no step was" if not repeated else f"at most {repeated} step was"
+    check(f"{allowed} started again", len(more) <= repeated)
 
 
 def duplicates() -> None:
@@ -106,6 +107,7 @@ def loss() -> None:
     print(f"From starting a new Redis to the next result: {time.monotonic() - started:.1f} s.\n")
     check("without Redis one step is ready and waits", after.get("ready") == 1)
     check("nothing that was finished got lost", after["succeeded"] >= before["succeeded"] >= 100)
+    print()
     finished(run_id, 301)
     print()
     show(engine_events(since))

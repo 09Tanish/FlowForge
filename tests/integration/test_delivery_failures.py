@@ -339,6 +339,25 @@ async def test_ghi_the_engine_dies(  # noqa: PLR0913 - the parts of the example
     assert (await runs.outputs(run_id))["s00002"] == {"kept": True}
 
 
+async def test_g_another_worker_takes_a_message_over(
+    runs: Runs, gated_settings: EngineSettings, own_redis: OwnRedis
+) -> None:
+    """The sending is recorded, so that only Redis can still help within a minute."""
+    patient = gated_settings.model_copy(update={"engine_reconcile_seconds": 60})
+    parts = await prepared(runs, patient)
+    run_id = await runs.submit(chain(1))
+    await parts.orchestrator.start_next_run()
+    await parts.dispatcher.work()
+    await parts.worker.work()  # Receives it, and is never heard of again.
+    await parts.close()
+    group = await own_redis.group(patient.engine_stream)
+    assert group
+    assert group["pending"] == 1
+    async with running(patient):
+        assert await runs.finish(run_id, seconds=5) == "succeeded"
+    await started_once(runs, run_id, 2)
+
+
 @pytest.mark.parametrize("loss", ["flush", "restart", "entries", "stream"])
 async def test_j_redis_loses_every_message(
     runs: Runs,
@@ -400,6 +419,24 @@ async def test_j_after_a_loss_nobody_waits_for_the_reconciliation(
     await started_once(runs, run_id, 3)
 
 
+async def test_j_a_loss_is_noticed_while_there_is_something_to_send(
+    runs: Runs, gated_settings: EngineSettings, own_redis: OwnRedis
+) -> None:
+    """The next message must not create the stream, or nobody would miss the others."""
+    patient = gated_settings.model_copy(update={"engine_reconcile_seconds": 60})
+    parts = await prepared(runs, patient)
+    await runs.submit(chain(1))
+    await parts.orchestrator.start_next_run()
+    await parts.dispatcher.work()
+    await own_redis.client.flushall()
+    await runs.submit(chain(1))
+    await parts.orchestrator.start_next_run()
+    for _ in range(3):
+        await parts.dispatcher.work()
+    assert await own_redis.client.xlen(patient.engine_stream) == 2
+    await parts.close()
+
+
 async def test_k_redis_freezes(
     runs: Runs, gated_settings: EngineSettings, redis_gate: Gate
 ) -> None:
@@ -450,6 +487,31 @@ async def test_l_postgres_is_away_while_messages_wait(
         postgres_gate.open()
         assert await runs.finish(run_id) == "succeeded"
     await started_once(runs, run_id, 3)
+
+
+async def test_l_postgres_goes_away_when_the_worker_has_the_message(
+    runs: Runs, gated_settings: EngineSettings, postgres_gate: Gate, own_redis: OwnRedis
+) -> None:
+    """It keeps the message and asks again, instead of acknowledging or losing it."""
+    parts = await prepared(runs, gated_settings)
+    run_id = await runs.submit(chain(1))
+    await parts.orchestrator.start_next_run()
+    await parts.dispatcher.work()
+    await parts.worker.work()  # Receives it.
+    parts.storage.engine = gated = create_engine(gated_settings)
+    postgres_gate.close()
+    for _ in range(3):
+        with pytest.raises((OSError, DBAPIError)):
+            await parts.worker.work()
+        assert await own_redis.client.xlen(gated_settings.engine_stream) == 1
+        assert not parts.worker._tasks
+    postgres_gate.open()
+    await parts.worker.work()
+    assert await is_empty(own_redis.client, gated_settings)
+    await asyncio.gather(*parts.worker._tasks.values())
+    assert (await runs.steps(run_id))["start"] == ("succeeded", 1)
+    await gated.dispose()
+    await parts.close()
 
 
 async def test_l_nobody_knows_whether_the_claim_was_saved(
@@ -571,6 +633,20 @@ async def test_o_the_consumer_group_disappears(
                 assert await runs.finish(run_id) == "succeeded"
                 await started_once(runs, run_id, 11)
     assert counts(caplog)["stream_created.group_missing"] >= 3
+
+
+async def test_o_waiting_messages_survive_the_loss_of_the_group(
+    runs: Runs, gated_settings: EngineSettings, own_redis: OwnRedis
+) -> None:
+    patient = gated_settings.model_copy(update={"engine_reconcile_seconds": 60})
+    parts = await prepared(runs, patient)
+    run_id = await runs.submit(chain(1))
+    await parts.orchestrator.start_next_run()
+    await parts.dispatcher.work()
+    await parts.close()
+    await own_redis.client.xgroup_destroy(patient.engine_stream, "workers")
+    async with running(patient):
+        assert await runs.finish(run_id, seconds=5) == "succeeded"
 
 
 @pytest.mark.parametrize("state", ["working", "frozen"])

@@ -30,14 +30,17 @@ class Server:
         self.port = 0
         self.connections = 0
         self.received = b""
-        self.answer: Callable[[bytes], Awaitable[bytes]] | None = None
+        # None as an answer ends the connection.
+        self.answer: Callable[[bytes], Awaitable[bytes | None]] | None = None
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.connections += 1
         while data := await reader.read(4096):
             self.received += data
             if self.answer:
-                writer.write(await self.answer(data))
+                if (answer := await self.answer(data)) is None:
+                    break
+                writer.write(answer)
         writer.close()
 
 
@@ -123,6 +126,17 @@ async def test_a_write_without_an_answer_is_not_repeated(server: Server) -> None
                 async with bounded(redis.limit_seconds):
                     await pipeline.execute()
     assert server.received.count(b"XADD") == 2
+
+
+async def test_a_write_is_not_repeated_after_the_connection_ended(server: Server) -> None:
+    async def hang_up(data: bytes) -> bytes | None:
+        return None if b"XADD" in data else answer_politely(data)
+
+    server.answer = hang_up
+    async with client(server.port) as redis:
+        with pytest.raises(RedisConnectionError):
+            await redis.xadd("stream", {"a": "1"})
+    assert server.received.count(b"XADD") == 1
 
 
 async def test_only_the_blocking_client_is_patient(server: Server) -> None:

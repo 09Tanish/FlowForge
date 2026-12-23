@@ -48,7 +48,7 @@ workers is milestone 2B.
 
 | Claim | Test in `test_delivery_backpressure.py` |
 | --- | --- |
-| The backlog is limited, and small runs get the next places | `test_the_backlog_is_limited_and_shared_fairly` |
+| The backlog is limited, and small runs get the next places | `test_the_backlog_is_limited_and_shared_fairly`, `test_equal_runs_get_equal_shares` |
 | 20 small runs end long before one with 600 steps | `test_a_large_run_beside_many_small_ones` |
 | No more is received than there are places, also with slow steps | `test_a_worker_takes_no_more_than_it_has_places` |
 | Without a worker the stream stays small | `test_without_any_worker_the_stream_stays_small` |

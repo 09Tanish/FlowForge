@@ -87,6 +87,21 @@ async def test_the_backlog_is_limited_and_shared_fairly(
     await parts.close()
 
 
+async def test_equal_runs_get_equal_shares(
+    runs: Runs, gated_settings: EngineSettings, own_redis: OwnRedis
+) -> None:
+    settings = gated_settings.model_copy(
+        update={"engine_dispatch_backlog": 12, "engine_dispatch_batch": 5}
+    )
+    parts = await opened(runs, settings)
+    await begin(parts, runs, fan_out(50), 3)
+    while await parts.dispatcher.work():
+        pass
+    shares = Counter(run_id for run_id, _ in await waiting_in(own_redis, settings))
+    assert sorted(shares.values()) == [4, 4, 4]
+    await parts.close()
+
+
 async def test_a_large_run_beside_many_small_ones(
     runs: Runs, engine_settings: EngineSettings
 ) -> None:
