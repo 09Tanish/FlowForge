@@ -94,7 +94,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
       # Builds the API image, migrates a real database, then stops and restarts PostgreSQL and Redis.
-      - run: uv run pytest tests/integration -v --ignore-glob='*/test_engine_*.py'
+      - run: uv run pytest tests/integration -v --ignore-glob='*/test_engine_*.py' --ignore-glob='*/test_delivery_*.py'
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -129,6 +129,30 @@ jobs:
         if: failure()
         with:
           name: engine-container-logs
+          path: test-results
+
+  delivery:
+    name: Redis delivery and recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - name: Limit every command to a broken Redis
+        run: uv run pytest tests/integration/test_delivery_connection.py -v
+      - name: Fail between PostgreSQL and Redis, from A to P
+        run: uv run pytest tests/integration/test_delivery_failures.py -v
+      - name: Backpressure and fairness
+        run: uv run pytest tests/integration/test_delivery_backpressure.py -v
+      - name: Demonstrations
+        run: uv run python tests/demos/deliver.py >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: delivery-container-logs
           path: test-results
 
   e2e:

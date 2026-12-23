@@ -206,6 +206,25 @@ async def test_d_the_same_message_many_times(
     assert sum(n for name, n in refused.items() if name.startswith("claim_refused")) >= 100
 
 
+async def test_d_two_copies_at_the_same_moment(runs: Runs, gated_settings: EngineSettings) -> None:
+    """Both look before one of them has saved its claim. The second look decides."""
+    run_id = await runs.submit(chain(1))
+    parts = Parts(runs.database, gated_settings)
+    await parts.orchestrator.start_next_run()
+    message = StepMessage(run_id=UUID(run_id), node_id="start", attempt=1)
+    async with runs.database.begin() as other:
+        await other.exec_driver_sql("SELECT 1 FROM runs FOR UPDATE")
+        claims = [asyncio.create_task(parts.worker.claim(message)) for _ in range(4)]
+        await asyncio.sleep(0.3)  # All of them have found the step ready, and wait for the lock.
+        assert not any(claim.done() for claim in claims)
+    results = await asyncio.gather(*claims)
+    assert len([claim for claim in results if claim]) == 1
+    await started_once(runs, run_id, 1)
+    refused = {what: n for what, n in parts.storage.monitor.counts.items() if what[1]}
+    assert refused == {("claim_refused", "duplicate"): 3}
+    await parts.close()
+
+
 async def test_e_an_old_message_after_a_newer_attempt(
     runs: Runs, gated_settings: EngineSettings, own_redis: OwnRedis
 ) -> None:

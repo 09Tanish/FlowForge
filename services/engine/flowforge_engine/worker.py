@@ -18,7 +18,8 @@ from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ARRAY, Text, cast, func, literal, select, update
+from sqlalchemy import ARRAY, Text, cast, exists, func, literal, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_core.definition import Edge
 from flowforge_core.failures import FailureCode, NodeError
@@ -40,13 +41,12 @@ from flowforge_shared.database import is_unavailable
 from flowforge_shared.runs import (
     Failure,
     Lease,
-    SavedRun,
     lease_end,
     load_locked_run,
     lock_run,
     save_event,
 )
-from flowforge_shared.tables import Run, StepAttempt, StepOutput
+from flowforge_shared.tables import Run, Step, StepAttempt, StepOutput
 
 logger = logging.getLogger(__name__)
 
@@ -193,23 +193,32 @@ class Worker:
         settings = self.storage.settings
         run_id, node, attempt = message.run_id, message.node_id, message.attempt
         claimed_from = monotonic()
+        # Part of the statement that locks the run. So a copy, of which there may be many, costs
+        # neither the lock nor the state of the whole run.
+        is_next = exists().where(
+            Step.run_id == run_id,
+            Step.node_id == node,
+            Step.state == StepState.READY,
+            Step.attempt == attempt - 1,
+        )
         async with self.storage.transaction() as session:
             run = (
                 await session.execute(
                     update(Run)
-                    .where(Run.id == run_id, Run.state == RunState.RUNNING)
+                    .where(Run.id == run_id, Run.state == RunState.RUNNING, is_next)
                     .values(claimed_at=func.clock_timestamp())
                     .returning(Run.workflow_id, Run.workflow_version)
                     .execution_options(synchronize_session=False)
                 )
             ).one_or_none()
             if run is None:
-                raise ClaimRefusedError("run_not_running")
-            # Only now, because the run may have changed before it was locked.
+                raise ClaimRefusedError(await _why_not(session, message))
             with blaming(run_id):
                 saved = await load_locked_run(session, run_id, self.storage.states.get)
-            if reason := _why_not(saved, message):
-                raise ClaimRefusedError(reason)
+                step = saved.execution.steps[node]
+            # Again, because the step may have changed while this waited for the lock.
+            if step.state is not StepState.READY or step.attempt != attempt - 1:
+                raise ClaimRefusedError(await _why_not(session, message))
             with blaming(run_id):
                 plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                 lease = Lease(self.owner, settings.engine_lease_seconds)
@@ -419,14 +428,18 @@ class Worker:
             await asyncio.sleep(RETRY_SECONDS)
 
 
-def _why_not(saved: SavedRun, message: StepMessage) -> str | None:
-    """Compare a message with the state of its run, which has to be locked."""
-    step = saved.execution.steps.get(message.node_id)
-    if step is None:
+async def _why_not(session: AsyncSession, message: StepMessage) -> str:
+    """Name the reason why a message was refused. The decision has been made before."""
+    if await session.scalar(select(Run.state).where(Run.id == message.run_id)) != RunState.RUNNING:
+        return "run_not_running"
+    attempt = await session.scalar(
+        select(Step.attempt).where(Step.run_id == message.run_id, Step.node_id == message.node_id)
+    )
+    if attempt is None:
         return "unknown_step"
-    if message.attempt > step.attempt + 1:
+    if message.attempt > attempt + 1:
         return "unknown_attempt"  # Such as after restoring an older backup.
-    if message.attempt <= step.attempt:
+    if message.attempt <= attempt:
         # The same message once more, or one about an attempt that is long over.
-        return "duplicate" if message.attempt == step.attempt else "outdated"
-    return None if step.state is StepState.READY else "step_not_ready"
+        return "duplicate" if message.attempt == attempt else "outdated"
+    return "step_not_ready"

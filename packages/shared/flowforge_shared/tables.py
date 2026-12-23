@@ -148,7 +148,7 @@ class Step(Base):
     node_id: Mapped[str] = mapped_column(Key, primary_key=True)
     state: Mapped[str] = mapped_column(Text)
     attempt: Mapped[int] = mapped_column(server_default=text("0"))
-    # When the step was last sent to a worker: decision 0003. Used from Phase 2.
+    # When the step was last sent to a worker: decision 0003.
     dispatched_at: Mapped[datetime | None] = mapped_column(Timestamp)
 
 

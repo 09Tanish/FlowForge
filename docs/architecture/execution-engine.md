@@ -9,12 +9,16 @@ flowchart LR
   api --> pg[("PostgreSQL")]
   subgraph engine["Engine: one process"]
     orchestrator["Orchestrator loop"]
+    dispatcher["Dispatcher loop"]
     worker["Worker loop"]
     renewal["Lease renewal"]
     threads["One thread for each handler"]
     worker --> threads
   end
   orchestrator -->|"start runs, end lost attempts"| pg
+  dispatcher -->|"find ready steps"| pg
+  dispatcher -->|"send"| redis[("Redis Stream")]
+  redis -->|"deliver"| worker
   worker -->|"claim, load, save"| pg
   renewal -->|"extend leases"| pg
   core["packages/core<br/>decides"] -.- orchestrator
@@ -24,13 +28,16 @@ flowchart LR
 | Part | Job | File |
 | --- | --- | --- |
 | Orchestrator | After a start, checks unfinished runs once. Starts pending runs. Ends attempts whose lease is over. | `orchestrator.py` |
-| Worker | [Claims](task-claiming.md) ready steps, [executes](node-execution.md) them, saves the result | `worker.py` |
+| Dispatcher | [Sends](dispatch-reconciliation.md) ready steps to Redis, and again if nobody claims them | `dispatcher.py` |
+| Stream | [Commands](consumer-groups.md) to Redis, and the [messages](message-contracts.md) | `stream.py`, `messages.py` |
+| Worker | Receives messages, [claims](task-claiming.md) the steps, [executes](node-execution.md) them, saves the result | `worker.py` |
 | Renewal | Extends the [leases](execution-leases.md) of the steps in progress | `worker.py` |
 | Storage | Transactions, the cache, runs that are set aside, and the loop | `storage.py` |
+| Monitoring | [Log entries and counters](redis-delivery.md#what-can-be-seen) of the delivery | `monitoring.py` |
 
-The orchestrator and the worker never call each other. Both see only what is in PostgreSQL, so Phase 2 can
-make two processes of them. Neither contains a rule about states: `packages/core` decides, and
-`packages/shared/flowforge_shared/runs.py` saves the decision. Redis isn't used.
+The three loops never call each other. They see only what is in PostgreSQL and Redis, so milestone 2B can
+make separate processes of them. A wake-up inside the process saves time, and nothing depends on it. Neither contains a rule about states: `packages/core` decides, and
+`packages/shared/flowforge_shared/runs.py` saves the decision. Redis only [delivers](redis-delivery.md).
 
 ## One run
 
@@ -44,6 +51,7 @@ sequenceDiagram
   A->>P: Save run, steps, run_created
   O->>P: Transaction: StartRun, first steps ready
   loop Until no step is ready
+    Note over P,W: The dispatcher sends a message through Redis
     W->>P: Transaction 1: claim, StepStarted, attempt with lease
     W->>P: Transaction 2: read the inputs
     Note over W,H: No transaction is open
@@ -76,8 +84,8 @@ All rules are in [state machines](state-machines.md) and [branches, joins and fa
 ## Loops
 
 A loop repeats its work at once while there is some, and otherwise waits `ENGINE_POLL_SECONDS` (0.5). The end of a
-step wakes the worker early. After an error the pause doubles, up to 5 seconds. An idle engine therefore asks
-PostgreSQL a few times each second, whatever is stored there.
+step wakes the worker early, and a ready step wakes the dispatcher. The worker's pause is the waiting for messages. After an error the pause doubles, up to 5 seconds. An idle engine therefore asks
+PostgreSQL and Redis a few times each second, whatever is stored there.
 
 ## The cache
 
@@ -96,12 +104,13 @@ way to end it for good. Any number of such runs doesn't delay the others.
 
 ## Start and stop
 
-- Compose starts the engine after the migrations. It doesn't wait for Redis or the API.
-- `SIGTERM` stops claiming. Steps in progress get `ENGINE_SHUTDOWN_SECONDS` (10) to finish. What is still running
+- Compose starts the engine after the migrations and Redis. It doesn't wait for the API.
+- `SIGTERM` stops reading and claiming. Messages that weren't claimed go [back to Redis](consumer-groups.md#commands). Steps in progress get `ENGINE_SHUTDOWN_SECONDS` (10) to finish. What is still running
   then is left to its lease, as after a crash.
 - If hanging handlers hold every place, the engine ends with exit code 1, and Compose starts it again: see
   [what can be interrupted](node-execution.md#what-can-be-interrupted).
-- The container is healthy if both loops completed a round in the last 30 seconds.
+- The container is healthy if all three loops completed a round in the last 30 seconds. So without Redis or
+  PostgreSQL it becomes unhealthy, which is a signal for people. Nothing restarts it, and it continues by itself.
 
 ## Settings
 
@@ -115,7 +124,7 @@ way to end it for good. Any number of such runs doesn't delay the others.
 | `ENGINE_MAX_DATA_BYTES` | 1048576 | Largest output of a port, and largest total input of a step |
 | `ENGINE_SHUTDOWN_SECONDS` | 10 | Time for steps in progress when stopping |
 
-Compose passes on the first two.
+Compose passes on the first two, and those of the [delivery](redis-delivery.md#settings).
 
 ## Troubleshooting
 
@@ -125,7 +134,11 @@ Compose passes on the first two.
 | A step stays running after a crash | Its lease isn't over yet | Wait up to `ENGINE_LEASE_SECONDS` |
 | `This run can't be continued` in the log | Unknown node type or damaged rows | Update FlowForge, or cancel the run |
 | `StuckError`, then a restart | Handlers that never return | Look for steps that failed with `timeout` |
-| `PostgreSQL did not answer` | It is down or overloaded | The engine continues by itself, and logs `Working again` |
+| `PostgreSQL did not answer`, `Redis did not answer` | It is down or overloaded | The engine continues by itself, and logs `Working again` |
+| Runs are running, but their steps stay ready | Redis is away, or no worker has a free place | `docker compose ps redis`, then the log of the engine |
+| Many `Claim refused` with `duplicate` | Steps wait in Redis for longer than `ENGINE_RECONCILE_SECONDS` | Harmless. Choose a [longer interval](backpressure.md#choosing-the-interval). |
+| `Message refused` | Something else writes to the stream, or the versions differ | See [message contracts](message-contracts.md) |
+| `Stream created` more than once | Redis has lost its data | Nothing. Everything was sent again. |
 | A step failed with a reference | | Look for the reference in the log of the engine |
 | `recovery_limit_exceeded` | The engine died three times during this step | Look for restarts, for example because of memory |
 | `Result ignored` | The run was cancelled, or a newer attempt took over | Nothing. This is the protection at work. |
@@ -133,7 +146,8 @@ Compose passes on the first two.
 ## Limits
 
 - One engine process is supported. Tests run several at once to prove that claims are exclusive, but operating them
-  is Phase 2.
+  is milestone 2B.
+- Without Redis no new step starts: see [0009](../decisions/0009-redis-delivery.md).
 - About 25 to 30 ms per step in one run, almost all of it for PostgreSQL. See the
-  [benchmark](../benchmarks/phase-1c-engine.md).
-- A failed step isn't retried. Only lost attempts are repeated. Retries are Phase 2.
+  benchmarks of [Phase 1](../benchmarks/phase-1c-engine.md) and [Phase 2A](../benchmarks/phase-2a.md).
+- A failed step isn't retried. Only lost attempts are repeated. Retries are milestone 2C.

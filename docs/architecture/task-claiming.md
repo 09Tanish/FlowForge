@@ -1,23 +1,28 @@
 # Task claiming
 
-How the worker reserves a step in PostgreSQL. The code is `Worker.claim` in
+A message from Redis names a step. This is how the worker reserves it in PostgreSQL, or finds out that the message is
+out of date. The code is `Worker.claim` in
 `services/engine/flowforge_engine/worker.py`.
 
 ## One claim, one transaction
 
-1. Lock one run that is `running` and has a ready step: `FOR UPDATE SKIP LOCKED`. Set its `claimed_at`.
-2. Take its ready step with the smallest node ID.
-3. Load the state, or confirm the [remembered one](execution-engine.md#the-cache).
+1. Lock the run of the message and set its `claimed_at`, but only if the run is `running`, the step is `ready` and the attempt is
+   the next one. Otherwise [refuse the message](message-contracts.md#why-the-attempt-number). All of this is one statement, so a
+   copy costs neither the lock nor the state of the run.
+2. Load the state, or confirm the [remembered one](execution-engine.md#the-cache).
+3. Look at the step again, because it may have changed while the claim waited for the lock. A refusal changes nothing.
 4. Send `StepStarted` to the core. Save the step as `running`, the attempt with its [lease](execution-leases.md), and the
    event.
-5. Commit. **Only then may the node be executed.**
+5. Commit. **Only then may the node be executed**, and the message be [acknowledged](consumer-groups.md#when-a-message-is-acknowledged).
 
-If anything fails before the commit, nothing happened, and the step is still ready.
+If anything fails before the commit, nothing happened, and the step is still ready. If the answer to the commit is lost, the
+step isn't executed. The next try with the same message finds out what happened.
 
 ## Order and fairness
 
-Runs are taken by `claimed_at`, those never claimed first, then by age. Each claim moves its run to the end of the
-line. A run with 10,000 steps therefore can't delay one with three: they take turns. A test checks this.
+The [dispatcher](dispatch-reconciliation.md#which-steps-first) decides about the order when it sends. It takes runs by `claimed_at`,
+those never claimed first, then by age, and counts what each run already has in Redis. Each claim moves its run to the end of
+the line. A run with 10,000 steps therefore can't delay one with three: they take turns. Tests check this.
 
 Within a run the order is always the same: the smallest node ID among the ready steps. The order between steps
 that don't depend on each other isn't a promise, because they may be executed at the same time.
@@ -26,7 +31,8 @@ that don't depend on each other isn't a promise, because they may be executed at
 
 | Protection | Against |
 | --- | --- |
-| The lock on the run | Two decisions at once. `SKIP LOCKED` lets others take a different run instead of waiting. |
+| The lock on the run | Two decisions at once. Whoever comes second sees what the first one saved. |
+| The attempt number in the message | Copies, and messages about earlier attempts |
 | The core | `StepStarted` is only accepted for a ready step and the next attempt number |
 | Unique index `uq_step_attempts_open` | At most one open attempt for each step, even if the code were wrong |
 
@@ -41,7 +47,8 @@ locks one attempt and nothing else. So no two transactions can wait for each oth
 
 | Query | Index |
 | --- | --- |
-| Next run with a ready step | `ix_runs_claim`, only running runs, and `ix_steps_claim`, only ready steps |
+| What to send next | `ix_runs_claim`, only running runs, `ix_steps_claim` and `ix_steps_ready`, only ready steps |
+| The run and the steps of a message | Primary keys |
 | Next pending run | `ix_runs_state_created_at_id` |
 | Expired leases | `ix_step_attempts_lease`, only open attempts |
 

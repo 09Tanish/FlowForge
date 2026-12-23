@@ -3,7 +3,8 @@
 A distributed workflow automation platform with its own orchestration and execution engine. It is
 built in six reviewed phases.
 
-**Current state: Phase 1 is complete.** The API saves, validates and publishes workflows. The
+**Current state: Phase 1 is complete. Phase 2, distributed execution, has begun** with milestone 2A: Redis delivers the
+steps, and may lose everything without harm. The API saves, validates and publishes workflows. The
 engine executes them, and continues after a crash. The web interface shows workflows and executions, read only: there
 is no editor yet. See the [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
 
@@ -41,7 +42,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 | `packages/shared`   | Settings, logging, tables and run storage for every Python process |
 | `infrastructure/`   | Planned monitoring configuration                               |
 | `tests/integration` | Tests against real PostgreSQL and Redis containers             |
-| `tests/demos`       | Six demonstrations against a stack of their own                |
+| `tests/demos`       | Demonstrations against a stack of their own                    |
 | `tests/benchmarks`  | Measures complete runs                                         |
 | `tests/e2e`         | Browser tests against the full stack                           |
 | `docs/`             | Architecture, decisions and development guides                 |
@@ -60,8 +61,11 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
   [leases](docs/architecture/execution-leases.md), [crash recovery](docs/architecture/crash-recovery.md),
   [nodes](docs/architecture/node-execution.md), [cancellation](docs/architecture/cancellation.md) and
   [errors](docs/architecture/error-handling.md)
-- [Demonstrations with real runs](docs/demonstrations/phase-1c.md)
-- [Engine benchmark](docs/benchmarks/phase-1c-engine.md)
+- [Redis delivery](docs/architecture/redis-delivery.md): [messages](docs/architecture/message-contracts.md),
+  [dispatch](docs/architecture/dispatch-reconciliation.md), [consumer groups](docs/architecture/consumer-groups.md),
+  [backpressure](docs/architecture/backpressure.md) and [failures](docs/architecture/delivery-failure-matrix.md)
+- Demonstrations with real runs: [engine](docs/demonstrations/phase-1c.md), [delivery](docs/demonstrations/phase-2a.md)
+- Benchmarks: [delivery](docs/benchmarks/phase-2a.md), [engine](docs/benchmarks/phase-1c-engine.md)
 - [Core benchmark](docs/benchmarks/phase-1b.md)
 - [Database schema](docs/architecture/database-schema.md), [workflow persistence](docs/architecture/workflow-persistence.md),
   [run persistence](docs/architecture/run-persistence.md), [transactions](docs/architecture/transaction-boundaries.md)

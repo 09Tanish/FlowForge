@@ -1,7 +1,8 @@
 # Phase 2 readiness and proposed architecture
 
-**Nothing here is implemented or decided.** The first section states facts from Phase 1. Everything after it is a proposal
-for the owner. Accepted parts become numbered [decisions](../decisions/README.md).
+**This is the proposal from the end of Phase 1, kept as it was.** The owner accepted P2-1 to P2-9 with clarifications on
+2026-12-23: [decision 0009](../decisions/0009-redis-delivery.md) counts, not this page. Milestone 2A is
+[implemented](redis-delivery.md). The scheduler became milestone 2E. The rest hasn't been built.
 
 ## What Phase 1 provides
 
@@ -10,12 +11,12 @@ for the owner. Accepted parts become numbered [decisions](../decisions/README.md
 | Exclusive claims with several engines | Works, not supported for operation yet | `test_many_runs_with_several_engines` |
 | Fencing by attempt number | Works | `test_a_late_result_never_replaces_a_newer_one` |
 | Recovery with leases | Works | [Crash recovery](crash-recovery.md#proof) |
-| `dispatched_at` and its index on ready steps | In the schema since `0002`, unused. It is emptied when a step has to be sent again. | `test_a_lost_step_has_to_be_sent_again` |
+| `dispatched_at` and its index on ready steps | In the schema since `0002`, unused until 2A. It is emptied when a step has to be sent again. | `test_a_lost_step_has_to_be_sent_again` |
 | Orchestrator and worker that never call each other | Works, in one process | [Execution engine](execution-engine.md) |
 | Whether several workers bring anything | **Many runs: 65 → 149 steps per second with four. One large run: nothing.** | [Load](../benchmarks/phase-1-load.md#several-engine-processes) |
 
-**Before the first message is sent:** [F-17](../TECHNICAL_DEBT.md#f-17-redis-commands-retry-for-far-longer-than-the-configured-limit)
-has to be corrected. Today one Redis command can block for 26 seconds.
+**Before the first message is sent:** F-17 has to be corrected. Today one Redis command can block for 26 seconds. (Corrected in
+milestone 2A.)
 
 ## The proposal in short
 

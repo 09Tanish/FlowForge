@@ -151,12 +151,13 @@ The current state of each node in a run. All rows exist from the start, so a mis
 | Primary key | `(run_id, node_id)` |
 | Foreign key | `run_id` → `runs`, deleted with the run |
 | Checks | `state` is one of the core's step states. `attempt` isn't negative. |
-| Indexes | `claim`: ready steps by run and node. `ready`: `dispatched_at` of ready steps, for the sweep of [0003](../decisions/0003-step-row-records-dispatch.md) in Phase 2. |
+| Indexes | `claim`: ready steps by run and node. `ready`: `dispatched_at` of ready steps, for the [dispatcher](dispatch-reconciliation.md). |
 | Written by | Creating a run, then only the steps that an event changes |
 | Kept | As long as the run |
 
 `dispatched_at` is when the step was last sent to a worker, and null if never. It is reset when a step
-becomes ready again. Nothing sends steps before Phase 2. There is no other table for sending, as 0003 decided.
+becomes ready again. A message in Redis is never
+proof of anything, and neither is this column: it only says when to [send again](dispatch-reconciliation.md). There is no other table for sending, as 0003 decided.
 
 ### `step_attempts`
 

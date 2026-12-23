@@ -13,21 +13,7 @@ on the audit branch.
 
 | ID | Severity | Finding | Correct before |
 | --- | --- | --- | --- |
-| F-17 | P2 | Redis commands retry for far longer than the configured limit | **Redis carries any work**, so before Phase 2 |
 | – | Owner's requirement | No approved policy for retention, sensitive data and credentials | **Several people use FlowForge** |
-
-### F-17 Redis commands retry for far longer than the configured limit
-
-- **Where:** `apps/api/flowforge_api/redis.py`
-- **Evidence:** With `DEPENDENCY_TIMEOUT_SECONDS` at its default of 2, one `PING` to a server that never
-  answers took 26 seconds and 11 connections. The client retries ten times by default. Readiness isn't
-  affected, because it has its own limit.
-- **Risk:** A worker or dispatcher would stall on a hung Redis. A repeated `XADD` could also add the same
-  task twice, although duplicates are allowed for in
-  [0001](decisions/0001-postgres-truth-redis-delivery.md).
-- **Correction:** Set the number of retries explicitly, and give a blocking `XREADGROUP` its own longer
-  timeout.
-- **Proof needed:** A command to a frozen Redis ends within a stated time.
 
 ### Retention, sensitive data and credentials
 
@@ -79,7 +65,7 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **The core copies the state of all steps for every event.** Measured at 0.1 ms for 10,000 steps, so a whole
   run grows faster than its size. Change it only if larger workflows are needed.
 - **Each step costs about 16 statements and 25 to 30 ms**, nearly all of it for saving. Steps of one run also wait for the lock
-  on it. Phase 2 has to measure this with several workers. See the [benchmark](benchmarks/phase-1c-engine.md).
+  on it. Milestones 2B and 2D measure this with several workers. See the [benchmark](benchmarks/phase-1c-engine.md).
 - **A handler can't be stopped when its time is over**, because Python can't end a thread. Since the final audit the
   consequences are [limited](architecture/node-execution.md#what-can-be-interrupted). Before node types wait for
   other services, in Phase 4, they need the [boundary](architecture/phase-2-readiness.md#isolation-of-connectors-and-foreign-code)
@@ -89,6 +75,12 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **A late result of the last allowed attempt is logged as an error**, although it is ignored correctly.
 - **One engine process executes at most about 65 steps per second, and one large run 46.** See
   [the engine under load](benchmarks/phase-1-load.md#what-phase-2-should-address).
+- **Between processes nothing wakes the dispatcher.** With several engines it notices a step that another one made ready after up to
+  0.5 seconds. Milestone 2B has to decide how workers tell it.
+- **Every engine process has a dispatcher.** Several of them send copies, which are refused. Milestone 2B should let only one be
+  active.
+- **A step is sent as soon as Redis has room**, without knowing how many workers there are. The backlog is a setting. 2B.
+- **Nothing limits the runs in progress.** Thousands of pending runs are all started. 2B.
 - **Nothing limits simultaneous large requests.** Several bodies of 10 MiB at once need a lot of memory.
   Phase 5, before anyone else can reach the API.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.
@@ -96,6 +88,25 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **Production accepts one-character passwords** and `localhost` origins. Phase 5.
 - **`/docs` is public** and loads scripts from a CDN. Phase 5.
 - **GitHub Actions are pinned by tag**, not by commit. Phase 5.
+
+## Corrected in milestone 2A
+
+### F-17 (P2) Redis commands retried for far longer than the configured limit
+
+- **Reproduced before the correction** on 2026-12-23, with `DEPENDENCY_TIMEOUT_SECONDS` at 2:
+
+| Redis | Before | After |
+| --- | --- | --- |
+| Accepts connections and never answers | 25.7 seconds, 11 connections | **2.0 seconds, 1 connection** |
+| Nothing listens on the port | 3.0 seconds | **Less than 0.01 seconds** |
+| A blocking read of 2 seconds, frozen server | No limit of its own existed | **4.0 seconds, 1 connection** |
+
+- **Correction:** `packages/shared/flowforge_shared/redis.py`. The client repeats nothing. One limit covers everything a command
+  does. Blocking reads have a client of their own with a longer limit. See
+  [the connection](architecture/redis-delivery.md#the-connection).
+- **Proof:** `packages/shared/tests/test_redis.py` and `tests/integration/test_delivery_connection.py`, with the times as
+  assertions, and that a write without an answer is sent only once. In `apps/api/tests/test_failures.py` a workaround for this
+  finding was removed.
 
 ## Corrected in the final audit of Phase 1
 

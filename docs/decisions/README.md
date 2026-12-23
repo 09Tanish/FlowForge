@@ -11,3 +11,4 @@ rewrite an accepted record. Add a new one that replaces it.
 - [0006: Workflow format and step rules](0006-workflow-definition-and-step-rules.md)
 - [0007: How workflows and runs are saved](0007-persistence.md)
 - [0008: How the engine reserves, recovers and fails steps](0008-leases-and-recovery.md)
+- [0009: How Redis delivers steps, and the rules for Phase 2](0009-redis-delivery.md)
