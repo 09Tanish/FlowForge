@@ -1,13 +1,14 @@
 [project]
 name = "flowforge-shared"
 version = "0.1.0"
-description = "Settings, logging and database access for every FlowForge process"
+description = "Settings, logging, database and Redis access for every FlowForge process"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "asyncpg>=0.32,<0.33",
     "flowforge-core",
     "pydantic>=2.14,<3",
     "pydantic-settings>=2.16,<3",
+    "redis>=8.2,<9",
     "sqlalchemy[asyncio]>=2.1,<2.2",
 ]
 

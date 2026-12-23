@@ -1,8 +1,8 @@
 import asyncio
 
 from flowforge_api.config import ApiSettings
-from flowforge_api.redis import create_redis, ping_redis
 from flowforge_shared.database import create_engine, ping_database
+from flowforge_shared.redis import create_redis, ping_redis
 
 
 def test_postgres_accepts_queries(settings: ApiSettings) -> None:

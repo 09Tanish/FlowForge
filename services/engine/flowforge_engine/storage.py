@@ -1,15 +1,17 @@
-"""What the orchestrator and the worker have in common: transactions, plans and saved states.
+"""What the parts of the engine have in common: transactions, plans, saved states and signals.
 
-Both hold no truth. Everything here is a copy that is checked against PostgreSQL before use.
+None of them holds any truth. Everything here is a copy that is checked against PostgreSQL before
+use.
 """
 
 import asyncio
 import logging
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from contextlib import AbstractAsyncContextManager, contextmanager
 from pathlib import Path
 from time import monotonic
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -20,7 +22,9 @@ from flowforge_core.definition import WorkflowDefinition
 from flowforge_core.json_values import parse_strictly
 from flowforge_core.planning import ExecutionPlan, plan_execution
 from flowforge_engine.config import EngineSettings
+from flowforge_engine.monitoring import Happened, Monitor
 from flowforge_shared.database import is_unavailable, transaction
+from flowforge_shared.redis import is_redis_unavailable
 from flowforge_shared.runs import SavedRun
 from flowforge_shared.tables import WorkflowVersion
 
@@ -84,6 +88,10 @@ class Storage:
         self.states: Cache[UUID, SavedRun] = Cache()
         self._plans: Cache[tuple[UUID, int], ExecutionPlan] = Cache()
         self._aside: dict[UUID, float] = {}
+        self.monitor = Monitor()
+        # Set when a step became ready. Only saves time: the dispatcher looks regularly anyway.
+        self.dispatch = asyncio.Event()
+        self.until_refill = 0
 
     def transaction(self) -> AbstractAsyncContextManager[AsyncSession]:
         return transaction(self.engine, self.settings.database_timeout_seconds)
@@ -112,6 +120,12 @@ class Storage:
         else:
             self.states.put(saved.id, saved, len(saved.execution.steps))
 
+    def claimed(self) -> None:
+        """A step has left the backlog. Refill it in time, but not after every single one."""
+        self.until_refill -= 1
+        if self.until_refill == 0:
+            self.dispatch.set()
+
     def set_aside(self, run_id: UUID) -> None:
         """Leave a run alone for a while, so that it can't keep the engine from the others."""
         self.states.remove(run_id)
@@ -127,17 +141,24 @@ class Storage:
 class Loop:
     """Repeats some work until the engine stops, whatever goes wrong."""
 
-    def __init__(self, name: str, storage: Storage, stopping: asyncio.Event) -> None:
+    def __init__(
+        self,
+        name: str,
+        storage: Storage,
+        stopping: asyncio.Event,
+        wake: asyncio.Event | None = None,
+    ) -> None:
         self.name = name
         self.storage = storage
         self.stopping = stopping
-        self.wake = asyncio.Event()  # Ends a pause early.
+        self.wake = wake or asyncio.Event()  # Ends a pause early.
         directory = storage.settings.engine_health_directory
         self._health_file: Path | None = directory / name if directory else None
 
     async def run(self, work: Callable[[], Awaitable[bool]]) -> None:
         """Work returns whether there may be more to do at once. Otherwise there is a pause."""
         failures = 0
+        without_redis = False
         while not self.stopping.is_set():
             self.wake.clear()
             try:
@@ -151,16 +172,31 @@ class Loop:
                 continue
             except Exception as error:
                 failures += 1
+                without_redis = is_redis_unavailable(error)
                 self._report(error, failures)
                 await self.pause(min(0.5 * 2**failures, MAX_PAUSE_SECONDS))
                 continue
             if failures:
                 logger.info("Working again", extra={"loop": self.name})
+                if without_redis:
+                    self.storage.monitor.report(Happened.REDIS_RECOVERED, about={"loop": self.name})
             failures = 0
             if self._health_file:
                 self._health_file.touch()
             if not more:
                 await self.pause(self.storage.settings.engine_poll_seconds)
+
+    async def unless_stopping[T](self, action: Coroutine[Any, Any, T]) -> T | None:
+        """Do something that may take long, but give it up when the engine stops."""
+        working = asyncio.create_task(action)
+        stopping = asyncio.create_task(self.stopping.wait())
+        try:
+            await asyncio.wait({working, stopping}, return_when=asyncio.FIRST_COMPLETED)
+            return working.result() if working.done() else None
+        finally:
+            stopping.cancel()
+            working.cancel()
+            await asyncio.gather(working, stopping, return_exceptions=True)
 
     async def pause(self, seconds: float) -> None:
         try:
@@ -170,8 +206,9 @@ class Loop:
             pass
 
     def _report(self, error: Exception, failures: int) -> None:
-        if is_unavailable(error):
+        if is_redis_unavailable(error) or is_unavailable(error):
+            name = "Redis" if is_redis_unavailable(error) else "PostgreSQL"
             if failures == 1:  # Not again for every attempt while it is down.
-                logger.error("PostgreSQL did not answer", exc_info=error)
+                logger.error(f"{name} did not answer", exc_info=error, extra={"loop": self.name})
         else:
             logger.error("Engine work failed", exc_info=error, extra={"loop": self.name})

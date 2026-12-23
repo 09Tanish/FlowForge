@@ -9,12 +9,14 @@ x-common-environment: &common-environment
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
   POSTGRES_DB: ${POSTGRES_DB:?copy .env.example to .env}
 
-x-api-environment: &api-environment
-  <<: *common-environment
-  CORS_ORIGINS: ${CORS_ORIGINS:-}
+x-redis-environment: &redis-environment
   REDIS_HOST: redis
   REDIS_PORT: 6379
   REDIS_PASSWORD: ${REDIS_PASSWORD:?copy .env.example to .env}
+
+x-api-environment: &api-environment
+  <<: [*common-environment, *redis-environment]
+  CORS_ORIGINS: ${CORS_ORIGINS:-}
 
 services:
   postgres:
@@ -83,22 +85,30 @@ services:
       redis:
         condition: service_healthy
 
-  # Executes the runs. It needs PostgreSQL only: Redis has no part in this yet.
+  # Executes the runs. PostgreSQL holds them, and Redis only delivers the steps.
   engine:
     build:
       context: .
       dockerfile: services/engine/Dockerfile
     restart: unless-stopped
     environment:
-      <<: *common-environment
+      <<: [*common-environment, *redis-environment]
       ENGINE_CONCURRENCY: ${ENGINE_CONCURRENCY:-4}
       ENGINE_LEASE_SECONDS: ${ENGINE_LEASE_SECONDS:-30}
-    # Longer than the engine needs: 10 seconds for steps in progress, then 2 to disconnect.
+      ENGINE_STREAM: ${ENGINE_STREAM:-flowforge:steps}
+      ENGINE_DISPATCH_BATCH: ${ENGINE_DISPATCH_BATCH:-20}
+      ENGINE_DISPATCH_BACKLOG: ${ENGINE_DISPATCH_BACKLOG:-20}
+      ENGINE_RECONCILE_SECONDS: ${ENGINE_RECONCILE_SECONDS:-30}
+      ENGINE_REDELIVERY_SECONDS: ${ENGINE_REDELIVERY_SECONDS:-10}
+    # Longer than the engine needs: 2 seconds to give messages back, 10 for steps in progress, then
+    # 2 to disconnect.
     stop_grace_period: 20s
     depends_on:
       migrate:
         condition: service_completed_successfully
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   web:

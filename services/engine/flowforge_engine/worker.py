@@ -1,11 +1,13 @@
-"""Claims ready steps, executes them, and records what happened.
+"""Claims the steps that messages name, executes them, and records what happened.
 
 A claim, the execution and the result are three separate parts. No transaction is open while a node
-works. docs/architecture/task-claiming.md and execution-leases.md explain the rules.
+works. A message is only a hint, and is acknowledged once PostgreSQL has confirmed or refused the
+claim. docs/architecture/task-claiming.md and execution-leases.md explain the rules.
 """
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from concurrent.futures import Future
 from contextlib import suppress
@@ -16,7 +18,7 @@ from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ARRAY, Text, cast, exists, func, literal, select, update
+from sqlalchemy import ARRAY, Text, cast, func, literal, select, update
 
 from flowforge_core.definition import Edge
 from flowforge_core.failures import FailureCode, NodeError
@@ -30,10 +32,21 @@ from flowforge_core.planning import (
 from flowforge_core.states import RunState, StepState
 from flowforge_engine.execution import execute_node
 from flowforge_engine.handlers import Handlers
+from flowforge_engine.messages import StepMessage
+from flowforge_engine.monitoring import Happened
 from flowforge_engine.storage import Loop, Storage, blaming
+from flowforge_engine.stream import Delivery, TaskStream
 from flowforge_shared.database import is_unavailable
-from flowforge_shared.runs import Failure, Lease, lease_end, load_locked_run, lock_run, save_event
-from flowforge_shared.tables import Run, Step, StepAttempt, StepOutput
+from flowforge_shared.runs import (
+    Failure,
+    Lease,
+    SavedRun,
+    lease_end,
+    load_locked_run,
+    lock_run,
+    save_event,
+)
+from flowforge_shared.tables import Run, StepAttempt, StepOutput
 
 logger = logging.getLogger(__name__)
 
@@ -61,11 +74,20 @@ class LeaseOverError(Exception):
     """This process may no longer decide about an attempt."""
 
 
+class ClaimRefusedError(Exception):
+    """The message is out of date. PostgreSQL has said so, and it can't become right again."""
+
+
 class Worker:
-    def __init__(self, storage: Storage, handlers: Handlers, loop: Loop) -> None:
+    def __init__(
+        self, storage: Storage, handlers: Handlers, loop: Loop, stream: TaskStream, owner: UUID
+    ) -> None:
         self.storage = storage
         self.handlers = handlers
-        self.owner = uuid4()
+        self.stream = stream
+        self.owner = owner
+        # Delivered, but neither claimed nor refused yet. Never more than there are free places.
+        self._received: deque[Delivery] = deque()
         self._loop = loop
         self._tasks: dict[Claim, asyncio.Task[None]] = {}
         # Handlers that are still executing. The value: since when nobody waits for them any more.
@@ -75,17 +97,60 @@ class Worker:
 
     async def work(self) -> bool:
         # An abandoned handler keeps its place, so that their number is limited.
-        if len(self._tasks.keys() | self._threads.keys()) >= self._places:
+        free = self._places - len(self._tasks.keys() | self._threads.keys())
+        if free <= 0:
             if self.is_stuck:
                 self._loop.stopping.set()
             return False  # The end of a step wakes the loop.
-        claim = await self.claim()
-        if claim is None:
-            return False
-        task = asyncio.create_task(self._handle(claim))
-        self._tasks[claim] = task
-        task.add_done_callback(lambda _: self._forget(claim))
+        if not self._received:
+            self._received.extend(await self._loop.unless_stopping(self.stream.read(free)) or ())
+            if not self.stream.is_open.is_set():
+                self.storage.dispatch.set()  # It has to be created again.
+            return True  # Without messages, the reading was the pause.
+        delivery = self._received[0]
+        try:
+            done = await self._consider(delivery)
+        except Exception as error:
+            # While PostgreSQL is away, the message waits here. Otherwise the run is unusable. Its
+            # step is still ready, so the message isn't acknowledged. It expires.
+            if not is_unavailable(error):
+                self._received.popleft()
+            raise
+        self._received.popleft()
+        if done:
+            await self._acknowledge(delivery)
         return True
+
+    async def _consider(self, delivery: Delivery) -> bool:
+        """Claim the step of a message and begin to execute it. Return whether the message is used.
+
+        If PostgreSQL doesn't answer, this raises, and nobody knows whether the claim was saved.
+        Then nothing is executed. The next try finds out: either the claim succeeds now, or the
+        attempt exists already, and its lease will end.
+        """
+        message = delivery.message
+        if message is None:
+            self.storage.monitor.report(
+                Happened.MESSAGE_REFUSED, delivery.problem or "", {"message_id": delivery.id}
+            )
+            return True
+        if message.run_id in self.storage.aside:
+            return False
+        claim = await self.claim(message)
+        if claim:
+            task = asyncio.create_task(self._handle(claim))
+            self._tasks[claim] = task
+            task.add_done_callback(lambda _: self._forget(claim))
+        return True
+
+    async def _acknowledge(self, delivery: Delivery) -> None:
+        """Nothing depends on it. Without it the message comes again, and is refused."""
+        try:
+            await self.stream.acknowledge(delivery)
+        except Exception as error:
+            self.storage.monitor.report(
+                Happened.ACKNOWLEDGEMENT_FAILED, type(error).__name__, {"message_id": delivery.id}
+            )
 
     @property
     def _places(self) -> int:
@@ -112,52 +177,48 @@ class Worker:
             if unfinished:
                 logger.warning("Stopped during steps", extra={"steps": len(unfinished)})
 
-    async def claim(self) -> Claim | None:
-        """Reserve one ready step, of the run that has waited longest."""
+    async def claim(self, message: StepMessage) -> Claim | None:
+        """Reserve exactly this attempt of this step, or refuse the message."""
+        try:
+            claim = await self._claim(message)
+        except ClaimRefusedError as refusal:
+            reason = str(refusal)
+            self.storage.monitor.report(Happened.CLAIM_REFUSED, reason, message.about)
+            return None
+        self.storage.monitor.report(Happened.CLAIM_ACCEPTED, about=message.about)
+        self.storage.claimed()
+        return claim
+
+    async def _claim(self, message: StepMessage) -> Claim:
         settings = self.storage.settings
+        run_id, node, attempt = message.run_id, message.node_id, message.attempt
         claimed_from = monotonic()
         async with self.storage.transaction() as session:
-            has_ready = exists().where(Step.run_id == Run.id, Step.state == StepState.READY)
-            waiting = (
-                select(Run.id)
-                .where(Run.state == RunState.RUNNING, has_ready)
-                .where(Run.id.not_in(self.storage.aside))
-                .order_by(Run.claimed_at.nulls_first(), Run.created_at, Run.id)
-                .limit(1)
-                .with_for_update(skip_locked=True, of=Run)
-                .scalar_subquery()
-            )
             run = (
                 await session.execute(
                     update(Run)
-                    .where(Run.id == waiting)
+                    .where(Run.id == run_id, Run.state == RunState.RUNNING)
                     .values(claimed_at=func.clock_timestamp())
-                    .returning(Run.id, Run.workflow_id, Run.workflow_version)
+                    .returning(Run.workflow_id, Run.workflow_version)
                     .execution_options(synchronize_session=False)
                 )
             ).one_or_none()
             if run is None:
-                return None
+                raise ClaimRefusedError("run_not_running")
             # Only now, because the run may have changed before it was locked.
-            node = await session.scalar(
-                select(Step.node_id)
-                .where(Step.run_id == run.id, Step.state == StepState.READY)
-                .order_by(Step.node_id)
-                .limit(1)
-            )
-            if node is None:
-                return None
-            with blaming(run.id):
+            with blaming(run_id):
+                saved = await load_locked_run(session, run_id, self.storage.states.get)
+            if reason := _why_not(saved, message):
+                raise ClaimRefusedError(reason)
+            with blaming(run_id):
                 plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
-                saved = await load_locked_run(session, run.id, self.storage.states.get)
-                attempt = saved.execution.steps[node].attempt + 1
                 lease = Lease(self.owner, settings.engine_lease_seconds)
                 event = StepStarted(node, attempt)
                 _, saved = await save_event(session, plan, saved, event, lease=lease)
                 sources = active_inputs(plan, saved.execution, node)
         # Committed. Only from here on may the step be executed.
         self.storage.keep(saved)
-        claim = Claim(run.id, plan, node, attempt, sources)
+        claim = Claim(run_id, plan, node, attempt, sources)
         self._ours_until[claim] = claimed_from + settings.engine_lease_seconds
         return claim
 
@@ -337,6 +398,8 @@ class Worker:
                 session, claim.plan, saved, event, outputs=outputs, failure=failure
             )
         self.storage.keep(saved)
+        if decision.ready:
+            self.storage.dispatch.set()
         if decision.ignored:
             logger.info("Result ignored", extra=claim.about | {"reason": decision.ignored})
         elif saved.execution.run.is_terminal:
@@ -354,3 +417,16 @@ class Worker:
                 if monotonic() + RETRY_SECONDS > self._ours_until.get(claim, 0):
                     raise LeaseOverError from error
             await asyncio.sleep(RETRY_SECONDS)
+
+
+def _why_not(saved: SavedRun, message: StepMessage) -> str | None:
+    """Compare a message with the state of its run, which has to be locked."""
+    step = saved.execution.steps.get(message.node_id)
+    if step is None:
+        return "unknown_step"
+    if message.attempt > step.attempt + 1:
+        return "unknown_attempt"  # Such as after restoring an older backup.
+    if message.attempt <= step.attempt:
+        # The same message once more, or one about an attempt that is long over.
+        return "duplicate" if message.attempt == step.attempt else "outdated"
+    return None if step.state is StepState.READY else "step_not_ready"

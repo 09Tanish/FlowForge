@@ -10,10 +10,12 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from engines import Runs
 from httpx import ASGITransport, AsyncClient
+from outages import Gate, OwnRedis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -108,6 +110,8 @@ def stack(request: pytest.FixtureRequest) -> Iterator[Stack]:
 
 @pytest.fixture
 def settings(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> ApiSettings:
+    # A stream of its own, so that no test receives the messages of another one.
+    monkeypatch.setitem(stack.environment, "ENGINE_STREAM", f"test:{uuid4().hex}")
     for name, value in stack.environment.items():
         monkeypatch.setenv(name, value)
     return ApiSettings()
@@ -153,6 +157,51 @@ def engine_settings(settings: ApiSettings, engine_database: str) -> EngineSettin
         engine_poll_seconds=0.02,
         engine_lease_seconds=1,
         engine_step_timeout_seconds=5,
+        engine_reconcile_seconds=1,
+        engine_redelivery_seconds=0.5,
+    )
+
+
+@pytest.fixture(scope="session")
+def redis_server() -> Iterator[OwnRedis]:
+    """A Redis of its own that may be stopped and emptied. It keeps nothing after a restart."""
+    server = OwnRedis(f"{PROJECT}-disposable", 17380 + SLOT, PASSWORD)
+    server.create()
+    yield server
+    server.remove()
+
+
+@pytest.fixture
+async def own_redis(redis_server: OwnRedis) -> AsyncIterator[OwnRedis]:
+    redis_server.start()
+    yield redis_server
+    await redis_server.disconnect()
+
+
+@pytest.fixture
+async def redis_gate(own_redis: OwnRedis) -> AsyncIterator[Gate]:
+    async with Gate(own_redis.port) as gate:
+        yield gate
+
+
+@pytest.fixture
+async def postgres_gate(stack: Stack) -> AsyncIterator[Gate]:
+    async with Gate(int(stack.environment["POSTGRES_PORT"])) as gate:
+        yield gate
+
+
+@pytest.fixture
+def gated_settings(
+    engine_settings: EngineSettings, redis_gate: Gate, postgres_gate: Gate
+) -> EngineSettings:
+    """The engine reaches Redis and PostgreSQL only through gates. The tests go around them."""
+    return engine_settings.model_copy(
+        update={
+            "redis_port": redis_gate.port,
+            "postgres_port": postgres_gate.port,
+            "dependency_timeout_seconds": 0.5,
+            "database_timeout_seconds": 1.0,
+        }
     )
 
 

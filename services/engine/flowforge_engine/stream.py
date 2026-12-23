@@ -1,0 +1,156 @@
+"""The Redis stream that carries messages from the dispatcher to the workers.
+
+Everything in it may disappear at any moment. docs/architecture/redis-delivery.md says why that is
+harmless, and consumer-groups.md explains the commands.
+"""
+
+import asyncio
+import logging
+from collections.abc import Sequence
+from contextlib import suppress
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+from uuid import UUID
+
+from redis.exceptions import ResponseError
+
+from flowforge_engine.config import EngineSettings
+from flowforge_engine.messages import Problem, StepMessage, UnreadableMessageError
+from flowforge_shared.redis import bounded, create_redis
+
+logger = logging.getLogger(__name__)
+
+GROUP = "workers"
+# How long one read waits for messages. A frozen Redis is noticed after this and the normal limit.
+READ_SECONDS = 2.0
+# A consumer without messages that has been silent for this long belongs to an engine that is gone.
+CONSUMER_IDLE_SECONDS = 3600.0
+
+
+class Found(StrEnum):
+    COMPLETE = "complete"
+    NO_GROUP = "group_missing"  # The messages are still there.
+    NOTHING = "stream_missing"  # Whatever was sent is lost.
+
+
+@dataclass(frozen=True)
+class Delivery:
+    id: str
+    message: StepMessage | None
+    problem: Problem | None = None
+
+
+class TaskStream:
+    def __init__(self, settings: EngineSettings, consumer: UUID) -> None:
+        self.name = settings.engine_stream
+        self.consumer = str(consumer)
+        self._reclaim_ms = int(settings.engine_redelivery_seconds * 1000)
+        self._client = create_redis(settings)
+        self._reader = create_redis(settings, blocking_seconds=READ_SECONDS, max_connections=1)
+        # Whether the stream and the group exist, as far as this process knows.
+        self.is_open = asyncio.Event()
+
+    # For the dispatcher.
+
+    async def inspect(self) -> Found:
+        try:
+            groups = await self._client.xinfo_groups(self.name)
+        except ResponseError as error:
+            if "no such key" not in str(error):
+                raise
+            return Found.NOTHING
+        if all(group["name"] != GROUP for group in groups):
+            return Found.NO_GROUP
+        self.is_open.set()
+        return Found.COMPLETE
+
+    async def create(self) -> None:
+        """Create what is missing. The group starts with the oldest message that is there."""
+        try:
+            await self._client.xgroup_create(self.name, GROUP, id="0", mkstream=True)
+        except ResponseError as error:
+            if not str(error).startswith("BUSYGROUP"):  # Another engine was faster.
+                raise
+        self.is_open.set()
+
+    async def submit(self, messages: Sequence[StepMessage]) -> list[bool]:
+        """Add messages, and say which ones were surely added.
+
+        If this raises, any of them may have been added. The stream is never created here, because
+        that would hide the loss of everything that was sent before.
+        """
+        async with bounded(self._client.limit_seconds), self._client.pipeline(False) as pipeline:
+            for message in messages:
+                pipeline.xadd(self.name, message.encode(), nomkstream=True)  # type: ignore[arg-type]
+            replies = await pipeline.execute(raise_on_error=False)
+        if errors := [reply for reply in replies if isinstance(reply, Exception)]:
+            logger.error("Redis refused messages", exc_info=errors[0])
+        if None in replies:
+            self.is_open.clear()
+        return [isinstance(reply, str) for reply in replies]
+
+    async def expire(self, seconds: float) -> int:
+        """Remove messages of a certain age, also those that a consumer has never acknowledged."""
+        now, _ = await self._client.time()
+        oldest = f"{int((now - seconds) * 1000)}-0"
+        return int(
+            await self._client.xtrim(
+                self.name, minid=oldest, approximate=False, ref_policy="DELREF"
+            )
+        )
+
+    async def forget_consumers(self) -> None:
+        """Remove the names of engines that were killed. Their messages are taken over earlier."""
+        for consumer in await self._client.xinfo_consumers(self.name, GROUP):
+            if not consumer["pending"] and consumer["idle"] > CONSUMER_IDLE_SECONDS * 1000:
+                await self._client.xgroup_delconsumer(self.name, GROUP, consumer["name"])
+
+    # For the workers.
+
+    async def read(self, count: int) -> list[Delivery]:
+        """Wait for messages, at most READ_SECONDS. First come those that another consumer left."""
+        with suppress(TimeoutError):
+            async with asyncio.timeout(READ_SECONDS):
+                await self.is_open.wait()
+        if not self.is_open.is_set():
+            return []
+        try:
+            reply: Any = await self._reader.xreadgroup(
+                GROUP,
+                self.consumer,
+                {self.name: ">"},
+                count=count,
+                block=int(READ_SECONDS * 1000),
+                claim_min_idle_time=self._reclaim_ms,
+            )
+        except ResponseError as error:
+            if not str(error).startswith("NOGROUP"):
+                raise
+            self.is_open.clear()  # The dispatcher creates it again, and knows what was lost.
+            return []
+        return [_decode(id_, fields) for _, entries in reply for id_, fields, *_ in entries]
+
+    async def acknowledge(self, delivery: Delivery) -> None:
+        await self._client.xackdel(self.name, GROUP, delivery.id)
+
+    async def leave(self) -> None:
+        """Give back what was delivered but not claimed, and remove this consumer."""
+        pending = await self._client.xpending_range(
+            self.name, GROUP, "-", "+", count=1000, consumername=self.consumer
+        )
+        if pending:
+            ids = [entry["message_id"] for entry in pending]
+            # Silent: it doesn't count as a failed delivery. The next read gets them at once.
+            await self._client.xnack(self.name, GROUP, "SILENT", *ids)
+        await self._client.xgroup_delconsumer(self.name, GROUP, self.consumer)
+
+    async def close(self) -> None:
+        await asyncio.gather(self._client.aclose(), self._reader.aclose())
+
+
+def _decode(id_: str, fields: dict[str, str] | None) -> Delivery:
+    try:
+        return Delivery(id_, StepMessage.decode(fields or {}))
+    except UnreadableMessageError as error:
+        return Delivery(id_, None, error.problem)

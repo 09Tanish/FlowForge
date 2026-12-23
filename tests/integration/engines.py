@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from helpers import START, edge, pages, published, start
 from httpx import AsyncClient
@@ -31,10 +31,12 @@ from flowforge_core.planning import (
     recover,
 )
 from flowforge_engine.config import EngineSettings
+from flowforge_engine.dispatcher import Dispatcher
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Handlers
 from flowforge_engine.main import run_engine
 from flowforge_engine.orchestrator import Orchestrator
 from flowforge_engine.storage import Loop, Storage
+from flowforge_engine.stream import TaskStream
 from flowforge_engine.worker import Claim, Worker
 from flowforge_shared.runs import load_execution
 
@@ -246,12 +248,30 @@ class Parts:
     ) -> None:
         self.storage = Storage(database, settings)
         self.orchestrator = Orchestrator(self.storage, handlers)
-        self.worker = Worker(self.storage, handlers, Loop("worker", self.storage, asyncio.Event()))
+        owner = uuid4()
+        self.stream = TaskStream(settings, owner)
+        self.dispatcher = Dispatcher(self.storage, self.stream)
+        loop = Loop("worker", self.storage, asyncio.Event())
+        self.worker = Worker(self.storage, handlers, loop, self.stream, owner)
+
+    async def next_claim(self) -> Claim | None:
+        """Claim what the dispatcher would send first, without the way through Redis."""
+        waiting = await self.dispatcher.find()
+        return await self.worker.claim(waiting[0].message) if waiting else None
 
     async def claim(self) -> Claim:
-        claim = await self.worker.claim()
+        claim = await self.next_claim()
         assert claim
         return claim
+
+    async def deliver(self) -> None:
+        """Send what is ready through Redis, and let the worker begin with it."""
+        while not self.worker._tasks:
+            await self.dispatcher.work()
+            await self.worker.work()
+
+    async def close(self) -> None:
+        await self.stream.close()
 
     async def complete(self, *nodes: str) -> None:
         """Execute exactly these steps, in this order."""

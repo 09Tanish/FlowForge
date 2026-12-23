@@ -4,10 +4,10 @@ from pathlib import Path
 
 from pydantic import Field
 
-from flowforge_shared.config import Settings
+from flowforge_shared.redis import RedisSettings
 
 
-class EngineSettings(Settings):
+class EngineSettings(RedisSettings):
     # Steps that are executed at the same time.
     engine_concurrency: int = Field(default=4, ge=1, le=64)
     # The pause when there is nothing to do.
@@ -20,5 +20,16 @@ class EngineSettings(Settings):
     # The largest output of one port, and the largest total input of one step.
     engine_max_data_bytes: int = Field(default=1024 * 1024, ge=1024, le=64 * 1024 * 1024)
     engine_shutdown_seconds: float = Field(default=10.0, ge=0, le=300)
+    # The Redis stream. Installations that share a Redis server need different names.
+    engine_stream: str = Field(default="flowforge:steps", pattern=r"^[A-Za-z0-9:_-]{1,200}$")
+    # Steps that are sent to Redis with one command.
+    engine_dispatch_batch: int = Field(default=20, ge=1, le=1000)
+    # Steps that may wait in Redis for a place. All others wait in PostgreSQL, where a new run
+    # doesn't have to queue behind them.
+    engine_dispatch_backlog: int = Field(default=20, ge=1, le=100_000)
+    # A step that nobody claimed is sent again after this time.
+    engine_reconcile_seconds: float = Field(default=30.0, ge=0.1, le=3600)
+    # A message that its receiver neither used nor refused goes to another one after this time.
+    engine_redelivery_seconds: float = Field(default=10.0, ge=0.1, le=3600)
     # Touched while the engine works, for the health check of its container.
     engine_health_directory: Path | None = None

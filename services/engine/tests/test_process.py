@@ -11,11 +11,13 @@ from flowforge_engine.main import run_engine
 from flowforge_engine.storage import Cache
 
 
-def test_healthy_means_that_both_loops_worked_lately(tmp_path: Path) -> None:
+def test_healthy_means_that_all_loops_worked_lately(tmp_path: Path) -> None:
     assert not is_healthy(tmp_path)
     (tmp_path / "worker").touch()
     assert not is_healthy(tmp_path)
     (tmp_path / "orchestrator").touch()
+    assert not is_healthy(tmp_path)
+    (tmp_path / "dispatcher").touch()
     assert is_healthy(tmp_path)
     old = time.time() - MAX_AGE_SECONDS - 1
     os.utime(tmp_path / "worker", (old, old))
@@ -48,6 +50,9 @@ def settings(tmp_path: Path) -> EngineSettings:
         postgres_user="user",
         postgres_password="hidden-password",
         postgres_db="db",
+        redis_host="127.0.0.1",
+        redis_port=1,
+        redis_password="hidden-password",
         engine_health_directory=tmp_path,
         engine_poll_seconds=0.01,
     )
@@ -66,5 +71,7 @@ async def test_without_a_database_the_engine_waits_and_can_be_stopped(
     async with asyncio.timeout(2):  # Although the loops are in the middle of a pause.
         await running
     # Each loop says it once, and not again for every attempt.
+    # The dispatcher asks PostgreSQL first, so Redis isn't mentioned.
     assert caplog.text.count("PostgreSQL did not answer") == 2
+    assert "Redis did not" not in caplog.text
     assert "hidden-password" not in caplog.text

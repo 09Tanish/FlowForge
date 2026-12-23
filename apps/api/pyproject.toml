@@ -9,7 +9,6 @@ dependencies = [
     "flowforge-core",
     "flowforge-shared",
     "pydantic>=2.14,<3",
-    "redis>=8.2,<9",
     "sqlalchemy[asyncio]>=2.1,<2.2",
     "uvicorn>=0.58,<0.59",
 ]

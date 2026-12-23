@@ -6,17 +6,14 @@ from typing import Annotated
 from pydantic import Field, field_validator
 from pydantic_settings import NoDecode
 
-from flowforge_shared.config import Password, Port, Settings
+from flowforge_shared.config import Port
+from flowforge_shared.redis import RedisSettings
 
 
-class ApiSettings(Settings):
+class ApiSettings(RedisSettings):
     api_host: str = "127.0.0.1"
     api_port: Port = 8000
     cors_origins: Annotated[tuple[str, ...], NoDecode] = ()
-
-    redis_host: str = Field(min_length=1)
-    redis_port: Port = 6379
-    redis_password: Password
 
     shutdown_timeout_seconds: int = Field(default=10, ge=1, le=300)
 

@@ -102,7 +102,7 @@ async def test_cancelling_at_the_same_time(
         del parts.worker._tasks[claim]
         await parts.worker.record(claim, {"main": "late"}, None)
         assert not await parts.orchestrator.end_next_lost_attempt()
-        assert await parts.worker.claim() is None
+        assert await parts.next_claim() is None
         assert await runs.finish(run_id) == "cancelled"
         assert set(await runs.outputs(run_id)) == {"start"}
         ((outcome,),) = await runs.rows(
@@ -190,7 +190,7 @@ async def test_three_starts_at_most_in_a_row(runs: Runs, engine_settings: Engine
         claims.append(await parts.claim())
     await expire(runs)
     assert await parts.orchestrator.end_next_lost_attempt()
-    assert await parts.worker.claim() is None
+    assert await parts.next_claim() is None
     before = await runs.rows("SELECT * FROM run_events ORDER BY sequence")
     for late in claims[:2]:
         await parts.worker.record(late, {"main": "late"}, None)
