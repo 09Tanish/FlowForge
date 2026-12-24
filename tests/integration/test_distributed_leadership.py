@@ -128,11 +128,12 @@ async def test_the_connection_is_ended_by_postgresql(
     engine_settings: EngineSettings, runs: Runs
 ) -> None:
     """Such as by a restart, or by an administrator. The process notices it at once."""
-    candidate = Candidate(engine_settings)
+    patient = engine_settings.model_copy(update={"engine_leader_seconds": 6})
+    candidate = Candidate(patient)
     await runs.wait(lambda: asyncio.sleep(0, candidate.is_active))
     ended = "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'flowforge-leadership'"  # noqa: E501
     await runs.rows(ended)
-    async with asyncio.timeout(0.3):  # Sooner than the next regular check.
+    async with asyncio.timeout(1):  # The next regular check is after two seconds.
         await candidate.terms[0].over.wait()
     await runs.wait(lambda: asyncio.sleep(0, len(candidate.terms) == 2 and candidate.is_active))
     assert await number(runs, HOLDERS) == 1

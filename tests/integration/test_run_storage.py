@@ -329,6 +329,11 @@ async def test_what_cannot_be_caught_up_is_loaded_completely(
         )
         await connection.execute(query, {"id": run.id})
     assert await current(first, run.plan) == complete
+    async with run.engine.begin() as connection:
+        await connection.execute(
+            text("DELETE FROM run_events WHERE sequence = 2 AND run_id = :id"), {"id": run.id}
+        )
+    assert await current(first, run.plan) == complete  # One in the middle is missing.
 
 
 async def test_events_need_the_data_that_belongs_to_them(run: Saved) -> None:

@@ -16,6 +16,7 @@ from uuid import UUID
 import pytest
 from engines import Parts, Runs, chain, expire, node, replacing, running, workflow
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from flowforge_core.planning import StepSucceeded
 from flowforge_core.states import ExecutionError
@@ -161,6 +162,25 @@ async def test_the_connection_breaks_while_a_result_is_saved(
         "s00000": ("succeeded", 1),
         "s00001": ("ready", 0),
     }
+    await parts.complete("s00001")
+    assert await runs.finish(run_id) == "succeeded"
+    assert (await runs.outputs(run_id))["s00001"] == {"kept": True}
+
+
+async def test_what_was_rolled_back_is_not_remembered(
+    runs: Runs, engine_settings: EngineSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next event gets the same number, but another process may save a different one."""
+    parts = Parts(runs.database, engine_settings)
+    other = Parts(runs.database, engine_settings)
+    run_id, claim = await prepare(runs, parts, length=2)
+    with failing_once(monkeypatch, runs, committed=False, error=None), pytest.raises(DBAPIError):
+        await parts.worker.record(claim, {"main": 1}, None)
+    await expire(runs)
+    assert await other.orchestrator.end_next_lost_attempt()
+    again = await parts.claim()
+    assert (again.node, again.attempt) == ("s00000", 2)
+    await parts.worker._handle(again)
     await parts.complete("s00001")
     assert await runs.finish(run_id) == "succeeded"
     assert (await runs.outputs(run_id))["s00001"] == {"kept": True}

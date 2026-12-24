@@ -125,6 +125,47 @@ async def test_it_ends_in_time_during_an_outage(  # noqa: PLR0913 - three ways t
     assert await runs.finish(run_id) == "succeeded"
 
 
+async def test_an_idle_worker_ends_in_time_when_postgresql_hangs(
+    cluster: Cluster, runs: Runs, postgres_gate: Gate
+) -> None:
+    """It has open connections. So its goodbye doesn't fail, but hangs."""
+    await cluster.orchestrator()
+    worker = await cluster.worker(
+        "worker",
+        POSTGRES_PORT=str(postgres_gate.port),
+        DEPENDENCY_TIMEOUT_SECONDS="0.5",
+        ENGINE_HEARTBEAT_SECONDS="60",
+    )
+    assert await runs.finish(await runs.submit(fan_out(10))) == "succeeded"
+    postgres_gate.freeze()
+    assert await timed_stop(worker) < 3
+    assert worker.last["shutdown"] == "graceful"
+
+
+async def test_results_that_cannot_be_saved_do_not_delay_the_end(
+    cluster: Cluster, runs: Runs, postgres_gate: Gate
+) -> None:
+    """As by default, the lease is longer than the time to stop. So it still tries to save them."""
+    await cluster.orchestrator()
+    worker = await cluster.worker(
+        "worker",
+        POSTGRES_PORT=str(postgres_gate.port),
+        DEPENDENCY_TIMEOUT_SECONDS="0.5",
+        ENGINE_LEASE_SECONDS="60",
+        ENGINE_SHUTDOWN_SECONDS="1",
+        HANDLER_SECONDS="0.3",
+    )
+    run_id = await runs.submit(fan_out(20))
+    await eventually(lambda: cluster.executions.total() >= 4)
+    postgres_gate.freeze()
+    # Waiting until the connections have ended would take two more seconds.
+    assert await timed_stop(worker) < 3
+    assert worker.last["shutdown"] == "steps_left"
+    await runs.rows("UPDATE step_attempts SET lease_expires_at = now() WHERE outcome IS NULL")
+    await cluster.worker("next")
+    assert await runs.finish(run_id) == "succeeded"
+
+
 async def test_an_orchestrator_stops_in_time_during_an_outage(
     cluster: Cluster, runs: Runs, postgres_gate: Gate
 ) -> None:
