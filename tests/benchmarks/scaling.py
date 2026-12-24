@@ -55,6 +55,7 @@ def mixed(steps: int) -> dict[str, Any]:
 # The name, how many runs, their shape, the steps of each, and how long a node works.
 LOADS: dict[str, tuple[int, str, int, float]] = {
     "one chain of 100": (1, "linear", 100, 0),
+    "one chain of 400": (1, "linear", 400, 0),
     "one fan-out of 1000": (1, "fan-out", 1000, 0),
     "one wide join of 500": (1, "wide join", 500, 0),
     "one with 100 branches": (1, "branching", 501, 0),
