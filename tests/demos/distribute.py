@@ -129,6 +129,7 @@ def show_shares(counted: Counter[str]) -> None:
 
 def verify(run_ids: list[str], steps: int, *, state: str = "succeeded") -> Counter[str]:
     """Check what must hold after every run, and return how its attempts ended."""
+    print("Runs: " + ", ".join(f"`{run_id}`" for run_id in run_ids) + "\n")
     outcomes: Counter[str] = Counter()
     ordered = True
     for run_id in run_ids:
@@ -207,7 +208,6 @@ def many_runs() -> None:
         most = max(most, operations()["runs"]["running"])
     record.note(f"all ended, up to {most} were in progress at the same time")
     record.show()
-    print("Runs: " + ", ".join(f"`{run_id}`" for run_id in run_ids) + "\n")
     show_shares(shares(*run_ids))
     outcomes = verify(run_ids, 4 * (6 + 12 + 5))
     check("several runs were in progress at the same time", most >= 4)

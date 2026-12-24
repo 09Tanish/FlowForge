@@ -32,7 +32,9 @@ from sqlalchemy import event, text  # noqa: E402
 
 from flowforge_api.config import ApiSettings  # noqa: E402
 from flowforge_api.main import create_app  # noqa: E402
+from flowforge_engine.config import EngineSettings  # noqa: E402
 
+HAS_ROLES = "engine_role" in EngineSettings.model_fields  # Since Phase 2B.
 TICKS = os.sysconf("SC_CLK_TCK")
 WATCHED = """
     SELECT count(*), count(*) FILTER (WHERE wait_event_type = 'Lock'),
@@ -126,19 +128,24 @@ async def ended(runs: Runs, ids: list[str]) -> None:
 
 
 async def idle(runs: Runs) -> None:
-    running = Engine(await spawn())
-    await asyncio.sleep(3)
+    """What it costs to wait for work, for each process."""
     count = "SELECT xact_commit FROM pg_stat_database WHERE datname = current_database()"
-    cpu = running.cpu()
-    ((before,),) = await runs.rows(count)
-    await asyncio.sleep(20)
-    ((after,),) = await runs.rows(count)
-    print(
-        f"idle: {(after - before) / 20:.1f} transactions per second, "
-        f"{(running.cpu() - cpu) / 20:.1%} CPU, {running.memory()} MiB"
-    )
-    running.process.terminate()
-    await running.process.wait()
+    for workers in (1, 4) if HAS_ROLES else (0,):
+        roles = ["orchestrator", *["worker"] * workers] if HAS_ROLES else ["all"]
+        engines = [Engine(await spawn(engine_role=role)) for role in roles]
+        await asyncio.sleep(3)
+        cpu = [one.cpu() for one in engines]
+        ((before,),) = await runs.rows(count)
+        await asyncio.sleep(20)
+        ((after,),) = await runs.rows(count)
+        shown = ", ".join(
+            f"{role} {(one.cpu() - used) / 20:.1%} CPU and {one.memory()} MiB"
+            for role, one, used in zip(roles, engines, cpu, strict=True)
+        )
+        print(f"idle: {(after - before) / 20:.1f} transactions per second, {shown}", flush=True)
+        for one in engines:
+            one.process.terminate()
+            await one.process.wait()
 
 
 async def together(runs: Runs) -> None:
@@ -170,7 +177,7 @@ async def together(runs: Runs) -> None:
 
 
 async def processes(runs: Runs) -> None:
-    """Not supported before Phase 2. This only shows what several workers could bring."""
+    """Several engines with both roles each. scaling.py measures separate workers."""
     for amount, size in ((40, 50), (1, 2000)):
         for number in (1, 2, 4):
             workflow_id = await published(runs.api, shape("fan-out", size))

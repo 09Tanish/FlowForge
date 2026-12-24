@@ -10,7 +10,7 @@ import os
 import statistics
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -32,7 +32,7 @@ from flowforge_engine.config import EngineSettings  # noqa: E402
 from flowforge_engine.dispatcher import Dispatcher  # noqa: E402
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers, Task  # noqa: E402
 from flowforge_engine.main import run_engine  # noqa: E402
-from flowforge_engine.storage import Storage  # noqa: E402
+from flowforge_engine.monitoring import Monitor  # noqa: E402
 from flowforge_engine.stream import READ_SECONDS, TaskStream  # noqa: E402
 from flowforge_engine.worker import Worker  # noqa: E402
 from flowforge_shared.redis import create_redis, ping_redis  # noqa: E402
@@ -46,7 +46,7 @@ class Watch:
     def __init__(self) -> None:
         self.times: dict[str, dict[Key, float]] = defaultdict(dict)
         self.parts: dict[str, list[float]] = defaultdict(list)
-        self.storage: Storage | None = None
+        self.monitors: set[Monitor] = set()  # Of the dispatcher and of the worker.
         self.backlog = 0
         self.reading = asyncio.Event()  # Without it messages stay in the stream.
         self.reading.set()
@@ -74,8 +74,12 @@ class Watch:
             self._note("received", [d.message for d in result if d.message])
             return result
 
+        async def timed_find(this: Dispatcher) -> Any:
+            self.monitors.add(this.storage.monitor)
+            return await timed("Looking for steps", find(this))
+
         async def timed_claim(this: Worker, message: Any) -> Any:
-            self.storage = this.storage
+            self.monitors.add(this.storage.monitor)
             result = await timed("Claim", claim(this, message))
             if result:
                 self._note("claimed", [message])
@@ -84,7 +88,7 @@ class Watch:
         TaskStream.submit = timed_submit  # type: ignore[method-assign]
         TaskStream.read = timed_read  # type: ignore[method-assign]
         Worker.claim = timed_claim  # type: ignore[method-assign]
-        Dispatcher.find = lambda this: timed("Looking for steps", find(this))  # type: ignore[method-assign,assignment,return-value]
+        Dispatcher.find = timed_find  # type: ignore[method-assign]
         Dispatcher.record = lambda this, m: timed("Saving the time of sending", record(this, m))  # type: ignore[method-assign,assignment,return-value]
         TaskStream.acknowledge = lambda this, d: timed("Acknowledging", acknowledge(this, d))  # type: ignore[method-assign,assignment,return-value]
 
@@ -97,6 +101,7 @@ class Watch:
     def reset(self) -> None:
         self.times.clear()
         self.parts.clear()
+        self.monitors.clear()
         self.backlog = 0
 
 
@@ -227,8 +232,7 @@ async def duplicates(runs: Runs, redis: Redis, watch: Watch) -> None:
         run_id = await runs.submit(body)
         async with Engine(EngineSettings(engine_reconcile_seconds=interval), slow(seconds)):
             assert await runs.finish(run_id, seconds=120) == "succeeded"
-        assert watch.storage
-        counts = watch.storage.monitor.summary()
+        counts = sum((Counter(monitor.summary()) for monitor in watch.monitors), Counter[str]())
         refused = sum(n for what, n in counts.items() if what.startswith("claim_refused"))
         print(
             f"| {name} | {counts['claim_accepted']} | {counts['message_sent.first']} | "

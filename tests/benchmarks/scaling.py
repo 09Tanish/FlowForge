@@ -79,6 +79,12 @@ def cpu_of(service: str) -> float:
     return int(text) / 1e9
 
 
+def machine() -> tuple[int, int]:
+    """The busy time and all time of the processors, whatever used them."""
+    times = [int(value) for value in Path("/proc/stat").read_text().split("\n")[0].split()[1:9]]
+    return sum(times) - times[3] - times[4], sum(times)
+
+
 class Watch:
     """Samples what is only visible while it happens."""
 
@@ -115,18 +121,36 @@ def spawn(role: str, seconds: float, output: Any) -> subprocess.Popen[bytes]:
     )
 
 
+async def started(processes: list[load.Engine]) -> None:
+    """Starting Python needs a second of a processor for each process. Then they only wait."""
+    used, before = [process.cpu() for process in processes], [-1.0] * len(processes)
+    while min(used) < 0.3 or any(a - b > 0.05 for a, b in zip(used, before, strict=True)):
+        await asyncio.sleep(0.5)
+        used, before = [process.cpu() for process in processes], used
+
+
 async def measure(runs: Runs, redis: Redis, name: str, workers: int) -> dict[str, Any]:
     amount, kind, size, seconds = LOADS[name]
     body = mixed(size) if kind == "mixed" else shape(kind, size)
     workflow_id = await published(runs.api, body)
     ids = [(await start(runs.api, workflow_id))["id"] for _ in range(amount)]
     keys = {"ids": [UUID(run_id) for run_id in ids]}
-    await runs.rows("SELECT /* benchmark */ pg_stat_statements_reset()")
+    # No engine looks at a cancelled run. So all of them begin when every process waits for work.
+    await runs.rows(
+        "UPDATE runs SET state = 'cancelled', finished_at = now() WHERE id = ANY(:ids)", **keys
+    )
     watch = Watch(runs, redis)
-    before = {service: cpu_of(service) for service in ("postgres", "redis")}
     with tempfile.TemporaryFile() as output:
         roles = ["worker"] * workers + (["orchestrator"] if HAS_ROLES else [])
         processes = [load.Engine(spawn(role, seconds, output)) for role in roles]  # type: ignore[arg-type]
+        await started(processes)
+        await runs.rows("SELECT /* benchmark */ pg_stat_statements_reset()")
+        before = {service: cpu_of(service) for service in ("postgres", "redis")}
+        cpu_before = [process.cpu() for process in processes]
+        busy, everything = machine()
+        await runs.rows(
+            "UPDATE runs SET state = 'pending', finished_at = NULL WHERE id = ANY(:ids)", **keys
+        )
         watching = asyncio.create_task(watch())
         ending = asyncio.create_task(load.ended(runs, ids))
         while not ending.done():
@@ -134,7 +158,10 @@ async def measure(runs: Runs, redis: Redis, name: str, workers: int) -> dict[str
             await asyncio.wait([ending], timeout=1)
         watching.cancel()
         used = {service: cpu_of(service) - cpu for service, cpu in before.items()}
-        engine_cpu = [process.cpu() for process in processes]
+        engine_cpu = [p.cpu() - cpu for p, cpu in zip(processes, cpu_before, strict=True)]
+        busy, everything = (
+            after - b for after, b in zip(machine(), (busy, everything), strict=True)
+        )
         memory = [process.memory() for process in processes]
         for process in processes:
             process.process.terminate()
@@ -145,7 +172,7 @@ async def measure(runs: Runs, redis: Redis, name: str, workers: int) -> dict[str
     counts: Counter[str] = Counter()
     for entry in entries:
         counts.update(entry.get("counts", {}))
-    # From the first claim to the last result. Starting the processes doesn't count.
+    # From the first claim to the last result.
     ((took, steps, repeated),) = await runs.rows(
         "SELECT extract(epoch FROM max(finished_at) - min(started_at))::float, count(*), "
         "count(*) FILTER (WHERE attempt > 1) FROM step_attempts WHERE run_id = ANY(:ids)",
@@ -188,8 +215,10 @@ async def measure(runs: Runs, redis: Redis, name: str, workers: int) -> dict[str
         "backlog": max(watch.backlog),
         "connections": max(watch.open),
         "engine_cores": sum(engine_cpu) / whole,
+        "orchestrator_cores": engine_cpu[-1] / whole if HAS_ROLES else None,
         "postgres_cores": used["postgres"] / whole,
         "redis_cores": used["redis"] / whole,
+        "machine_busy": busy / everything,
         "memory_mib": max(memory),
         "utilization": sum(processing) / (whole * workers * PLACES),
         "sent_again": counts["message_sent.again"],
