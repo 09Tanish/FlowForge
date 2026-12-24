@@ -6,9 +6,10 @@ They can run in one process or in many. Either way they only meet in PostgreSQL 
 import asyncio
 import logging
 import signal
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from importlib.metadata import version
 from time import monotonic
+from typing import Any
 from uuid import uuid4
 
 from flowforge_engine.config import EngineSettings
@@ -77,6 +78,7 @@ async def run_orchestrator(
                 Loop("dispatcher", storage, term.over, storage.dispatch): dispatcher.work,
                 listener: lambda: listener.unless_stopping(dispatcher.listen()),
             },
+            limit,
         )
 
     leadership = Leadership(settings, stopping, lead)
@@ -95,7 +97,6 @@ async def run_orchestrator(
         await loop.run(lead_or_wait)
     finally:
         waking.cancel()
-        limit = settings.dependency_timeout_seconds
         await asyncio.gather(
             _close("leadership", leadership.close(), limit),
             _close("redis", stream.close(), limit),
@@ -105,9 +106,13 @@ async def run_orchestrator(
 
 
 async def _run_while_active(
-    term: Term, loops: Mapping[Loop, Callable[[], Awaitable[bool | None]]]
+    term: Term, loops: Mapping[Loop, Callable[[], Awaitable[bool | None]]], limit: float
 ) -> None:
-    """They only share what is in PostgreSQL. If Redis hangs, only sending and listening wait."""
+    """They only share what is in PostgreSQL. If Redis hangs, only sending and listening wait.
+
+    At the end, each may finish what it is doing within the time limit. What is cancelled then was
+    saved completely or not at all.
+    """
 
     async def run(loop: Loop, work: Callable[[], Awaitable[bool | None]]) -> None:
         async def work_if_active() -> bool:
@@ -115,11 +120,13 @@ async def _run_while_active(
 
         await loop.run(work_if_active)
 
-    waking = asyncio.create_task(_wake_at_the_end(term.over, loops))
-    try:
-        await asyncio.gather(*(run(loop, work) for loop, work in loops.items()))
-    finally:
-        waking.cancel()
+    working = [asyncio.create_task(run(loop, work)) for loop, work in loops.items()]
+    ending = asyncio.create_task(_wake_at_the_end(term.over, loops))
+    await asyncio.wait([*working, ending], return_when=asyncio.FIRST_COMPLETED)
+    done, late = await asyncio.wait(working, timeout=limit)
+    for task in (ending, *late):
+        task.cancel()
+    await asyncio.gather(*done)  # Raises what no loop should have raised.
 
 
 async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers) -> None:
@@ -153,7 +160,6 @@ async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers
         logger.info("Stopping, without taking new steps", extra=about | {"steps": worker.busy})
         await asyncio.wait([working], timeout=limit)
         working.cancel()  # A claim that hangs. If it was saved after all, its lease ends.
-        await asyncio.gather(working, return_exceptions=True)
         await _close("stream", stream.leave(), limit)
         unfinished = await worker.finish(deadline - monotonic())
         outcome = "steps_left" if unfinished else "graceful"
@@ -163,7 +169,6 @@ async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers
     finally:
         for task in background:
             task.cancel()
-        await asyncio.gather(*background, return_exceptions=True)
         await _close("registry", registration.say_goodbye(), limit)
         await asyncio.gather(
             _close("redis", stream.close(), limit), _close("postgres", database.dispose(), limit)
@@ -178,12 +183,19 @@ async def _wake_at_the_end(stopping: asyncio.Event, loops: Iterable[Loop]) -> No
         loop.wake.set()
 
 
-async def _close(name: str, closing: Awaitable[None], limit: float) -> None:
-    try:
-        async with asyncio.timeout(limit):
-            await closing
-    except Exception:
-        logger.exception("Not closed cleanly", extra={"dependency": name})
+async def _close(name: str, closing: Coroutine[Any, Any, None], limit: float) -> None:
+    """Try to close something, but go on after the time limit in any case.
+
+    SQLAlchemy waits up to two more seconds for a connection when its statement is cancelled. That
+    must not add up, so nobody waits for the cancelling here. asyncio.run does it once for all.
+    """
+    task = asyncio.create_task(closing)
+    await asyncio.wait([task], timeout=limit)
+    if not task.done():
+        task.cancel()
+        logger.error("Not closed in time", extra={"dependency": name})
+    elif error := task.exception():
+        logger.error("Not closed cleanly", exc_info=error, extra={"dependency": name})
 
 
 async def run_until_signal(settings: EngineSettings, handlers: Handlers = BUILTIN_HANDLERS) -> None:

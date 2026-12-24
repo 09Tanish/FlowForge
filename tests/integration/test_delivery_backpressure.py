@@ -63,7 +63,7 @@ async def test_the_backlog_is_limited_and_shared_fairly(
     while await parts.dispatcher.work():
         pass
     assert [step for _, step in await waiting_in(own_redis, settings)] == [
-        f"p{number:04}" for number in range(10)
+        f"s{number:05}" for number in range(10)
     ]
     # Small runs come later. As soon as there is room, it is theirs.
     small = await begin(parts, runs, fan_out(1), 6)
@@ -107,7 +107,7 @@ async def test_a_large_run_beside_many_small_ones(
 
     large = await runs.submit(fan_out(600))
     async with running(engine_settings, replacing(slow)):
-        await runs.wait_for_step(large, "p0010", "succeeded")
+        await runs.wait_for_step(large, "s00010", "succeeded")
         workflow_id = await published(runs.api, chain(2))
         small = [str((await start(runs.api, workflow_id))["id"]) for _ in range(20)]
         for run_id in small:
@@ -256,12 +256,12 @@ async def test_bookkeeping_never_waits_for_a_lock(
     await begin(parts, runs, fan_out(3))
     messages = [step.message for step in await parts.dispatcher.find()]
     async with runs.database.begin() as other:
-        await other.exec_driver_sql("SELECT 1 FROM steps WHERE node_id = 'p0001' FOR UPDATE")
+        await other.exec_driver_sql("SELECT 1 FROM steps WHERE node_id = 's00001' FOR UPDATE")
         async with asyncio.timeout(0.5):
             await parts.dispatcher.record(messages)
     sent = "SELECT node_id FROM steps WHERE dispatched_at IS NOT NULL AND state = 'ready'"
-    assert sorted(await runs.rows(sent)) == [("p0000",), ("p0002",)]
-    assert [step.message.node_id for step in await parts.dispatcher.find()] == ["p0001"]
+    assert sorted(await runs.rows(sent)) == [("s00000",), ("s00002",)]
+    assert [step.message.node_id for step in await parts.dispatcher.find()] == ["s00001"]
 
 
 async def test_names_of_old_consumers_are_removed(

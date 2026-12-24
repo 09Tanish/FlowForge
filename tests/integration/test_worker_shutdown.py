@@ -116,8 +116,9 @@ async def test_it_ends_in_time_during_an_outage(  # noqa: PLR0913 - three ways t
     for gate in gates.get(missing, [postgres_gate, redis_gate]):
         gate.close() if how == "closed" else gate.freeze()
     await asyncio.sleep(0.2)
-    # One second for the steps, and at most half a second for each part around it.
-    assert await timed_stop(worker) < 4.5
+    # One second for the steps, half a second each for the registry and for closing, and two
+    # seconds that SQLAlchemy waits for connections that hang. The rest is for a busy machine.
+    assert await timed_stop(worker) < 5.5
     for gate in (postgres_gate, redis_gate):
         gate.open()
     await cluster.worker("next", REDIS_PORT=str(redis_gate.target))
@@ -128,11 +129,12 @@ async def test_an_orchestrator_stops_in_time_during_an_outage(
     cluster: Cluster, runs: Runs, postgres_gate: Gate
 ) -> None:
     orchestrator = await cluster.orchestrator(
-        POSTGRES_PORT=str(postgres_gate.port), DATABASE_TIMEOUT_SECONDS="1"
+        POSTGRES_PORT=str(postgres_gate.port), DEPENDENCY_TIMEOUT_SECONDS="0.5"
     )
     await orchestrator.until("Became the active orchestrator")
     run_id = await runs.submit(chain(1))
     postgres_gate.freeze()
+    # A pass in progress could take ten seconds, and is cut off after half a second.
     assert await timed_stop(orchestrator) < 5
     postgres_gate.open()
     await cluster.orchestrator("next")

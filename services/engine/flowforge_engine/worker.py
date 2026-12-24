@@ -192,8 +192,7 @@ class Worker:
             return 0
         _, unfinished = await asyncio.wait(self._tasks.values(), timeout=max(0, seconds))
         for task in unfinished:
-            task.cancel()
-        await asyncio.gather(*unfinished, return_exceptions=True)
+            task.cancel()  # Without waiting: ending a connection that hangs takes seconds.
         if unfinished:
             logger.warning("Stopped during steps", extra={"steps": len(unfinished)})
         return len(unfinished)

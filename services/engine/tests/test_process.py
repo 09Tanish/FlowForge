@@ -24,6 +24,18 @@ def test_healthy_means_that_all_loops_worked_lately(tmp_path: Path) -> None:
     assert not is_healthy(tmp_path)
 
 
+def test_each_role_only_answers_for_its_own_parts(tmp_path: Path) -> None:
+    (tmp_path / "worker").touch()
+    assert is_healthy(tmp_path, "worker")
+    assert not is_healthy(tmp_path, "orchestrator")
+    (tmp_path / "orchestrator").touch()
+    assert not is_healthy(tmp_path, "orchestrator")
+    (tmp_path / "dispatcher").touch()
+    (tmp_path / "worker").unlink()
+    assert is_healthy(tmp_path, "orchestrator")
+    assert not is_healthy(tmp_path, "worker")
+
+
 def test_the_cache_drops_what_was_not_used_for_longest() -> None:
     cache: Cache[str, str] = Cache(max_steps=10)
     cache.put("a", "A", 4)
