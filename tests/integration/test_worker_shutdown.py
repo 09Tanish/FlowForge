@@ -54,7 +54,10 @@ async def test_steps_that_take_too_long_are_left_to_their_leases(
     cluster: Cluster, runs: Runs
 ) -> None:
     await cluster.orchestrator()
-    worker = await cluster.worker("worker", "slow", ENGINE_SHUTDOWN_SECONDS="0.5")
+    # The lease is longer than stopping may take, so that the step is surely still as it was left.
+    worker = await cluster.worker(
+        "worker", "slow", ENGINE_SHUTDOWN_SECONDS="0.5", ENGINE_LEASE_SECONDS="5"
+    )
     run_id = await runs.submit(chain(2))
     await runs.wait_for_step(run_id, "s00000", "running")
     assert await timed_stop(worker) < 3
