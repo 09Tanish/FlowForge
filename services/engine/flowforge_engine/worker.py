@@ -214,13 +214,13 @@ class Worker:
             if run is None:
                 raise ClaimRefusedError(await _why_not(session, message))
             with blaming(run_id):
-                saved = await load_locked_run(session, run_id, self.storage.states.get)
+                plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
+                saved = await load_locked_run(session, run_id, self.storage.states.get, plan)
                 step = saved.execution.steps[node]
             # Again, because the step may have changed while this waited for the lock.
             if step.state is not StepState.READY or step.attempt != attempt - 1:
                 raise ClaimRefusedError(await _why_not(session, message))
             with blaming(run_id):
-                plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                 lease = Lease(self.owner, settings.engine_lease_seconds)
                 event = StepStarted(node, attempt)
                 _, saved = await save_event(session, plan, saved, event, lease=lease)
@@ -402,7 +402,7 @@ class Worker:
             else StepSucceeded(claim.node, claim.attempt, frozenset(outputs))
         )
         async with self.storage.transaction() as session:
-            saved = await lock_run(session, claim.run_id, self.storage.states.get)
+            saved = await lock_run(session, claim.run_id, self.storage.states.get, claim.plan)
             decision, saved = await save_event(
                 session, claim.plan, saved, event, outputs=outputs, failure=failure
             )
