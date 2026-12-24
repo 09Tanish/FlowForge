@@ -1,13 +1,14 @@
 # Execution leases
 
-A lease says for how long an attempt belongs to an engine. It is how FlowForge notices that an engine disappeared.
+A lease says for how long an attempt belongs to a worker. It is how FlowForge notices that a worker disappeared, and **the only thing that decides
+about it**. [Heartbeats](worker-heartbeats.md) don't.
 
 ## In `step_attempts`
 
 | Column | Meaning |
 | --- | --- |
 | `attempt` | The number of the attempt. **It decides which result counts.** |
-| `lease_owner` | Random ID of the engine process that claimed it |
+| `lease_owner` | Random ID of the worker process that claimed it. The [registry](worker-registry.md) has it too. |
 | `lease_expires_at` | When others may give it up |
 | `started_at` | When it was claimed |
 
@@ -20,7 +21,7 @@ stateDiagram-v2
   [*] --> Held: claimed, 30 seconds
   Held --> Held: renewed every 10 seconds
   Held --> Ended: result saved, or run cancelled
-  Held --> Expired: engine gone
+  Held --> Expired: worker gone
   Expired --> Ended: a late result, if nobody took over
   Expired --> Lost: the orchestrator gives it up
   Lost --> [*]
@@ -38,7 +39,7 @@ stateDiagram-v2
 
 ## Fencing
 
-An engine can stop for a minute, for example because its machine sleeps, and then continue as if nothing had
+A worker can stop for a minute, for example because its machine sleeps, and then continue as if nothing had
 happened. Its lease is over, and another attempt may be running or finished. The attempt number protects the
 newer one:
 
@@ -52,5 +53,5 @@ The check happens under the lock of the run, together with saving the result. Th
 
 ## Choosing the duration
 
-A short lease continues sooner after a crash. A lease that is too short lets steps get lost although the engine is
+A short lease continues sooner after a crash. A lease that is too short lets steps get lost although the worker is
 only slow. 30 seconds survive two missed renewals. The limits are 1 second and 1 hour.

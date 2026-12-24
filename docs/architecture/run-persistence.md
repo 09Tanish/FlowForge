@@ -18,8 +18,8 @@ itself. This also happens in runs with random successes, failures and lost worke
 ## Only what changed is written
 
 An event updates the steps that it changes, and no others. A test compares the internal row versions of
-PostgreSQL to prove it. The core decides from the state of the whole run. The engine reads it once, and then only checks
-that [nothing has changed](execution-engine.md#the-cache). The data that steps sent is never read for a decision.
+PostgreSQL to prove it. All changes of one event are parts of one statement. The core decides from the state of the whole run. A process reads it once, and
+then only [what has changed since](execution-engine.md#the-cache). The data that steps sent is never read for a decision.
 
 The time **without** that memory, measured on 2026-12-22 in Phase 1C.1 in the development container (4 cores, PostgreSQL 17.12 in Docker, one client), for a chain
 of steps. The numbers show the growth. They aren't promises.
@@ -31,7 +31,7 @@ of steps. The numbers show the growth. They aren't promises.
 | 1,000 | 186 ms | 13 ms |
 | 10,000 | 628 ms | 41 ms |
 
-The engine therefore keeps states in memory. How long complete runs take is in the
+Each process therefore keeps states in memory. How long complete runs take is in the
 [engine benchmark](../benchmarks/phase-1c-engine.md).
 
 ## Continuing after a crash

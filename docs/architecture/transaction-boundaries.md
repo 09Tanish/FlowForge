@@ -59,13 +59,16 @@ uses `cancel_run` in the same file, which does the same for `CancelRun` without 
 
 ```mermaid
 sequenceDiagram
-  participant E as Engine
+  participant E as Worker or orchestrator
   participant R as save_event
   participant K as Core
   participant P as PostgreSQL
   E->>P: Begin, lock the run
-  E->>P: Number of the last event
-  opt It isn't the remembered one
+  E->>P: Events since the remembered one
+  opt Others have changed the run
+    E->>K: Apply their events to the remembered state
+  end
+  opt That isn't possible
     E->>P: Load states, attempts and used ports
   end
   E->>R: StepSucceeded(node, attempt, ports) and the data
@@ -78,10 +81,7 @@ sequenceDiagram
     Note over E,P: Roll back
   else Accepted
     K-->>R: Transitions
-    R->>P: Update only the steps that changed
-    R->>P: Close the attempt, insert the outputs
-    R->>P: Update the run if its state changed
-    R->>P: Insert the event
+    R->>P: One statement: the steps that changed, the attempt, the outputs, the run if its state changed, and the event
     E->>P: Commit
   end
 ```
@@ -99,7 +99,9 @@ sequenceDiagram
 | Save a result | Run | Outputs, end of the attempt, all steps it decides, the end of the run if it was the last, the event |
 | Renew a lease | The attempt | The end of the lease |
 | Give up a lost attempt | Run, then the attempt | End of the attempt with its reason, the step as ready or failed, the event |
-| Check after a start | Run | Nothing, or what `recover` completed, and `run_recovered` |
+| Check after becoming active | Run | Nothing, or what `recover` completed, and `run_recovered` |
+| [Report](worker-registry.md) of a worker | Its own row in `workers` | That row |
+| Mark silent workers and forget old ones | Those rows | Their state |
 
 | Guarantee | How |
 | --- | --- |
@@ -109,8 +111,19 @@ sequenceDiagram
 | There is one state machine | `save_event` and `cancel_run` contain no rule about states. They save what the core decided. |
 | A step is executed only after its start was saved | The engine commits `StepStarted` **before** it executes anything |
 
+## When a transaction doesn't end
+
+A process gives up every transaction after `DATABASE_TIMEOUT_SECONDS` (10) and rolls it back. If it dies, its connection closes and PostgreSQL does the
+same at once. But a process that is **frozen, or whose network is gone**, can't give up anything, and its locks would stop everybody else who needs
+the same run. So each connection has the same limit in PostgreSQL, `idle_in_transaction_session_timeout`: PostgreSQL ends the transaction, and the others
+continue. When the process comes back, it gets a new connection, and its old attempt is checked like any other late one.
+
 ## When several transactions lock
 
 A transaction locks one workflow or one run, never two of the same kind. Creating a run locks the workflow
 first, and events lock only the run, before its steps and attempts. Renewing a lease locks one attempt and nothing
-else. The dispatcher locks steps without their run, but never waits for a lock. No two of them can wait for each other.
+else. The dispatcher locks steps without their run, but never waits for a lock. Nothing that locks a run or a step also locks a row in `workers`. No two of
+them can wait for each other.
+
+The [leadership](dispatcher-ownership.md) is a lock of another kind. It belongs to a connection and not to a transaction, and nobody waits for it: who
+doesn't get it asks again later.

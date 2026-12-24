@@ -1,7 +1,7 @@
 # Crash recovery
 
-What happens if the engine or PostgreSQL stops at any moment. Failures of Redis are in the
-[failure matrix](delivery-failure-matrix.md). Everything here is tested with real processes that
+What happens to a step if the process that executes it, or PostgreSQL, stops at any moment. What several processes do then is in
+[distributed recovery](distributed-recovery.md), and failures of Redis are in the [failure matrix](delivery-failure-matrix.md). Everything here is tested with real processes that
 end themselves with `SIGKILL`, and with real containers.
 
 ## What is promised
@@ -11,28 +11,27 @@ end themselves with `SIGKILL`, and with real containers.
 | **One logical step** | A node is one step of a run, however often it is started |
 | **Several attempts** | Each start has a number. A lost attempt is followed by the next number. |
 | **One accepted result** | Exactly one attempt can end the step. Later or older results are ignored. |
-| **Outside effects may repeat** | If an engine dies during a step, nobody knows whether the node has already done something elsewhere |
+| **Outside effects may repeat** | If a worker dies during a step, nobody knows whether the node has already done something elsewhere |
 
 **FlowForge doesn't promise that a node is executed exactly once.** It promises that its result is accepted once.
 
 ## Moments of a crash
 
-| The engine dies | What is saved | What the next engine does | Node executed |
+| The worker dies | What is saved | What happens next | Node executed |
 | --- | --- | --- | --- |
-| Before the claim is committed | The step is ready | Gets its message after 10 seconds, or a new one, and claims it, attempt 1 | Once |
-| After the claim, before executing | Attempt 1 is open | Gives it up when the lease ends, attempt 2 | Once |
+| Before the claim is committed | The step is ready | Another worker gets its message after 10 seconds, or a new one, and claims it, attempt 1 | Once |
+| After the claim, before executing | Attempt 1 is open | The orchestrator gives it up when the lease ends, attempt 2 | Once |
 | During the execution | The same | The same | Possibly twice |
 | Before the result is committed | The same. No part of the result is visible. | The same | Twice |
-| After the result is committed | Step ended, next steps ready | Continues with them | Once |
+| After the result is committed | Step ended, next steps ready | Any worker continues with them | Once |
 
 ```mermaid
 sequenceDiagram
-  participant E1 as Engine
+  participant E1 as Worker
   participant P as PostgreSQL
-  participant E2 as Restarted engine
+  participant E2 as Orchestrator and another worker
   E1->>P: Commit: step running, attempt 1, lease until 12:00:30
   Note over E1: SIGKILL
-  E2->>P: Check unfinished runs once
   E2->>P: Other ready steps continue at once
   Note over E2,P: 12:00:30
   E2->>P: StepLost(attempt 1), step ready again
@@ -40,22 +39,23 @@ sequenceDiagram
   E2->>P: StepSucceeded(attempt 2)
 ```
 
-A restarted engine doesn't take over the leases of the old one, not even on the same machine. It can't
+A restarted worker doesn't take over the leases of the old one, not even on the same machine. It can't
 know whether the old process is really gone.
 
 ## Steps that must not be repeated
 
 Every handler says whether it is `repeatable`. All built-in ones are, because they only calculate. If an attempt
-of another one is lost, the step **fails** with `outcome_unknown` instead of being repeated. A person has to decide.
+of another one is lost, the step **fails** with `outcome_unknown` instead of being repeated. A person has to decide. The same happens if the orchestrator
+has no handler for the type, because then nobody can tell.
 
 ## No endless repetition
 
-A step that kills the engine every time would be repeated forever. After `ENGINE_MAX_ATTEMPTS` (3) lost attempts it
+A step that kills its worker every time would be repeated forever. After `ENGINE_MAX_ATTEMPTS` (3) lost attempts it
 fails with `recovery_limit_exceeded`.
 
 ## After a start
 
-The core checks each unfinished run once with `recover`. It refuses a state that contradicts itself, and
+When an orchestrator becomes active, the core checks each unfinished run once with `recover`. It refuses a state that contradicts itself, and
 completes steps that should have been decided. In normal operation it finds nothing, because decisions and results
 are saved together. If it does complete something, it adds the event `run_recovered`.
 
@@ -66,7 +66,7 @@ are saved together. If it does complete something, it adds the event `run_recove
   Otherwise the step is repeated.
 - An error during a commit leaves open whether it arrived. Sending the same result again is harmless: the core
   recognises the repetition.
-- The engine doesn't end. It asks again after at most 5 seconds.
+- No process ends. All of them ask again after at most 5 seconds.
 
 ## Proof
 

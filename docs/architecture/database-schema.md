@@ -1,7 +1,7 @@
 # Database schema
 
-Seven tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
-and `0003` create it. A test compares every column, constraint and index of the two. The reasons are in
+Eight tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
+to `0004` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
@@ -48,6 +48,7 @@ erDiagram
     text state
     int attempt
     timestamptz dispatched_at
+    timestamptz ready_at
   }
   step_attempts {
     uuid run_id PK, FK
@@ -76,7 +77,24 @@ erDiagram
     int attempt
     timestamptz occurred_at
   }
+  workers {
+    uuid id PK
+    text name
+    text version
+    text_array node_types
+    int capacity
+    int busy
+    text state
+    text ended "null: not offline"
+    json counts
+    timestamptz started_at
+    timestamptz heartbeat_at
+    timestamptz expires_at
+  }
 ```
+
+`workers` has no foreign keys on purpose. Its `id` is the `lease_owner` of attempts, but a worker may be missing in the table and still hold a lease,
+and old rows are deleted while the attempts stay.
 
 ## Which table is right?
 
@@ -89,7 +107,8 @@ Each fact has one home, so two tables can't disagree about it.
 | What is the state of a run or step now? | `runs.state`, `steps.state`, `steps.attempt` |
 | Which ports did a step use, and what did it send? | `step_outputs` |
 | When did an attempt begin and end, and how? | `step_attempts` |
-| In which order did things happen? | `run_events`. History only: nothing is decided from it. |
+| In which order did things happen? | `run_events`. The core can derive the state from it, which is how a process [catches up](execution-engine.md#the-cache). If the two ever disagreed, `runs` and `steps` would count. |
+| Which workers are there? | `workers`. For people only: nothing is decided from it, apart from [whether another worker knows a type of node](distributed-claiming.md#workers-that-differ). |
 
 `workflows.name` and `workflow_versions.name` are generated columns: PostgreSQL copies them from the documents, so
 lists don't read those.
@@ -159,6 +178,9 @@ The current state of each node in a run. All rows exist from the start, so a mis
 becomes ready again. A message in Redis is never
 proof of anything, and neither is this column: it only says when to [send again](dispatch-reconciliation.md). There is no other table for sending, as 0003 decided.
 
+`ready_at` is when the step last became ready, and null if it never was, or if that happened before migration `0004`. It is only shown: the oldest waiting
+step in the [operations API](../api/operations.md), and delays in benchmarks.
+
 ### `step_attempts`
 
 | | |
@@ -167,7 +189,7 @@ proof of anything, and neither is this column: it only says when to [send again]
 | Foreign key | `(run_id, node_id)` → `steps`, deleted with the run |
 | Unique | `open`: at most one attempt without an outcome for each step |
 | Checks | `attempt` is at least 1. `outcome` is succeeded, failed, lost or cancelled. `finished_at` is set exactly when there is an outcome. `error_code` is one of the core's codes, and is set together with a message exactly for failed and lost attempts. |
-| Index | `lease`: `lease_expires_at` of open attempts |
+| Indexes | `lease`: `lease_expires_at` of open attempts. `lost`: `finished_at` of lost attempts, to count those of the last day. |
 | Written by | `StepStarted` adds a row. Renewals change `lease_expires_at`. The end of the attempt completes it. |
 | Kept | As long as the run |
 
@@ -197,6 +219,17 @@ without loading it.
 Events hold no data and no error text. `run_recovered` is the only type that isn't an event of the core: it records
 that `recover` had to complete something after a restart.
 
+### `workers`
+
+The [registry](worker-registry.md) of the worker processes.
+
+| | |
+| --- | --- |
+| Primary key | `id`, a random ID for each start of a process |
+| Checks | `state` is starting, healthy, draining or offline. `ended` is stopped or silent, and set exactly when the worker is offline. `capacity` is at least 1, `busy` isn't negative. |
+| Written by | Each worker writes its own row. The orchestrator marks those that stopped reporting. |
+| Kept | One day after a worker went offline |
+
 ## Choices
 
 - **`json`, not `jsonb`.** `jsonb` reorders keys and rewrites numbers: `1e23` would come back as a long
@@ -215,6 +248,7 @@ that `recover` had to complete something after a restart.
 | `0001` | Empty baseline |
 | `0002` | The seven tables. **Its downgrade deletes all workflows and runs.** |
 | `0003` | Leases, errors, `claimed_at`, the names of versions, four indexes and `run_recovered`. Its downgrade keeps workflows, runs and results, and removes only these additions. |
+| `0004` | `workers`, `steps.ready_at` and the index `lost`. Its downgrade removes exactly these, and changes no run. |
 
 Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
 wait for each other. An upgrade from `0001` keeps other tables and data.

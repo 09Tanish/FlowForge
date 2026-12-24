@@ -4,7 +4,8 @@ Ready steps wait in PostgreSQL, which has room and knows all of them. Only a few
 
 | Limit | Where | Default |
 | --- | --- | --- |
-| Steps at the same time | Worker, `ENGINE_CONCURRENCY` | 4 |
+| Runs in progress | Orchestrator, `ENGINE_MAX_ACTIVE_RUNS`. New runs stay `pending` until one has ended. | 1,000 |
+| Steps at the same time | Each worker, `ENGINE_CONCURRENCY` | 4 |
 | Messages in the memory of a worker | Never more than its free places | 4 |
 | Steps that wait in Redis | Dispatcher, `ENGINE_DISPATCH_BACKLOG` | 20 |
 | Messages for each batch | Dispatcher, `ENGINE_DISPATCH_BATCH` | 20 |
@@ -30,8 +31,19 @@ A stream is first in, first out. Whatever is in it can't be overtaken, so **few 
 waits behind at most 20 others, not behind 10,000. The [rank](dispatch-reconciliation.md#which-steps-first) decides who gets
 the next free place, and counts what a run already has in the stream.
 
-The price of a small backlog is that workers could run dry. The dispatcher refills when half of it was claimed. Choose a backlog of at
-least twice the places of all workers together.
+The price of a small backlog is that workers could run dry. So the dispatcher refills early: an acknowledgement also tells the worker how many messages are
+left, and whoever leaves exactly half of the backlog sends a [signal](distributed-workers.md#the-way-of-one-step). If the dispatcher then finds as much
+as there is room for, it looks again at once.
+
+**The default of 20 is also right for more places.** With 8 workers, which have 32 places, backlogs of 20, 64 and 200 were equally fast within the
+noise. But with 200, messages waited more than ten times as long. See the [benchmark](../benchmarks/phase-2b.md#the-backlog). Raise it if steps are so
+short, and Redis so far away, that workers wait for messages although steps are ready.
+
+## Several workers
+
+A worker asks for as many messages as it has free places, so a fast one gets more than a slow one. Whatever is limited is limited for each process, and
+nothing depends on how many there are: see [limits of everything](distributed-workers.md#limits-of-everything). A handler that exceeded its time keeps
+its place until it really ends, in the [registry](worker-registry.md) as `busy`, too.
 
 ## Choosing the interval
 
@@ -39,10 +51,9 @@ least twice the places of all workers together.
 a step. With the defaults and steps of 6 seconds that is 30 seconds. If steps take longer, some are sent again before their turn. That
 costs a refused claim for each copy, and changes nothing else. The [benchmark](../benchmarks/phase-2a.md) shows it.
 
-## Not part of this milestone
+## Not built
 
-A limit for the number of runs in progress, a backlog that follows the number of workers, and priorities. Capacity across several
-workers is milestone 2B.
+Priorities between workflows, and limits for each workflow.
 
 ## Proof
 
@@ -55,3 +66,6 @@ workers is milestone 2B.
 | 2,000 invalid and outdated messages don't block the way | `test_invalid_and_outdated_messages_do_not_block_the_way` |
 | Runs that can't continue don't fill the backlog | `test_runs_that_cannot_continue_do_not_fill_the_backlog` |
 | No busy loop during an outage | `test_an_outage_causes_no_busy_loop` |
+
+With several workers, in `test_distributed_workers.py`: `test_a_large_run_does_not_delay_small_ones`, `test_no_more_runs_than_allowed_are_active` and
+`test_few_connections_are_enough`.

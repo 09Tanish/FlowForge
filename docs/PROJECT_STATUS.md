@@ -1,13 +1,13 @@
 # Project status
 
-**Phases 0 and 1 are accepted. Phase 2 has begun**: milestone 2A, reliable delivery through Redis, is accepted. The other milestones
-need the owner's approval first.
+**Phases 0 and 1 are accepted. Phase 2 is in progress**: milestone 2A, reliable delivery through Redis, is accepted. Milestone 2B, distributed
+workers, is implemented and waits for the owner's review. The others need the owner's approval first.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestone 2A accepted. 2B to 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 2 | Milestone 2A accepted, 2B in review. 2C to 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
 | 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
@@ -20,17 +20,20 @@ need the owner's approval first.
 - **Execution:** the [engine](architecture/execution-engine.md) executes six built-in node types with conditions,
   parallel paths and merges, and continues after a crash. See the
   [demonstrations](demonstrations/phase-1c.md).
-- **Delivery:** ready steps reach the worker through a [Redis stream](architecture/redis-delivery.md). Redis may repeat, delay or lose
+- **Delivery:** ready steps reach the workers through a [Redis stream](architecture/redis-delivery.md). Redis may repeat, delay or lose
   everything. See the [demonstrations](demonstrations/phase-2a.md).
+- **Several processes:** [any number of workers](architecture/distributed-workers.md) and one active orchestrator. Each of them may be stopped, killed,
+  frozen or cut off. See the [demonstrations](demonstrations/phase-2b.md).
+- **Operations:** the state of the workers and of the queue at this moment, through the [API](api/operations.md).
 - Workflow rules as a library: format, node contracts, validation, state machines and planning.
-- Data: PostgreSQL with seven tables, and Alembic migrations.
+- Data: PostgreSQL with eight tables, and Alembic migrations.
 - Web, read only: workflows, executions with steps, data, errors and timeline, live system status, light and dark
   themes.
-- Operation: Docker Compose stack, eight test suites, GitHub Actions.
+- Development: Docker Compose stack, automated tests of every part, GitHub Actions.
 
 ## Doesn't exist yet
 
-- Several engines or workers, retries of failed steps, and the scheduler.
+- Automatic retries of failed steps, and the scheduler.
 - An editor. Creating, starting and cancelling happen through the API.
 - Nodes that reach other services or execute code.
 - Sign-in and access control.
@@ -41,7 +44,25 @@ need the owner's approval first.
 | Milestone | Contents | State |
 | --- | --- | --- |
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
-| 2B to 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
+| 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | In review |
+| 2C to 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
+
+### Milestone 2B
+
+- The owner approved it on 2026-12-24, after the merge of 2A. [Decision 0010](decisions/0010-distributed-workers.md) says how it is built, and
+  needs the owner's acceptance.
+- **The regression of 2A is corrected.** One run with 1,000 parallel steps reached 66, 42, 32 and 30 steps per second with 1, 2, 4 and 8 engines. Now it reaches
+  118, 122, 112 and 104. Each engine had loaded all steps again under the lock on the run, and all engines had sent the same steps.
+- **Changed behaviour**, all in 0010: the service `engine` became `orchestrator` and `worker`. A step of an unknown type waits if a worker of the last day
+  knew it. A lost attempt of an unknown type fails with `outcome_unknown` instead of being repeated.
+- Migration `0004`: the table `workers`, the column `steps.ready_at` and one index.
+- 845 tests: 464 without services, 325 integration (94 of them new), 39 frontend, 17 end-to-end. Before: 740, which all still exist.
+- One defect was found and corrected that existed since Phase 1: [F-23](TECHNICAL_DEBT.md#corrected-in-milestone-2b).
+- 77 protections were broken on purpose, 48 of them new ones. 75 breakages make a test fail, and two change nothing because of a second protection.
+  Seven weren't noticed at first, so the tests were extended.
+- The 107 tests of leadership, claiming, recovery, stopping and delivery ran three times on an overloaded machine: 320 of 321 passed. In the other one,
+  the test had expected something for longer than its lease lasted. It was corrected and passed three more times.
+- [Failure matrix](architecture/distributed-recovery.md#failure-matrix), [demonstrations](demonstrations/phase-2b.md), [benchmark](benchmarks/phase-2b.md).
 
 ### Milestone 2A
 
@@ -52,7 +73,7 @@ need the owner's approval first.
 - No migration was needed. `dispatched_at` and its index exist since `0002`.
 - 740 tests: 453 without services, 231 integration (48 of them for the delivery), 39 frontend, 17 end-to-end. Before: 657.
 - 29 protections were broken on purpose. 27 breakages make a test fail, and two change nothing because of a second protection.
-- **Open for 2B:** several engines on one large run are slower than one.
+- Several engines on one large run were slower than one. Corrected in 2B.
 - [Failure matrix](architecture/delivery-failure-matrix.md), [benchmark](benchmarks/phase-2a.md).
 
 ## Phase 1

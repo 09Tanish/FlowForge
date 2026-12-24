@@ -2,7 +2,8 @@
 
 Every row is an automated test with a real PostgreSQL and a real, disposable Redis that keeps nothing after a restart. Connections go
 through a gate that can close, freeze, or lose answers. Unless another file is named, the tests are in
-`tests/integration/test_delivery_failures.py`.
+`tests/integration/test_delivery_failures.py`. They use one process with both roles, or several. What happens when separate workers and orchestrators
+disappear is in [distributed recovery](distributed-recovery.md).
 
 | | Failure | What happens | Test |
 | --- | --- | --- | --- |

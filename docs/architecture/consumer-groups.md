@@ -1,6 +1,6 @@
 # Consumer groups
 
-One stream, one group `workers`, one consumer for each engine process. The code is `services/engine/flowforge_engine/stream.py`.
+One stream, one group `workers`, one consumer for each worker process. Its name is the random ID of the process. The code is `services/engine/flowforge_engine/stream.py`.
 
 ## Life of a message
 
@@ -20,11 +20,12 @@ stateDiagram-v2
 | Command | Used for |
 | --- | --- |
 | `XREADGROUP GROUP workers <id> COUNT <free> BLOCK 2000 CLAIM 10000 STREAMS <name> >` | Read new messages, and before them those that another consumer has left for 10 seconds. One command does both, and it also wakes up when a message becomes old enough. |
-| `XACKDEL` | Acknowledge and remove in one step. Removing matters: an acknowledged message would otherwise stay in the stream. |
+| `XACKDEL`, with `XLEN` | Acknowledge and remove in one step. Removing matters: an acknowledged message would otherwise stay in the stream. The length tells the worker when the dispatcher should [refill](backpressure.md#fairness). |
 | `XNACK … SILENT` | A worker that stops gives back what it hasn't claimed. The next one gets it at once instead of after 10 seconds. |
 | `XGROUP DELCONSUMER` | A worker that stops removes its name. Names of killed ones are removed after an hour, if they have nothing pending. |
 | `XTRIM MINID … DELREF` | Remove expired messages, also from the lists of the consumers |
 | `XGROUP CREATE … 0 MKSTREAM` | Create what is missing. From `0`, so that messages that are already there aren't skipped. |
+| `XADD …:signal MAXLEN 1`, `XREAD BLOCK` | The [signal](distributed-workers.md#the-way-of-one-step) of a worker, and the dispatcher that waits for it. In a stream of its own, without a group. |
 
 ## When a message is acknowledged
 
@@ -35,6 +36,7 @@ stateDiagram-v2
 | It can't be read, so PostgreSQL isn't asked | Yes | No |
 | **Nothing**, or the connection breaks | **No.** The worker keeps the message and asks again. | No |
 | The run can't be continued by this release | No. It expires, and the step is sent again after the run was set aside. | No |
+| This worker doesn't know the type of node, [another one does](distributed-claiming.md#workers-that-differ) | No. After 10 seconds another worker gets it. | No |
 
 **If the answer to a commit is lost**, the claim may or may not have been saved. The worker doesn't execute the step. It asks
 again with the same message. If the claim wasn't saved, it succeeds now. If it was, the attempt exists already, the message is
@@ -56,4 +58,4 @@ its memory, and never exceeds the free places. If it is killed, Redis hands thos
 | The stream | The same, or `XADD NOMKSTREAM` adds nothing | [All ready steps are sent again](dispatch-reconciliation.md#loss-of-everything) |
 | Redis | An error within the limit | Pauses of up to 5 seconds, then one of the two above |
 
-Only the dispatcher creates anything. A worker that finds nothing wakes it up and waits.
+Only the dispatcher creates anything, apart from the stream for signals. A worker that finds nothing wakes it up and waits.

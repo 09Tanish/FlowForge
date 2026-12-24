@@ -24,12 +24,12 @@ A failed request, except a 503 from readiness, has this shape:
 
 ## Implemented: executing the run
 
-1. The [engine](execution-engine.md) finds the pending run and starts it. Its first steps become ready.
+1. The active [orchestrator](execution-engine.md) finds the pending run and starts it. Its first steps become ready.
 2. The dispatcher sends a hint about each ready step through [Redis](redis-delivery.md).
-3. The worker receives it, [claims](task-claiming.md) the step in PostgreSQL, loads what the steps before it sent, and
+3. One of the [workers](distributed-workers.md) receives it, [claims](task-claiming.md) the step in PostgreSQL, loads what the steps before it sent, and
    [executes](node-execution.md) the node without an open transaction.
-4. It saves the outputs, the end of the attempt and the [next steps](execution-planning.md) in one transaction. This
-   repeats until the run has [ended](state-machines.md).
+4. It saves the outputs, the end of the attempt and the [next steps](execution-planning.md) in one transaction, and signals the
+   dispatcher. This repeats until the run has [ended](state-machines.md).
 5. The web interface reads runs, steps and events from the API. It asks again every few seconds while a run is in
    progress.
 

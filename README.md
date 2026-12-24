@@ -3,10 +3,10 @@
 A distributed workflow automation platform with its own orchestration and execution engine. It is
 built in six reviewed phases.
 
-**Current state: Phase 1 is complete. Phase 2, distributed execution, has begun** with milestone 2A: Redis delivers the
-steps, and may lose everything without harm. The API saves, validates and publishes workflows. The
-engine executes them, and continues after a crash. The web interface shows workflows and executions, read only: there
-is no editor yet. See the [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
+**Current state: Phase 1 is complete, and Phase 2, distributed execution, is in progress.** The API saves, validates and publishes
+workflows. One orchestrator and any number of workers execute them, share the steps through Redis, and continue after a crash of any
+of them. The web interface shows workflows and executions, read only: there is no editor yet. See the
+[roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
 
 ## Run it
 
@@ -21,12 +21,19 @@ cp .env.example .env
 docker compose up --build
 ```
 
+With more workers:
+
+```bash
+docker compose up --build --scale worker=4
+```
+
 | What              | Where                                 |
 | ----------------- | ------------------------------------- |
 | Web interface     | http://localhost:3000                 |
 | API documentation | http://localhost:8000/docs            |
 | Liveness          | http://localhost:8000/api/v1/health   |
 | Readiness         | http://localhost:8000/api/v1/ready    |
+| Workers and queue | http://localhost:8000/api/v1/operations |
 
 If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) explains each setting.
 
@@ -36,7 +43,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 | ------------------- | -------------------------------------------------------------- |
 | `apps/api`          | FastAPI application and database migrations                    |
 | `apps/web`          | Next.js interface                                              |
-| `services/engine`   | Executes runs                                                  |
+| `services/engine`   | Executes runs: one program for the orchestrator and the workers |
 | `services/scheduler` | Planned (description only)                                    |
 | `packages/core`     | Workflow format and rules, without a database                  |
 | `packages/shared`   | Settings, logging, tables and run storage for every Python process |
@@ -64,12 +71,17 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 - [Redis delivery](docs/architecture/redis-delivery.md): [messages](docs/architecture/message-contracts.md),
   [dispatch](docs/architecture/dispatch-reconciliation.md), [consumer groups](docs/architecture/consumer-groups.md),
   [backpressure](docs/architecture/backpressure.md) and [failures](docs/architecture/delivery-failure-matrix.md)
-- Demonstrations with real runs: [engine](docs/demonstrations/phase-1c.md), [delivery](docs/demonstrations/phase-2a.md)
-- Benchmarks: [delivery](docs/benchmarks/phase-2a.md), [engine](docs/benchmarks/phase-1c-engine.md)
-- [Core benchmark](docs/benchmarks/phase-1b.md)
+- [Distributed workers](docs/architecture/distributed-workers.md): [ownership](docs/architecture/dispatcher-ownership.md),
+  [claiming](docs/architecture/distributed-claiming.md), [registry](docs/architecture/worker-registry.md),
+  [heartbeats](docs/architecture/worker-heartbeats.md), [shutdown](docs/architecture/graceful-shutdown.md) and
+  [recovery](docs/architecture/distributed-recovery.md)
+- Demonstrations with real runs: [distributed workers](docs/demonstrations/phase-2b.md), [delivery](docs/demonstrations/phase-2a.md),
+  [engine](docs/demonstrations/phase-1c.md)
+- Benchmarks: [distributed workers](docs/benchmarks/phase-2b.md), [delivery](docs/benchmarks/phase-2a.md),
+  [engine](docs/benchmarks/phase-1c-engine.md), [core](docs/benchmarks/phase-1b.md)
 - [Database schema](docs/architecture/database-schema.md), [workflow persistence](docs/architecture/workflow-persistence.md),
   [run persistence](docs/architecture/run-persistence.md), [transactions](docs/architecture/transaction-boundaries.md)
-- [Workflows API](docs/api/workflows.md) and [runs API](docs/api/runs.md)
+- [Workflows API](docs/api/workflows.md), [runs API](docs/api/runs.md) and [operations API](docs/api/operations.md)
 - [Technology decisions](docs/architecture/technology-decisions.md)
 - [Setup](docs/development/setup.md), [testing](docs/development/testing.md) and
   [contributing](docs/development/contributing.md)

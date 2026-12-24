@@ -1,8 +1,8 @@
 # Phase 2 readiness and proposed architecture
 
 **This is the proposal from the end of Phase 1, kept as it was.** The owner accepted P2-1 to P2-9 with clarifications on
-2026-12-23: [decision 0009](../decisions/0009-redis-delivery.md) counts, not this page. Milestone 2A is
-[implemented](redis-delivery.md). The scheduler became milestone 2E. The rest hasn't been built.
+2026-12-23: [decision 0009](../decisions/0009-redis-delivery.md) counts, not this page. Milestones 2A ([delivery](redis-delivery.md)) and
+2B ([distributed workers](distributed-workers.md)) are implemented. The scheduler became milestone 2E. The rest hasn't been built.
 
 ## What Phase 1 provides
 

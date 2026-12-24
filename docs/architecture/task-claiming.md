@@ -9,11 +9,12 @@ out of date. The code is `Worker.claim` in
 1. Lock the run of the message and set its `claimed_at`, but only if the run is `running`, the step is `ready` and the attempt is
    the next one. Otherwise [refuse the message](message-contracts.md#why-the-attempt-number). All of this is one statement, so a
    copy costs neither the lock nor the state of the run.
-2. Load the state, or confirm the [remembered one](execution-engine.md#the-cache).
-3. Look at the step again, because it may have changed while the claim waited for the lock. A refusal changes nothing.
-4. Send `StepStarted` to the core. Save the step as `running`, the attempt with its [lease](execution-leases.md), and the
+2. Load the state, or bring the [remembered one](execution-engine.md#the-cache) up to date.
+3. If this worker has no handler for the type of node, [leave the step to another one](distributed-claiming.md#workers-that-differ).
+4. Look at the step again, because it may have changed while the claim waited for the lock. A refusal changes nothing.
+5. Send `StepStarted` to the core. Save the step as `running`, the attempt with its [lease](execution-leases.md), and the
    event.
-5. Commit. **Only then may the node be executed**, and the message be [acknowledged](consumer-groups.md#when-a-message-is-acknowledged).
+6. Commit. **Only then may the node be executed**, and the message be [acknowledged](consumer-groups.md#when-a-message-is-acknowledged).
 
 If anything fails before the commit, nothing happened, and the step is still ready. If the answer to the commit is lost, the
 step isn't executed. The next try with the same message finds out what happened.
@@ -36,7 +37,8 @@ that don't depend on each other isn't a promise, because they may be executed at
 | The core | `StepStarted` is only accepted for a ready step and the next attempt number |
 | Unique index `uq_step_attempts_open` | At most one open attempt for each step, even if the code were wrong |
 
-A test runs several engines on many runs and then checks that every step was executed once.
+Tests run several workers and then check that every step was executed once. What changes with several workers is in
+[distributed claiming](distributed-claiming.md).
 
 ## Lock order
 

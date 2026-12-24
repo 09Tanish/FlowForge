@@ -9,7 +9,7 @@ In `step_attempts`, and shown by `GET /runs/{id}/steps` and in the web interface
 | Node, attempt, times | Which start of which step |
 | `error_code` | One of the codes below. They don't change, so programs may depend on them. |
 | `error_message` | A sentence for people. It names fields and ports, and **never contains data or the text of an exception**. |
-| `error_reference` | A random ID. The log of the engine has it too, with the type and the places of an exception. |
+| `error_reference` | A random ID. The log of the worker has it too, with the type and the places of an exception. |
 
 ## Codes
 
@@ -21,12 +21,12 @@ In `step_attempts`, and shown by `GET /runs/{id}/steps` and in the web interface
 | `input_too_large` | The inputs together exceed the limit | No |
 | `invalid_output` | The node returned an unknown port, a wrong type, or something that isn't JSON | No |
 | `output_too_large` | An output exceeds the limit | No |
-| `unsupported_node` | This release can't execute the type | No |
+| `unsupported_node` | No worker of the last day can execute the type. If one can, [the step waits for it](distributed-claiming.md#workers-that-differ). | No |
 | `node_failed` | The handler ended with an unexpected error | No |
 | `timeout` | It took too long | No |
-| `lease_lost` | The engine disappeared. The attempt is lost, not the step. | Yes |
-| `recovery_limit_exceeded` | The engine disappeared in every allowed attempt | No |
-| `outcome_unknown` | The engine disappeared, and repeating could do harm | No |
+| `lease_lost` | The worker disappeared. The attempt is lost, not the step. | Yes |
+| `recovery_limit_exceeded` | Workers disappeared in every allowed attempt | No |
+| `outcome_unknown` | The worker disappeared, and repeating could do harm | No |
 | `internal_error` | The result or the inputs couldn't be saved or loaded | No |
 
 Retrying failed steps after a delay is milestone 2C.

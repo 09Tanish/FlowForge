@@ -5,11 +5,12 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 2, distributed execution. Milestone 2A, Redis delivery, is accepted
+## Current phase: 2, distributed execution. Milestone 2B, distributed workers, waits for its review
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
-milestones. **Only 2A is approved.** Don't start 2B, 2C, 2D or 2E before the owner approves that milestone. So no separate
-worker processes, retry policies, dead-letter interface, metrics endpoint or scheduler yet.
+milestones. 2A is accepted. The owner approved 2B on 2026-12-24, and `docs/decisions/0010-distributed-workers.md` says how it is built.
+**Don't start 2C, 2D or 2E before the owner approves that milestone.** So no automatic retries of failed steps, retry policies,
+dead-letter interface, metrics endpoint, dashboard or scheduler yet.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 
 **Phase approval policy**
@@ -39,7 +40,7 @@ Don't change these silently. A change needs the owner's agreement and a record i
 4. A message is acknowledged only after the claim is committed in PostgreSQL, or finally refused. From then on the lease
    protects the step.
 5. API, orchestrator, scheduler and workers have separate jobs: see
-   `docs/architecture/service-responsibilities.md`.
+   `docs/architecture/service-responsibilities.md`. One orchestrator is active, with its dispatcher. Any number of workers may run.
 6. Business rules live in `packages/core`, without FastAPI, SQLAlchemy, Redis or any input and output.
 7. No Kubernetes, no paid external services, no extra microservices.
 
@@ -59,8 +60,9 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - `apps/api/flowforge_api`: the API. `apps/api/migrations`: Alembic. A new table needs a migration and a class in
   `tables.py`. A test compares them.
 - `apps/web`: `app/` routes, `components/`, `lib/api.ts` (the only place that calls the API).
-- `services/engine`: executes runs. `orchestrator.py`, `dispatcher.py` and `worker.py` never call each other. `handlers.py` has what the
-  nodes do. `stream.py` has all commands to the stream. Read `docs/architecture/execution-engine.md` and `redis-delivery.md`
+- `services/engine`: executes runs, as `orchestrator` or `worker` (`ENGINE_ROLE`). `orchestrator.py`, `dispatcher.py` and `worker.py` never call each
+  other. `leadership.py` keeps one orchestrator active, and `registry.py` reports how a worker is doing. `handlers.py` has what the nodes do.
+  `stream.py` has all commands to the stream. Read `docs/architecture/execution-engine.md`, `redis-delivery.md` and `distributed-workers.md`
   before changing it.
 - `services/scheduler`, `infrastructure/*`: descriptions only until their phase.
 - `tests/demos` and `tests/benchmarks`: scripts that need Docker. `tests/integration` (Docker required) and `tests/e2e` (running stack required).
@@ -85,10 +87,15 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   attempts. Change a run only together with an event, because the engine recognises changes by the last event.
 - Only the dispatcher sends steps, and only it creates the stream or the group. Never send inside a transaction, or before the
   commit that made the step ready. Record `dispatched_at` only after Redis has confirmed, and only for the same attempt.
+- Only a lease decides that an attempt is lost, never a heartbeat or the registry. The leadership saves work and isn't needed for correctness: whatever an
+  orchestrator does has to be harmless if two of them do it.
+- Whatever a process remembers about a run is compared with PostgreSQL under the lock, in every transaction, before anything is decided with it.
+- Everything that waits while a process stops has a limit. Together they stay below `stop_grace_period`: see `docs/architecture/graceful-shutdown.md`.
+- A process has a fixed number of connections to PostgreSQL. Update the sum in `docs/architecture/distributed-workers.md` when it changes.
 - Create Redis clients only with `create_redis`, which limits every command and repeats none. Wrap a pipeline in `bounded`.
 - An uncertain answer never leads to an execution. Ask PostgreSQL again.
-- Tests that stop or empty Redis use the fixture `own_redis`, never a shared or a developer's Redis.
-- Cancelling must work without the definition and without an engine. Don't make it depend on a plan.
+- Tests that stop or empty Redis use the fixture `own_redis`, never a shared or a developer's Redis. Tests of several processes use the fixture `cluster`.
+- Cancelling must work without the definition, an orchestrator or a worker. Don't make it depend on a plan.
 - A handler can't be interrupted. Start it only with `Worker._run_in_thread`, which limits their number.
 - A node handler raises `NodeError` with a stable code and no data in the message, and says honestly whether it is
   `repeatable`.
