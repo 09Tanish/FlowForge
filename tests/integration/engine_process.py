@@ -3,7 +3,8 @@
 python engine_process.py POINT NODE LOG. The product has no such hooks: this file replaces parts of
 the worker from outside. Every execution of a node that passes its input through adds the name of
 the worker to the log. HANDLER_SECONDS says how long it takes, and WITHOUT_PASS_THROUGH makes this
-a worker that doesn't know the node.
+a worker that doesn't know the node. With FREEZE, the process doesn't end at the point but stands
+still there, once, until it gets SIGCONT.
 """
 
 import asyncio
@@ -14,6 +15,8 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+from sqlalchemy import Engine, event
 
 from flowforge_core.planning import StepStarted, StepSucceeded
 from flowforge_engine import storage, stream, worker
@@ -27,7 +30,11 @@ PASS_THROUGH = ("core.pass_through", 1)
 
 
 def die() -> None:
-    os.kill(os.getpid(), signal.SIGKILL)
+    if "FREEZE" not in os.environ:
+        os.kill(os.getpid(), signal.SIGKILL)
+    elif os.environ["FREEZE"] != "over":
+        os.environ["FREEZE"] = "over"
+        os.kill(os.getpid(), signal.SIGSTOP)
 
 
 def logged(log: Path, *, die_during: bool = False, seconds: float = 0) -> Handlers:
@@ -56,11 +63,15 @@ def die_at(point: str, node: str) -> None:
         "before result": StepSucceeded,
     }
 
-    async def save_event(session: Any, plan: Any, saved: Any, event: Any, **data: Any) -> Any:
-        result = await save(session, plan, saved, event, **data)
-        if point in kinds and isinstance(event, kinds[point]) and event.node == node:
+    async def save_event(session: Any, plan: Any, saved: Any, happened: Any, **data: Any) -> Any:
+        result = await save(session, plan, saved, happened, **data)
+        if point in kinds and isinstance(happened, kinds[point]) and happened.node == node:
             die()  # Everything is written, but not committed.
         return result
+
+    def executed(_connection: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        if point == "while recording" and "SET dispatched_at = clock_timestamp" in statement:
+            die()  # The same for the dispatcher.
 
     async def handle_claim(self: worker.Worker, claim: worker.Claim) -> None:
         if point == "after claim" and claim.node == node:
@@ -83,6 +94,7 @@ def die_at(point: str, node: str) -> None:
         if point == "after result" and saved.execution.steps[node].state == "succeeded":
             die()
 
+    event.listen(Engine, "after_cursor_execute", executed)
     vars(worker)["save_event"] = save_event
     worker.Worker._handle = handle_claim  # type: ignore[method-assign]
     stream.TaskStream.acknowledge = acknowledge  # type: ignore[method-assign]

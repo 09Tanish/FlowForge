@@ -220,6 +220,48 @@ async def test_one_worker_loses_redis(
     assert cluster.executions["cut-off"] > done
 
 
+@pytest.mark.parametrize(
+    ("role", "point", "lost"),
+    [
+        ("orchestrator", "while recording", 0),
+        ("worker", "before claim", 0),
+        ("worker", "before result", 1),
+    ],
+)
+async def test_a_process_that_freezes_with_locks_does_not_stop_the_others(
+    cluster: Cluster, runs: Runs, role: str, point: str, lost: int
+) -> None:
+    """It can't end its transaction any more, and neither can one without a network.
+
+    Without a limit in PostgreSQL, the run would stay locked for as long as the connection exists.
+    """
+    settings = {"FREEZE": "once", "DATABASE_TIMEOUT_SECONDS": "1"}
+    if role == "worker":
+        await cluster.orchestrator()
+        frozen = await cluster.worker("frozen", point, "s00001", **settings)
+    else:
+        frozen = await cluster.orchestrator("frozen", point, **settings)
+    run_id = await runs.submit(chain(3))
+    await eventually(lambda: frozen.is_frozen)
+    holding = """
+        SELECT application_name FROM pg_stat_activity
+        WHERE state = 'idle in transaction' AND backend_xid IS NOT NULL
+    """
+    assert await runs.rows(holding) == [(f"flowforge-{role}",)]
+    other = await cluster.worker("worker")
+    if role == "orchestrator":
+        other = await cluster.orchestrator("other")
+    assert await runs.finish(run_id) == "succeeded"
+    assert await outcomes(runs, run_id) == Counter({"succeeded": 4, "lost": lost})
+    # When it continues, it changes nothing about this run, and it can do the next one alone.
+    before = await results(runs)
+    frozen.thaw()
+    assert await other.stop() == 0
+    assert await runs.finish(await runs.submit(chain(1))) == "succeeded"
+    assert before.items() <= (await results(runs)).items()
+    assert await outcomes(runs, run_id) == Counter({"succeeded": 4, "lost": lost})
+
+
 async def test_a_worker_that_does_not_report_keeps_its_step(cluster: Cluster, runs: Runs) -> None:
     """Only the lease counts. Everybody believes that this worker is gone, and it isn't."""
     orchestrator = await cluster.orchestrator()

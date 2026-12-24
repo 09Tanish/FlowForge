@@ -91,6 +91,10 @@ class Member:
     def thaw(self) -> None:
         self.process.send_signal(signal.SIGCONT)
 
+    @property
+    def is_frozen(self) -> bool:
+        return "State:\tT" in Path(f"/proc/{self.process.pid}/status").read_text()
+
 
 async def eventually(condition: Callable[[], bool], seconds: float = 20) -> None:
     async with asyncio.timeout(seconds):
@@ -105,8 +109,10 @@ class Cluster:
         self._stack = stack
         self._log = log
 
-    async def orchestrator(self, name: str = "orchestrator", **settings: str) -> Member:
-        return await self._start("orchestrator", name, "none", "", settings)
+    async def orchestrator(
+        self, name: str = "orchestrator", point: str = "none", **settings: str
+    ) -> Member:
+        return await self._start("orchestrator", name, point, "", settings)
 
     async def worker(
         self, name: str, point: str = "none", node: str = "", **settings: str

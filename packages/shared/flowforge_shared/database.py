@@ -48,7 +48,14 @@ def create_engine(settings: Settings, name: str = "flowforge") -> AsyncEngine:
         json_serializer=canonical_json,
         connect_args={
             "timeout": settings.dependency_timeout_seconds,
-            "server_settings": {"application_name": name},
+            "server_settings": {
+                "application_name": name,
+                # A process that is frozen or cut off can't end its transaction any more, and its
+                # locks would stop everybody else. PostgreSQL ends it after the same time.
+                "idle_in_transaction_session_timeout": str(
+                    int(settings.database_timeout_seconds * 1000)
+                ),
+            },
         },
     )
     event.listen(engine.sync_engine, "checkout", _check_connection)
