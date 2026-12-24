@@ -64,13 +64,14 @@ def die_at(point: str, node: str) -> None:
             await asyncio.sleep(60)  # The process ends before that.
         await handle(self, claim)
 
-    async def acknowledge(self: stream.TaskStream, delivery: stream.Delivery) -> None:
+    async def acknowledge(self: stream.TaskStream, delivery: stream.Delivery) -> int:
         is_target = delivery.message and delivery.message.node_id == node
         if point == "before acknowledging" and is_target:
             die()
-        await acknowledge_really(self, delivery)
+        left = await acknowledge_really(self, delivery)
         if point == "after acknowledging" and is_target:
             die()
+        return left
 
     def keep_state(self: storage.Storage, saved: Any) -> None:
         keep(self, saved)

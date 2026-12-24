@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "9999"
-down_revision = "0003"
+down_revision = "0004"
 
 
 def upgrade() -> None:
@@ -58,7 +58,7 @@ def copy_migrations(target: Path, extra: str) -> Path:
 
 
 def test_compose_migrated_the_database(stack: Stack) -> None:
-    assert stack.query("SELECT version_num FROM alembic_version") == "0003"
+    assert stack.query("SELECT version_num FROM alembic_version") == "0004"
 
 
 @pytest.fixture
@@ -71,17 +71,17 @@ def empty_database(stack: Stack) -> Iterator[None]:
 @pytest.mark.usefixtures("empty_database")
 def test_migrations_run_up_and_down_and_match_the_models(stack: Stack) -> None:
     alembic(stack, "upgrade", "head")
-    assert "0003 (head)" in alembic(stack, "current")
+    assert "0004 (head)" in alembic(stack, "current")
     alembic(stack, "check")
     alembic(stack, "downgrade", "base")
-    assert "0003" not in alembic(stack, "current")
+    assert "0004" not in alembic(stack, "current")
     left = "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace"
     assert stack.query(f"{left} AND relname NOT LIKE 'alembic%'", DATABASE) == "0"
     assert (
         stack.query("SELECT count(*) FROM pg_proc WHERE proname = 'refuse_change'", DATABASE) == "0"
     )
     alembic(stack, "upgrade", "head")
-    assert "0003 (head)" in alembic(stack, "current")
+    assert "0004 (head)" in alembic(stack, "current")
 
 
 @pytest.mark.usefixtures("empty_database")
@@ -140,7 +140,7 @@ def test_attempts_from_before_leases_are_kept_both_ways(stack: Stack) -> None:
 CONSTRAINTS = """
     SELECT conrelid::regclass, conname, pg_get_constraintdef(oid) FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND conrelid::regclass::text <> 'alembic_version'
-    ORDER BY 1, 2
+    ORDER BY conrelid::regclass::text, 2
 """
 INDEXES = """
     SELECT indexdef FROM pg_indexes
@@ -192,7 +192,7 @@ def test_a_failing_migration_leaves_nothing_behind(stack: Stack, tmp_path: Path)
     process = start_alembic(stack, "upgrade", "9999", folder=folder)
     process.communicate(timeout=60)
     assert process.returncode != 0
-    assert "0003 (head)" in alembic(stack, "current")
+    assert "0004 (head)" in alembic(stack, "current")
     assert stack.query("SELECT to_regclass('example') IS NULL", DATABASE) == "t"
 
 
@@ -203,4 +203,4 @@ def test_simultaneous_upgrades_wait_for_each_other(stack: Stack, tmp_path: Path)
     outputs = [upgrade.communicate(timeout=60)[0] for upgrade in upgrades]
     assert [upgrade.returncode for upgrade in upgrades] == [0, 0, 0], "\n".join(outputs)
     # Exactly one of them did the work.
-    assert sum("Running upgrade 0003 -> 9999" in output for output in outputs) == 1
+    assert sum("Running upgrade 0004 -> 9999" in output for output in outputs) == 1

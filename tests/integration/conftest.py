@@ -214,7 +214,7 @@ async def runs(settings: ApiSettings, engine_database: str) -> AsyncIterator[Run
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test/api/v1") as http,
     ):
         async with app.state.engine.begin() as connection:
-            await connection.execute(text("TRUNCATE runs CASCADE"))
+            await connection.execute(text("TRUNCATE runs, workers CASCADE"))
         yield Runs(http, app.state.engine)
 
 

@@ -185,7 +185,9 @@ async def test_d_the_same_message_many_times(
     run_id = await runs.submit(chain(1), {"kept": True})
     parts = Parts(runs.database, gated_settings)
     await parts.orchestrator.start_next_run()
-    await parts.dispatcher.work()
+    while await parts.dispatcher.work():  # Creates the stream, then sends the original.
+        pass
+    assert await own_redis.client.xlen(gated_settings.engine_stream) == 1
     await parts.close()
     copy = StepMessage(run_id=UUID(run_id), node_id="start", attempt=1)
     for _ in range(100):

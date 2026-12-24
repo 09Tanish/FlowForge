@@ -30,6 +30,9 @@ WAITING = text("""
         WHERE state = 'ready' AND dispatched_at >= now() - make_interval(secs => :interval)
         GROUP BY run_id
     ),
+    room AS (
+        SELECT greatest(0, least(:batch, :places - coalesce(sum(steps), 0))) AS steps FROM sent
+    ),
     candidates AS (
         SELECT id, claimed_at, created_at FROM runs
         WHERE state = 'running' AND id <> ALL(CAST(:aside AS uuid[])) AND EXISTS (
@@ -41,7 +44,8 @@ WAITING = text("""
         ORDER BY claimed_at NULLS FIRST, created_at, id
         LIMIT CAST(:places AS integer) + CAST(:batch AS integer)
     )
-    SELECT candidates.id, step.node_id, step.attempt, step.dispatched_at IS NOT NULL AS again
+    SELECT candidates.id, step.node_id, step.attempt, step.dispatched_at IS NOT NULL AS again,
+        (SELECT steps FROM room) AS room
     FROM candidates
     LEFT JOIN sent ON sent.run_id = candidates.id
     CROSS JOIN LATERAL (
@@ -53,9 +57,7 @@ WAITING = text("""
     ) AS step
     ORDER BY coalesce(sent.steps, 0) + step.turn,
         candidates.claimed_at NULLS FIRST, candidates.created_at, candidates.id
-    LIMIT (
-        SELECT greatest(0, least(:batch, :places - coalesce(sum(steps), 0))) FROM sent
-    )
+    LIMIT (SELECT steps FROM room)
 """)
 
 # The attempt has to be the one that was sent, so a late answer can't mark a newer one. A locked
@@ -94,6 +96,7 @@ class Dispatcher:
         self.storage = storage
         self.stream = stream
         self._clean_at = 0.0
+        self._is_all = True  # Whether the last search found everything that is waiting.
 
     async def work(self) -> bool:
         waiting = await self.find()
@@ -121,13 +124,11 @@ class Dispatcher:
         if missing := len(waiting) - len(sent):
             monitor.report(Happened.SENDING_FAILED, "not_added", number=missing)
             return not self.stream.is_open.is_set()  # Then it can be repaired at once.
-        return len(sent) == self.storage.settings.engine_dispatch_batch
+        return not self._is_all
 
     async def find(self) -> list[Waiting]:
         """Choose what to send next, in turn from all runs and no more than there is room for."""
         settings = self.storage.settings
-        # Claims make room, but it isn't worth a pass for each of them.
-        self.storage.until_refill = max(1, settings.engine_dispatch_backlog // 2)
         values = {
             "interval": settings.engine_reconcile_seconds,
             "aside": self.storage.aside,
@@ -135,10 +136,18 @@ class Dispatcher:
             "places": settings.engine_dispatch_backlog,
         }
         async with self.storage.transaction() as session:
-            return [
-                Waiting(StepMessage(run_id=run, node_id=node, attempt=attempt + 1), again)
-                for run, node, attempt, again in await session.execute(WAITING, values)
-            ]
+            found = (await session.execute(WAITING, values)).all()
+        self._is_all = not found or len(found) < found[0].room
+        return [
+            Waiting(StepMessage(run_id=run, node_id=node, attempt=attempt + 1), again)
+            for run, node, attempt, again, _ in found
+        ]
+
+    async def listen(self) -> bool:
+        """Look again when a worker calls. In between, the dispatcher looks regularly."""
+        if await self.stream.wait_for_signal():
+            self.storage.dispatch.set()
+        return True  # The waiting was the pause.
 
     async def record(self, messages: Sequence[StepMessage]) -> None:
         """Remember when these were sent. Those that were claimed meanwhile don't need it."""

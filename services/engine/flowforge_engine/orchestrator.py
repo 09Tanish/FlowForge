@@ -1,17 +1,19 @@
-"""Starts runs, and gives up attempts whose engine disappeared.
+"""Starts runs, and gives up attempts whose worker disappeared.
 
 It never executes a step, never sends one and never talks to the worker. They all act on what is in
 PostgreSQL.
 """
 
 import logging
+from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 
 from flowforge_core.failures import FailureCode
 from flowforge_core.planning import ExecutionPlan, StartRun, StepFailed, StepLost
 from flowforge_core.states import RunState
+from flowforge_engine import registry
 from flowforge_engine.handlers import Handlers
 from flowforge_engine.monitoring import Happened
 from flowforge_engine.storage import Storage, blaming
@@ -34,12 +36,16 @@ class Orchestrator:
         self.storage = storage
         self.handlers = handlers
         self._checked_until: UUID | None = UUID(int=0)
+        self._tidy_at = 0.0
 
     async def work(self) -> bool:
         """Do one piece of each kind, so that none of them has to wait for the others."""
         checked = await self.check_next_run()
         started = await self.start_next_run()
         ended = await self.end_next_lost_attempt()
+        if monotonic() >= self._tidy_at:
+            await registry.tidy(self.storage)
+            self._tidy_at = monotonic() + self.storage.settings.engine_heartbeat_seconds
         return checked or started or ended
 
     async def check_next_run(self) -> bool:
@@ -72,11 +78,15 @@ class Orchestrator:
         return True
 
     async def start_next_run(self) -> bool:
+        # A place in the order of the runs that is only reached when there are too many.
+        running = select(Run.id).where(Run.state == RunState.RUNNING).order_by(Run.id)
+        one_too_many = running.offset(self.storage.settings.engine_max_active_runs - 1).limit(1)
         async with self.storage.transaction() as session:
             run = (
                 await session.execute(
                     select(Run.id, Run.workflow_id, Run.workflow_version)
                     .where(Run.state == RunState.PENDING, Run.id.not_in(self.storage.aside))
+                    .where(~exists(one_too_many))
                     .order_by(Run.created_at, Run.id)
                     .limit(1)
                     .with_for_update(skip_locked=True)
@@ -142,6 +152,6 @@ class Orchestrator:
     def _why_not_again(self, plan: ExecutionPlan, node: str, attempt: int) -> Failure | None:
         contract = plan.contracts[node]
         handler = self.handlers.get((contract.name, contract.version))
-        if handler and not handler.repeatable:
+        if handler is None or not handler.repeatable:  # Without a handler, nobody knows.
             return OUTCOME_UNKNOWN
         return RECOVERY_LIMIT if attempt >= self.storage.settings.engine_max_attempts else None

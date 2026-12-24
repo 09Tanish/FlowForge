@@ -1,13 +1,27 @@
 """Settings that only the engine needs."""
 
+import socket
 from pathlib import Path
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from flowforge_shared.redis import RedisSettings
 
 
 class EngineSettings(RedisSettings):
+    # What this process does. Any number of workers may run, and one orchestrator is active at a
+    # time. "all" is one of each in the same process, for development.
+    engine_role: Literal["all", "orchestrator", "worker"] = "all"
+    # What the registry calls this worker. In a container, the host name is the container.
+    engine_worker_name: str = Field(default_factory=socket.gethostname, pattern=r"^[ -~]{1,200}$")
+    # How often a worker reports. It counts as offline after three times this long.
+    engine_heartbeat_seconds: float = Field(default=5.0, ge=0.1, le=300)
+    # How soon another orchestrator takes over from one that can't be reached any more. After a
+    # normal stop or a crash it happens at once.
+    engine_leader_seconds: float = Field(default=10.0, ge=0.5, le=300)
+    # Runs that are in progress at the same time. New ones wait until one of them has ended.
+    engine_max_active_runs: int = Field(default=1000, ge=1, le=1_000_000)
     # Steps that are executed at the same time.
     engine_concurrency: int = Field(default=4, ge=1, le=64)
     # The pause when there is nothing to do.
@@ -31,5 +45,14 @@ class EngineSettings(RedisSettings):
     engine_reconcile_seconds: float = Field(default=30.0, ge=0.1, le=3600)
     # A message that its receiver neither used nor refused goes to another one after this time.
     engine_redelivery_seconds: float = Field(default=10.0, ge=0.1, le=3600)
-    # Touched while the engine works, for the health check of its container.
+    # Its files are touched while the engine works, for the health check of its container.
     engine_health_directory: Path | None = None
+    # A worker with four places needs one for each step, and one each to claim, renew and report.
+    database_pool_size: int = Field(default=7, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def check_leadership(self) -> Self:
+        # Who waits for the leadership asks once in each pause, and is cut off when it is silent.
+        if self.engine_poll_seconds > self.engine_leader_seconds / 2:
+            raise ValueError("engine_leader_seconds must be at least twice engine_poll_seconds")
+        return self

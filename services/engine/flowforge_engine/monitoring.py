@@ -21,7 +21,10 @@ class Happened(StrEnum):
     CLAIM_ACCEPTED = "claim_accepted"
     CLAIM_REFUSED = "claim_refused"
     ACKNOWLEDGEMENT_FAILED = "acknowledgement_failed"
+    CLAIM_DECLINED = "claim_declined"  # Left for another worker, which knows the type of node.
     ATTEMPT_LOST = "attempt_lost"
+    WORKER_SILENT = "worker_silent"  # It stopped reporting without having said goodbye.
+    SIGNAL_FAILED = "signal_failed"
     STREAM_CREATED = "stream_created"
     REDIS_RECOVERED = "redis_recovered"
 
@@ -33,7 +36,9 @@ LEVELS = {
     Happened.MESSAGES_EXPIRED: logging.INFO,
     Happened.CLAIM_REFUSED: logging.INFO,
     Happened.ACKNOWLEDGEMENT_FAILED: logging.WARNING,
+    Happened.CLAIM_DECLINED: logging.INFO,
     Happened.ATTEMPT_LOST: logging.WARNING,
+    Happened.WORKER_SILENT: logging.WARNING,
     Happened.STREAM_CREATED: logging.WARNING,
     Happened.REDIS_RECOVERED: logging.INFO,
 }

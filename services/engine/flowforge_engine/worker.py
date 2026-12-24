@@ -31,6 +31,7 @@ from flowforge_core.planning import (
     active_inputs,
 )
 from flowforge_core.states import RunState, StepState
+from flowforge_engine import registry
 from flowforge_engine.execution import execute_node
 from flowforge_engine.handlers import Handlers
 from flowforge_engine.messages import StepMessage
@@ -78,6 +79,10 @@ class ClaimRefusedError(Exception):
     """The message is out of date. PostgreSQL has said so, and it can't become right again."""
 
 
+class NotForUsError(Exception):
+    """This worker has no handler for the step, but another one does."""
+
+
 class Worker:
     def __init__(
         self, storage: Storage, handlers: Handlers, loop: Loop, stream: TaskStream, owner: UUID
@@ -97,7 +102,7 @@ class Worker:
 
     async def work(self) -> bool:
         # An abandoned handler keeps its place, so that their number is limited.
-        free = self._places - len(self._tasks.keys() | self._threads.keys())
+        free = self._places - self.busy
         if free <= 0:
             if self.is_stuck:
                 self._loop.stopping.set()
@@ -105,7 +110,8 @@ class Worker:
         if not self._received:
             self._received.extend(await self._loop.unless_stopping(self.stream.read(free)) or ())
             if not self.stream.is_open.is_set():
-                self.storage.dispatch.set()  # It has to be created again.
+                self.storage.dispatch.set()  # The dispatcher has to create it, at first or again.
+                return False
             return True  # Without messages, the reading was the pause.
         delivery = self._received[0]
         try:
@@ -136,7 +142,13 @@ class Worker:
             return True
         if message.run_id in self.storage.aside:
             return False
-        claim = await self.claim(message)
+        try:
+            claim = await self.claim(message)
+        except NotForUsError:
+            self.storage.monitor.report(
+                Happened.CLAIM_DECLINED, FailureCode.UNSUPPORTED_NODE, message.about
+            )
+            return False  # It isn't acknowledged, so it goes to another worker.
         if claim:
             task = asyncio.create_task(self._handle(claim))
             self._tasks[claim] = task
@@ -146,7 +158,10 @@ class Worker:
     async def _acknowledge(self, delivery: Delivery) -> None:
         """Nothing depends on it. Without it the message comes again, and is refused."""
         try:
-            await self.stream.acknowledge(delivery)
+            left = await self.stream.acknowledge(delivery)
+            # Refill the backlog in time, but not after every single step.
+            if left == self.storage.settings.engine_dispatch_backlog // 2:
+                self.storage.dispatch.set()
         except Exception as error:
             self.storage.monitor.report(
                 Happened.ACKNOWLEDGEMENT_FAILED, type(error).__name__, {"message_id": delivery.id}
@@ -155,6 +170,11 @@ class Worker:
     @property
     def _places(self) -> int:
         return self.storage.settings.engine_concurrency
+
+    @property
+    def busy(self) -> int:
+        """Places in use, also by handlers that nobody waits for any more."""
+        return len(self._tasks.keys() | self._threads.keys())
 
     @property
     def is_stuck(self) -> bool:
@@ -166,16 +186,17 @@ class Worker:
         abandoned = [since for since in self._threads.values() if since is not None]
         return len(abandoned) >= self._places and monotonic() - max(abandoned) > patience
 
-    async def finish(self) -> None:
+    async def finish(self, seconds: float) -> int:
         """Wait for the steps that are being executed, then leave the others to their leases."""
-        if self._tasks:
-            limit = self.storage.settings.engine_shutdown_seconds
-            _, unfinished = await asyncio.wait(self._tasks.values(), timeout=limit)
-            for task in unfinished:
-                task.cancel()
-            await asyncio.gather(*unfinished, return_exceptions=True)
-            if unfinished:
-                logger.warning("Stopped during steps", extra={"steps": len(unfinished)})
+        if not self._tasks:
+            return 0
+        _, unfinished = await asyncio.wait(self._tasks.values(), timeout=max(0, seconds))
+        for task in unfinished:
+            task.cancel()
+        await asyncio.gather(*unfinished, return_exceptions=True)
+        if unfinished:
+            logger.warning("Stopped during steps", extra={"steps": len(unfinished)})
+        return len(unfinished)
 
     async def claim(self, message: StepMessage) -> Claim | None:
         """Reserve exactly this attempt of this step, or refuse the message."""
@@ -186,7 +207,6 @@ class Worker:
             self.storage.monitor.report(Happened.CLAIM_REFUSED, reason, message.about)
             return None
         self.storage.monitor.report(Happened.CLAIM_ACCEPTED, about=message.about)
-        self.storage.claimed()
         return claim
 
     async def _claim(self, message: StepMessage) -> Claim:
@@ -217,6 +237,11 @@ class Worker:
                 plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                 saved = await load_locked_run(session, run_id, self.storage.states.get, plan)
                 step = saved.execution.steps[node]
+                contract = plan.contracts[node]
+                kind = (contract.name, contract.version)
+            # If no worker has ever had a handler, the step fails with that reason.
+            if kind not in self.handlers and await registry.is_known(session, kind):
+                raise NotForUsError
             # Again, because the step may have changed while this waited for the lock.
             if step.state is not StepState.READY or step.attempt != attempt - 1:
                 raise ClaimRefusedError(await _why_not(session, message))
@@ -264,6 +289,17 @@ class Worker:
                 await self.renew()
             except Exception:
                 logger.exception("Leases could not be renewed")
+
+    async def signal_regularly(self) -> None:
+        """Pass calls for the dispatcher on to its process. Several at once become one."""
+        while True:
+            await self.storage.dispatch.wait()
+            self.storage.dispatch.clear()
+            try:
+                await self.stream.signal()
+            except Exception as error:
+                # The dispatcher needs Redis too, and looks again anyway when it is back.
+                self.storage.monitor.report(Happened.SIGNAL_FAILED, type(error).__name__)
 
     def _forget(self, claim: Claim) -> None:
         self._tasks.pop(claim, None)

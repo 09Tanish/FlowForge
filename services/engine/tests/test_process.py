@@ -70,8 +70,8 @@ async def test_without_a_database_the_engine_waits_and_can_be_stopped(
     stopping.set()
     async with asyncio.timeout(2):  # Although the loops are in the middle of a pause.
         await running
-    # Each loop says it once, and not again for every attempt.
-    # The dispatcher asks PostgreSQL first, so Redis isn't mentioned.
+    # Each role says it once, and not again for every attempt. The orchestrator needs PostgreSQL
+    # first, and the worker needs Redis first, but also tells that it can't report.
     assert caplog.text.count("PostgreSQL did not answer") == 2
-    assert "Redis did not" not in caplog.text
+    assert caplog.text.count("Redis did not answer") == 1
     assert "hidden-password" not in caplog.text

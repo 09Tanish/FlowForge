@@ -15,6 +15,7 @@ class ApiSettings(RedisSettings):
     api_port: Port = 8000
     cors_origins: Annotated[tuple[str, ...], NoDecode] = ()
 
+    database_pool_size: int = Field(default=15, ge=1, le=100)  # Requests at the same time.
     shutdown_timeout_seconds: int = Field(default=10, ge=1, le=300)
 
     @field_validator("cors_origins", mode="before")

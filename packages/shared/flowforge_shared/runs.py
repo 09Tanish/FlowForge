@@ -344,7 +344,8 @@ def _step_changes(
         if attempt is not None:
             values["attempt"] = attempt
         if state is StepState.READY:
-            values["dispatched_at"] = None  # It has to be sent again.
+            # It has to be sent, also if this happened before.
+            values |= {"dispatched_at": None, "ready_at": func.clock_timestamp()}
         of_run = (Step.run_id == run_id, Step.node_id == func.any(literal(nodes, ARRAY(Text))))
         statements.append(update(Step).where(*of_run).values(values))
     return statements

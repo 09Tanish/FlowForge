@@ -1,6 +1,8 @@
-"""Shows where the time goes when several processes work on one large run.
+"""Shows where the time goes when several workers work on one large run.
 
-    uv run python tests/benchmarks/profiling.py [STEPS] [PROCESSES...]
+    uv run python tests/benchmarks/profiling.py [STEPS] [WORKERS...]
+
+With a release from before Phase 2B, each of them is a complete engine.
 
 docs/benchmarks/phase-2b.md explains the results.
 """
@@ -25,6 +27,8 @@ from conftest import ENVIRONMENT, PROJECT, Stack  # noqa: E402
 from engine import shape  # noqa: E402
 from engines import Runs  # noqa: E402
 
+from flowforge_engine.config import EngineSettings  # noqa: E402
+
 
 def postgres_cpu() -> float:
     """CPU seconds of the PostgreSQL container, with version 2 or 1 of the control groups."""
@@ -39,15 +43,19 @@ def postgres_cpu() -> float:
 async def profile(runs: Runs, steps: int, number: int) -> None:
     run_id = await runs.submit(shape("fan-out", steps))
     with tempfile.TemporaryDirectory() as directory:
-        files = [Path(directory) / str(i) for i in range(number)]
+        roles = ["worker"] * number
+        if "engine_role" in EngineSettings.model_fields:
+            roles.append("orchestrator")
+        files = {Path(directory) / str(i): role for i, role in enumerate(roles)}
         cpu, begun = postgres_cpu(), time.perf_counter()
         processes = [
             await asyncio.create_subprocess_exec(
                 sys.executable,
                 str(HERE / "profiled_engine.py"),
-                env=os.environ | {"LOG_LEVEL": "ERROR", "PROFILE_FILE": str(file)},
+                env=os.environ
+                | {"LOG_LEVEL": "ERROR", "PROFILE_FILE": str(file), "ENGINE_ROLE": role},
             )
-            for file in files
+            for file, role in files.items()
         ]
         await load.ended(runs, [run_id])
         cpu, took = postgres_cpu() - cpu, time.perf_counter() - begun
@@ -66,7 +74,7 @@ async def profile(runs: Runs, steps: int, number: int) -> None:
         for name, values in result["times"].items():
             times[name] += values
     print(
-        f"\n### {number} engines, {steps} steps: {steps / float(active):.0f} steps per second\n\n"
+        f"\n### {number} workers, {steps} steps: {steps / float(active):.0f} steps per second\n\n"
         f"CPU of the engines {sum(r['cpu'] for r in results) / took:.0%}, of PostgreSQL "
         f"{cpu / took:.0%} of a core. {statements['all'] / steps:.1f} statements per step.\n\n"
         "| What | Times per step | Median ms | p95 | p99 | Together, ms per step |\n"

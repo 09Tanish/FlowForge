@@ -18,6 +18,39 @@ x-api-environment: &api-environment
   <<: [*common-environment, *redis-environment]
   CORS_ORIGINS: ${CORS_ORIGINS:-}
 
+x-engine-environment: &engine-environment
+  <<: [*common-environment, *redis-environment]
+  DATABASE_POOL_SIZE: ${ENGINE_DATABASE_POOL_SIZE:-7}
+  ENGINE_CONCURRENCY: ${ENGINE_CONCURRENCY:-4}
+  ENGINE_MAX_ACTIVE_RUNS: ${ENGINE_MAX_ACTIVE_RUNS:-1000}
+  ENGINE_LEASE_SECONDS: ${ENGINE_LEASE_SECONDS:-30}
+  ENGINE_LEADER_SECONDS: ${ENGINE_LEADER_SECONDS:-10}
+  ENGINE_HEARTBEAT_SECONDS: ${ENGINE_HEARTBEAT_SECONDS:-5}
+  ENGINE_SHUTDOWN_SECONDS: ${ENGINE_SHUTDOWN_SECONDS:-10}
+  ENGINE_STREAM: ${ENGINE_STREAM:-flowforge:steps}
+  ENGINE_DISPATCH_BATCH: ${ENGINE_DISPATCH_BATCH:-20}
+  ENGINE_DISPATCH_BACKLOG: ${ENGINE_DISPATCH_BACKLOG:-20}
+  ENGINE_RECONCILE_SECONDS: ${ENGINE_RECONCILE_SECONDS:-30}
+  ENGINE_REDELIVERY_SECONDS: ${ENGINE_REDELIVERY_SECONDS:-10}
+
+# One image with two roles. PostgreSQL holds the runs, and Redis only delivers the steps.
+x-engine: &engine
+  image: ${COMPOSE_PROJECT_NAME}-engine
+  build:
+    context: .
+    dockerfile: services/engine/Dockerfile
+  restart: unless-stopped
+  # Longer than ENGINE_SHUTDOWN_SECONDS and the 8 seconds that everything around it may take:
+  # docs/architecture/graceful-shutdown.md
+  stop_grace_period: 20s
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   postgres:
     image: postgres:17.12-alpine
@@ -85,31 +118,20 @@ services:
       redis:
         condition: service_healthy
 
-  # Executes the runs. PostgreSQL holds them, and Redis only delivers the steps.
-  engine:
-    build:
-      context: .
-      dockerfile: services/engine/Dockerfile
-    restart: unless-stopped
+  # Starts the runs, sends their steps to the workers and recovers what was lost. Several may run:
+  # one is active, and another one takes over when it is gone.
+  orchestrator:
+    <<: *engine
     environment:
-      <<: [*common-environment, *redis-environment]
-      ENGINE_CONCURRENCY: ${ENGINE_CONCURRENCY:-4}
-      ENGINE_LEASE_SECONDS: ${ENGINE_LEASE_SECONDS:-30}
-      ENGINE_STREAM: ${ENGINE_STREAM:-flowforge:steps}
-      ENGINE_DISPATCH_BATCH: ${ENGINE_DISPATCH_BATCH:-20}
-      ENGINE_DISPATCH_BACKLOG: ${ENGINE_DISPATCH_BACKLOG:-20}
-      ENGINE_RECONCILE_SECONDS: ${ENGINE_RECONCILE_SECONDS:-30}
-      ENGINE_REDELIVERY_SECONDS: ${ENGINE_REDELIVERY_SECONDS:-10}
-    # Longer than the engine needs: 2 seconds to give messages back, 10 for steps in progress, then
-    # 2 to disconnect.
-    stop_grace_period: 20s
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      <<: *engine-environment
+      ENGINE_ROLE: orchestrator
+
+  # Executes the steps: docker compose up --scale worker=4
+  worker:
+    <<: *engine
+    environment:
+      <<: *engine-environment
+      ENGINE_ROLE: worker
 
   web:
     build:
