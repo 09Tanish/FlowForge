@@ -38,7 +38,7 @@ PostgreSQL. Nothing outside PostgreSQL holds the truth.
 6. **The leadership is an advisory lock** of PostgreSQL on a connection of its own, which PostgreSQL ends after 10 seconds without a sign of life.
    See [dispatcher ownership](../architecture/dispatcher-ownership.md).
 7. **Workers wake the dispatcher through Redis**, with a second stream that keeps one entry. Losing it costs 0.5 seconds.
-8. **A registry in PostgreSQL** that is information only. [Leases decide.](../architecture/worker-heartbeats.md)
+8. **A registry in PostgreSQL** that never decides whether an attempt is lost. [Leases do that.](../architecture/worker-heartbeats.md)
 9. **A worker leaves a step alone** if it doesn't know the type of node and another worker of the last day did. See
    [workers that differ](../architecture/distributed-claiming.md#workers-that-differ).
 10. **Limits everywhere**: connections for each process, runs in progress, and a fixed time to stop. PostgreSQL ends a transaction whose process

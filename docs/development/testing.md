@@ -59,7 +59,7 @@ To run two parts at the same time, give each a number. It gets its own project a
 TEST_SLOT=1 uv run pytest tests/integration/test_engine_recovery.py
 ```
 
-The complete suite takes about 14 minutes in one part. The tests with several processes start real orchestrators and workers, end them with `SIGKILL`
+The complete suite takes about 12 minutes on a machine with four cores. The tests with several processes start real orchestrators and workers, end them with `SIGKILL`
 or freeze them, and read their logs: see `tests/integration/processes.py`.
 
 If a test fails, the logs of the containers are saved in `test-results/`.

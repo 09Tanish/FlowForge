@@ -1,7 +1,7 @@
 # Worker registry
 
 The table `workers` says which workers there are, how much they can do and how they ended. **It is information for people and for
-planning. Nothing decides about a step with it.** The code is `services/engine/flowforge_engine/registry.py`.
+planning. It never decides whether an attempt is lost.** The code is `services/engine/flowforge_engine/registry.py`.
 
 ## A row
 
