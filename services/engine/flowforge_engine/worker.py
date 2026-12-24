@@ -18,7 +18,7 @@ from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ARRAY, Text, cast, exists, func, literal, select, update
+from sqlalchemy import ARRAY, Text, case, cast, exists, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_core.definition import Edge
@@ -416,12 +416,15 @@ class Worker:
                 StepOutput.node_id == pairs.c.node_id,
                 StepOutput.port == pairs.c.port,
             )
-            size = func.sum(func.octet_length(cast(StepOutput.data, Text)))
-            if (await session.scalar(select(size).where(*sent)) or 0) > limit:
+            # PostgreSQL adds up the sizes, so that nothing too large is ever loaded.
+            size = func.sum(func.octet_length(cast(StepOutput.data, Text))).over()
+            data_if_small = case((size <= limit, StepOutput.data))
+            query = select(StepOutput.node_id, StepOutput.port, size, data_if_small).where(*sent)
+            found = (await session.execute(query)).all()
+            if found and found[0][2] > limit:
                 message = f"The inputs together are larger than {limit // 1024} KiB."
                 raise NodeError(FailureCode.INPUT_TOO_LARGE, message)
-            query = select(StepOutput.node_id, StepOutput.port, StepOutput.data).where(*sent)
-            data = {(node, port): value for node, port, value in await session.execute(query)}
+            data = {(node, port): value for node, port, _, value in found}
         return {
             port: [data[edge.source, edge.source_port] for edge in edges]
             for port, edges in claim.sources.items()

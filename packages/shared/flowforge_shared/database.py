@@ -6,8 +6,8 @@ from contextlib import asynccontextmanager, contextmanager
 from typing import Any, Self
 
 import asyncpg  # type: ignore[import-untyped]
-from sqlalchemy import MetaData, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import MetaData, event, text
+from sqlalchemy.exc import DBAPIError, DisconnectionError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -37,14 +37,13 @@ def create_engine(settings: Settings, name: str = "flowforge") -> AsyncEngine:
 
     PostgreSQL shows the name for each connection, in pg_stat_activity.
     """
-    return create_async_engine(
+    engine = create_async_engine(
         settings.database_url,
         pool_size=settings.database_pool_size,
         max_overflow=0,
         # Longer than a transaction may take. Its own limit then ends the waiting, with an error
         # that counts as "PostgreSQL didn't answer".
         pool_timeout=settings.database_timeout_seconds + 5,
-        pool_pre_ping=True,
         hide_parameters=True,
         json_serializer=canonical_json,
         connect_args={
@@ -52,6 +51,18 @@ def create_engine(settings: Settings, name: str = "flowforge") -> AsyncEngine:
             "server_settings": {"application_name": name},
         },
     )
+    event.listen(engine.sync_engine, "checkout", _check_connection)
+    return engine
+
+
+def _check_connection(connection: Any, _record: object, _proxy: object) -> None:
+    """Replace a connection that has ended, such as after a restart of PostgreSQL.
+
+    The pre-ping of SQLAlchemy asks PostgreSQL, with three more round trips for each transaction.
+    The operating system knows it too. If the network is gone, both wait for the same time limit.
+    """
+    if connection.driver_connection.is_closed():
+        raise DisconnectionError
 
 
 async def ping_database(engine: AsyncEngine) -> None:
