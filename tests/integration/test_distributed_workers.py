@@ -71,6 +71,36 @@ async def test_a_slow_worker_does_not_hold_up_a_fast_one(cluster: Cluster, runs:
     assert 1 <= done["slow"] < done["fast"] / 3
 
 
+# Without a signal, this orchestrator would look for steps only every ten seconds.
+PATIENT = {"ENGINE_POLL_SECONDS": "10", "ENGINE_LEADER_SECONDS": "20"}
+
+
+@pytest.mark.parametrize("body", [chain(20), fan_out(100)], ids=["next step", "refill"])
+async def test_a_signal_wakes_the_dispatcher_of_another_process(
+    cluster: Cluster, runs: Runs, body: dict[str, Any]
+) -> None:
+    """In a chain each result makes a step ready. Of 100 steps, only 20 may wait at a time."""
+    run_id = await runs.submit(body)
+    await cluster.orchestrator(**PATIENT)
+    await cluster.worker("worker")
+    await runs.wait_for_step(run_id, "s00000", "succeeded")
+    begun = time.monotonic()
+    assert await runs.finish(run_id) == "succeeded"
+    assert time.monotonic() - begun < 5
+
+
+async def test_without_signals_only_time_is_lost(cluster: Cluster, runs: Runs, redis: Any) -> None:
+    """Neither side can use the key, because something else is there."""
+    await redis.set("without:signal", "in the way")
+    await cluster.orchestrator(ENGINE_STREAM="without")
+    worker = await cluster.worker("worker", ENGINE_STREAM="without")
+    run_id = await runs.submit(chain(20))
+    assert await runs.finish(run_id) == "succeeded"
+    assert await attempts(runs, run_id) == {(1, "succeeded"): 21}
+    await worker.stop()
+    assert worker.last["counts"]["signal_failed.ResponseError"] > 0
+
+
 async def test_many_claims_of_the_same_step(runs: Runs, engine_settings: EngineSettings) -> None:
     run_id = await runs.submit(chain(1))
     workers = [Parts(runs.database, engine_settings) for _ in range(8)]

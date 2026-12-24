@@ -352,7 +352,7 @@ async def test_a_failure_is_saved_with_its_reason(run: Saved) -> None:
     assert decision.execution.run is RunState.FAILED
     columns = "attempt, outcome, error_code, error_message, error_reference"
     assert await run.rows("step_attempts", columns) == [
-        (1, "lost", "lease_lost", "The engine stopped before this attempt ended.", None),
+        (1, "lost", "lease_lost", "The worker was lost before this attempt ended.", None),
         (2, "failed", "node_failed", "It failed.", FAILURE.reference),
     ]
 

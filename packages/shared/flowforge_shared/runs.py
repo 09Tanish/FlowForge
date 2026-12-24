@@ -106,7 +106,7 @@ class Lease:
     seconds: float
 
 
-LEASE_LOST = Failure(FailureCode.LEASE_LOST, "The engine stopped before this attempt ended.")
+LEASE_LOST = Failure(FailureCode.LEASE_LOST, "The worker was lost before this attempt ended.")
 
 
 async def create_run(

@@ -216,7 +216,7 @@ function Failure({ error }: { error: NonNullable<Attempt["error"]> }) {
         {error.reference && (
           <>
             {" "}
-            · Reference in the engine&apos;s log:{" "}
+            · Reference in the worker&apos;s log:{" "}
             <span className="font-mono">{error.reference}</span>
           </>
         )}
@@ -307,12 +307,12 @@ function Data({ preview, title }: { preview: Preview; title: string }) {
 const EVENTS: Record<string, string> = {
   run_created: "Execution created",
   run_started: "Execution started",
-  run_recovered: "Execution completed after a restart of the engine",
+  run_recovered: "Execution completed after a restart",
   run_cancelled: "Execution cancelled",
   step_started: "started",
   step_succeeded: "succeeded",
   step_failed: "failed",
-  step_lost: "was lost, because the engine stopped",
+  step_lost: "was lost, because its worker stopped",
 };
 
 function describeEvent({ type, node_id, attempt }: RunEvent): string {

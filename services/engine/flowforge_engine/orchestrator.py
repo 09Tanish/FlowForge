@@ -24,11 +24,11 @@ from flowforge_shared.tables import Run, StepAttempt
 logger = logging.getLogger(__name__)
 
 RECOVERY_LIMIT = Failure(
-    FailureCode.RECOVERY_LIMIT_EXCEEDED, "The engine stopped during every attempt."
+    FailureCode.RECOVERY_LIMIT_EXCEEDED, "The worker was lost during every attempt."
 )
 OUTCOME_UNKNOWN = Failure(
     FailureCode.OUTCOME_UNKNOWN,
-    "The engine stopped during this step. It may have had effects, so it isn't repeated.",
+    "The worker was lost during this step. It may have had effects, so it isn't repeated.",
 )
 
 

@@ -96,7 +96,7 @@ class RunPage(BaseModel):
 class FailureDetail(BaseModel):
     code: FailureCode
     message: str
-    reference: UUID | None = Field(description="Find it in the log of the engine")
+    reference: UUID | None = Field(description="Find it in the log of the worker")
 
 
 class AttemptResponse(BaseModel):
