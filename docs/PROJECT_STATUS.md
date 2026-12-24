@@ -1,13 +1,13 @@
 # Project status
 
-**Phases 0 and 1 are accepted. Phase 2 is in progress**: milestone 2A, reliable delivery through Redis, is accepted. Milestone 2B, distributed
-workers, is implemented and waits for the owner's review. The others need the owner's approval first.
+**Phases 0 and 1 are accepted. Phase 2 is in progress**: milestones 2A, reliable delivery through Redis, and 2B, distributed workers, are
+accepted. The others need the owner's approval first.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestone 2A accepted, 2B in review. 2C to 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 2 | Milestones 2A and 2B accepted. 2C to 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
 | 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
@@ -44,13 +44,12 @@ workers, is implemented and waits for the owner's review. The others need the ow
 | Milestone | Contents | State |
 | --- | --- | --- |
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
-| 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | In review |
+| 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
 | 2C to 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
 
 ### Milestone 2B
 
-- The owner approved it on 2026-12-24, after the merge of 2A. [Decision 0010](decisions/0010-distributed-workers.md) says how it is built, and
-  needs the owner's acceptance.
+- The owner accepted the milestone on 2026-12-24, with [decision 0010](decisions/0010-distributed-workers.md), which says how it is built.
 - **The regression of 2A is corrected.** One run with 1,000 parallel steps reached 66, 42, 32 and 30 steps per second with 1, 2, 4 and 8 engines. Now it reaches
   118, 122, 112 and 104. Each engine had loaded all steps again under the lock on the run, and all engines had sent the same steps.
 - **Changed behaviour**, all in 0010: the service `engine` became `orchestrator` and `worker`. A step of an unknown type waits if a worker of the last day

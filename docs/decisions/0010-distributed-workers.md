@@ -1,8 +1,8 @@
 # 0010: One active orchestrator, many workers, and how they stay quick
 
-Status: **proposed** on 2026-12-24 with milestone 2B. The owner asked for independent workers, one active dispatcher, a registry in PostgreSQL
-and measured corrections. How they are built needs the owner's acceptance. It carries out P2-5 and P2-6 of [0009](0009-redis-delivery.md) and
-the last point of [0005](0005-one-engine-process-in-phase-1.md), which stay as they are.
+Status: accepted by the owner on 2026-12-24 with milestone 2B, including the [three changes](#what-changes-compared-with-earlier-decisions) compared
+with earlier decisions. The owner had asked for independent workers, one active dispatcher, a registry in PostgreSQL and measured corrections.
+Carries out P2-5 and P2-6 of [0009](0009-redis-delivery.md) and the last point of [0005](0005-one-engine-process-in-phase-1.md), which stay as they are.
 
 ## Context
 

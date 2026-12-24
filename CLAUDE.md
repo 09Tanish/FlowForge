@@ -5,10 +5,10 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 2, distributed execution. Milestone 2B, distributed workers, waits for its review
+## Current phase: 2, distributed execution. Milestone 2B, distributed workers, is accepted
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
-milestones. 2A is accepted. The owner approved 2B on 2026-12-24, and `docs/decisions/0010-distributed-workers.md` says how it is built.
+milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
 **Don't start 2C, 2D or 2E before the owner approves that milestone.** So no automatic retries of failed steps, retry policies,
 dead-letter interface, metrics endpoint, dashboard or scheduler yet.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
