@@ -3,23 +3,35 @@
 - **No sign-in.** Anyone who can reach the ports can use the API. Compose publishes them on `127.0.0.1`
   only. Don't expose FlowForge to a network before Phase 5.
 - **Workflows are created and started through the API only.** The interface shows them and can't change anything.
-- **Only one engine process is supported.** It executes about 50 to 60 steps per
-  second, however many places it has. Several on one large run are even slower. See the [measurements](benchmarks/phase-2a.md).
+- **One run executes at most about 120 steps per second**, however many workers there are, because its steps wait for each other while they are
+  saved. Many runs together get faster with more workers. See the [measurements](benchmarks/phase-2b.md).
+- **PostgreSQL's default of 100 connections is enough for 11 workers** with the default settings: see
+  [the limits](architecture/distributed-workers.md#limits-of-everything).
+- **If a whole machine disappears, PostgreSQL keeps its connections for about two hours**, which is the default of Linux. They hold no locks, but count
+  towards the limit of 100. `tcp_keepalives_idle` on the server shortens it. With Compose, everything runs on one machine.
+- **After an update from milestone 2A, the old container `engine` keeps running** until `docker compose up --remove-orphans` removes it.
+- **The orchestrator needs a direct connection to PostgreSQL.** Behind a proxy that shares connections between clients, such as PgBouncer with transaction
+  pooling, none would stay active: see [dispatcher ownership](architecture/dispatcher-ownership.md#the-lock).
+- **During an update, a step may wait 10 seconds or more** for a worker that knows its type of node: see
+  [workers that differ](architecture/distributed-claiming.md#workers-that-differ).
+- **After an outage of PostgreSQL, workers are shown as offline** until each has reported again, at most 5 seconds later.
 - **Without Redis no new step starts.** Runs wait and nothing is lost: see
   [Redis delivery](architecture/redis-delivery.md#limits). In Phase 1 Redis wasn't needed.
 - **A step may be sent to Redis several times** if all workers are busy for longer than `ENGINE_RECONCILE_SECONDS`. The copies are
   refused.
 - **After a crash, an interrupted step waits for its lease**, up to 30 seconds. Others continue at once.
-- **A node may be executed twice if the engine dies during it.** Its result counts once. Outside effects can't be
+- **A node may be executed twice if its worker dies during it.** Its result counts once. Outside effects can't be
   undone, not by cancelling either.
 - **A node that exceeds its time can't be stopped**, only ignored. It keeps its place until it returns. If such nodes
-  hold every place, the engine restarts itself. The built-in nodes only calculate, so this isn't expected with them.
+  hold every place, the worker restarts itself. The built-in nodes only calculate, so this isn't expected with them.
 - **A run that this release can't read stays as it is** and is tried again every minute, until it is cancelled. The log
   names it. This needs a missing node type or damaged rows, not a crash.
 - **Workflows and inputs are stored as readable text.** FlowForge can't recognise a password in them. A
   published version can't be changed or deleted, so a secret in it stays there.
 - **Nothing deletes runs**, and an archived workflow can't be reactivated through the API.
 - **Undoing migration `0002` deletes all workflows and runs.** Make a backup first.
+- **Stop the orchestrator and all workers before you restore a backup.** They remember runs by the number of the last event. If one stays alive, it can't
+  tell that the restored run has the same numbers but another history.
 - **ESLint 9 is out of support.** The React plugin used by the Next.js lint configuration doesn't accept
   ESLint 10 yet. ESLint isn't part of the running app. Upgrade when the plugin does.
 - **TypeScript stays at 6.0.** `typescript-eslint` doesn't accept 6.1 or newer yet.

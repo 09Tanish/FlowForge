@@ -1,4 +1,4 @@
-"""Run the engine: python -m flowforge_engine"""
+"""Run the engine: python -m flowforge_engine. ENGINE_ROLE says which part of it."""
 
 import asyncio
 

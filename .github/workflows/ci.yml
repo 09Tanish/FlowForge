@@ -94,7 +94,10 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
       # Builds the API image, migrates a real database, then stops and restarts PostgreSQL and Redis.
-      - run: uv run pytest tests/integration -v --ignore-glob='*/test_engine_*.py' --ignore-glob='*/test_delivery_*.py'
+      - run: >-
+          uv run pytest tests/integration -v
+          --ignore-glob='*/test_engine_*.py' --ignore-glob='*/test_delivery_*.py'
+          --ignore-glob='*/test_distributed_*.py' --ignore-glob='*/test_worker_*.py'
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -153,6 +156,36 @@ jobs:
         if: failure()
         with:
           name: delivery-container-logs
+          path: test-results
+
+  distributed:
+    name: Distributed workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - name: One active orchestrator at a time
+        run: uv run pytest tests/integration/test_distributed_leadership.py -v
+      - name: Share the work between several processes
+        run: uv run pytest tests/integration/test_distributed_workers.py -v
+      - name: Kill, freeze and cut off workers and orchestrators
+        run: uv run pytest tests/integration/test_distributed_recovery.py -v
+      - name: Stop workers, also during outages
+        run: uv run pytest tests/integration/test_worker_shutdown.py -v
+      - name: Registry and operations
+        run: uv run pytest tests/integration/test_worker_registry.py -v
+      - name: Scale, restart and kill the containers
+        run: uv run pytest tests/integration/test_distributed_container.py -v
+      - name: Demonstrations
+        run: uv run python tests/demos/distribute.py >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: distributed-container-logs
           path: test-results
 
   e2e:

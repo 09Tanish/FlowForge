@@ -1,16 +1,22 @@
 """PostgreSQL connectivity and the declarative base of the tables."""
 
 import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from typing import Any, Self
 
-from sqlalchemy import MetaData, text
-from sqlalchemy.exc import DBAPIError
+import asyncpg  # type: ignore[import-untyped]
+from sqlalchemy import MetaData, event, text
+from sqlalchemy.exc import DBAPIError, DisconnectionError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 from flowforge_core.serialization import canonical_json
 from flowforge_shared.config import Settings
+
+# The active orchestrator holds the advisory lock with this number. Any number that nothing else
+# uses would do. Locks count for one database, so other installations on a server don't interfere.
+LEADER_LOCK = 0x466C6F77
 
 
 class Base(DeclarativeBase):
@@ -26,15 +32,44 @@ class Base(DeclarativeBase):
     )
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
-    """Create a pool. It connects on first use, so the API can start before PostgreSQL."""
-    return create_async_engine(
+def create_engine(settings: Settings, name: str = "flowforge") -> AsyncEngine:
+    """Create a pool. It connects on first use, so the API can start before PostgreSQL.
+
+    PostgreSQL shows the name for each connection, in pg_stat_activity.
+    """
+    engine = create_async_engine(
         settings.database_url,
-        pool_pre_ping=True,
+        pool_size=settings.database_pool_size,
+        max_overflow=0,
+        # Longer than a transaction may take. Its own limit then ends the waiting, with an error
+        # that counts as "PostgreSQL didn't answer".
+        pool_timeout=settings.database_timeout_seconds + 5,
         hide_parameters=True,
         json_serializer=canonical_json,
-        connect_args={"timeout": settings.dependency_timeout_seconds},
+        connect_args={
+            "timeout": settings.dependency_timeout_seconds,
+            "server_settings": {
+                "application_name": name,
+                # A process that is frozen or cut off can't end its transaction any more, and its
+                # locks would stop everybody else. PostgreSQL ends it after the same time.
+                "idle_in_transaction_session_timeout": str(
+                    int(settings.database_timeout_seconds * 1000)
+                ),
+            },
+        },
     )
+    event.listen(engine.sync_engine, "checkout", _check_connection)
+    return engine
+
+
+def _check_connection(connection: Any, _record: object, _proxy: object) -> None:
+    """Replace a connection that has ended, such as after a restart of PostgreSQL.
+
+    The pre-ping of SQLAlchemy asks PostgreSQL, with three more round trips for each transaction.
+    The operating system knows it too. If the network is gone, both wait for the same time limit.
+    """
+    if connection.driver_connection.is_closed():
+        raise DisconnectionError
 
 
 async def ping_database(engine: AsyncEngine) -> None:
@@ -51,6 +86,51 @@ async def transaction(engine: AsyncEngine, timeout_seconds: float) -> AsyncItera
         session.begin(),
     ):
         yield session
+
+
+class OwnConnection:
+    """One connection without a pool, for a lock that belongs to it. Every problem is an OSError."""
+
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+
+    @classmethod
+    async def open(cls, settings: Settings, **server_settings: str) -> Self:
+        with _as_os_error():
+            return cls(
+                await asyncpg.connect(
+                    host=settings.postgres_host,
+                    port=settings.postgres_port,
+                    user=settings.postgres_user,
+                    password=settings.postgres_password.get_secret_value(),
+                    database=settings.postgres_db,
+                    timeout=settings.dependency_timeout_seconds,
+                    server_settings=server_settings,
+                )
+            )
+
+    async def ask(self, question: str, *values: object, seconds: float) -> Any:
+        with _as_os_error():
+            return await self._connection.fetchval(question, *values, timeout=seconds)
+
+    def when_closed(self, action: Callable[[], None]) -> None:
+        self._connection.add_termination_listener(lambda _: action())
+
+    async def close(self, seconds: float) -> None:
+        """Say goodbye, or cut the connection if PostgreSQL doesn't answer in time."""
+        try:
+            with _as_os_error():
+                await self._connection.close(timeout=seconds)
+        except OSError:
+            self._connection.terminate()
+
+
+@contextmanager
+def _as_os_error() -> Iterator[None]:
+    try:
+        yield
+    except (asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+        raise ConnectionError(type(error).__name__) from error
 
 
 def is_unavailable(error: Exception) -> bool:

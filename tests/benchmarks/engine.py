@@ -190,8 +190,8 @@ async def run(sizes: list[int], kinds: list[str]) -> None:
     app = create_app(api_settings)
     meter = Meter()
 
-    def watched(settings: Any) -> Any:
-        engine = create_engine(settings)
+    def watched(settings: Any, name: str) -> Any:
+        engine = create_engine(settings, name)
         meter.watch(engine)
         return engine
 

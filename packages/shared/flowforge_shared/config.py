@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     dependency_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
     # Covers one transaction, including waiting for a lock.
     database_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    # Connections of this process at most. PostgreSQL accepts 100 from all of them together.
+    database_pool_size: int = Field(default=5, ge=1, le=100)
 
     @model_validator(mode="after")
     def refuse_dev_passwords_in_production(self) -> Self:

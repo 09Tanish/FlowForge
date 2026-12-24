@@ -1,7 +1,11 @@
-"""The engine as a process that ends itself with SIGKILL at a chosen point.
+"""The engine as a process that ends itself with SIGKILL at a chosen point, if there is one.
 
 python engine_process.py POINT NODE LOG. The product has no such hooks: this file replaces parts of
-the worker from outside. Every execution of a node adds a line to the log.
+the worker from outside. Every execution of a node that passes its input through adds the name of
+the worker to the log. HANDLER_SECONDS says how long it takes, and WITHOUT_PASS_THROUGH makes this
+a worker that can't execute the node. If its value is "older release", the process knows nothing of
+such a node, so it can't read a workflow that has one. With FREEZE, the process doesn't end at the
+point but stands still there, once, until it gets SIGCONT.
 """
 
 import asyncio
@@ -13,6 +17,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import Engine, event
+
+from flowforge_core.builtin import BUILTIN_TYPES
+from flowforge_core.contracts import NodeRegistry
 from flowforge_core.planning import StepStarted, StepSucceeded
 from flowforge_engine import storage, stream, worker
 from flowforge_engine.config import EngineSettings
@@ -25,7 +33,11 @@ PASS_THROUGH = ("core.pass_through", 1)
 
 
 def die() -> None:
-    os.kill(os.getpid(), signal.SIGKILL)
+    if "FREEZE" not in os.environ:
+        os.kill(os.getpid(), signal.SIGKILL)
+    elif os.environ["FREEZE"] != "over":
+        os.environ["FREEZE"] = "over"
+        os.kill(os.getpid(), signal.SIGSTOP)
 
 
 def logged(log: Path, *, die_during: bool = False, seconds: float = 0) -> Handlers:
@@ -33,13 +45,16 @@ def logged(log: Path, *, die_during: bool = False, seconds: float = 0) -> Handle
 
     def run(task: Task) -> Mapping[str, Any]:
         with log.open("a") as file:
-            file.write("executed\n")
+            file.write(f"{os.environ.get('ENGINE_WORKER_NAME', 'engine')}\n")
         time.sleep(seconds)
         if die_during:
             die()
         return {"main": task.inputs["main"]}
 
-    return {**BUILTIN_HANDLERS, PASS_THROUGH: Handler(run, repeatable=True)}
+    if "WITHOUT_PASS_THROUGH" in os.environ:
+        return {kind: handler for kind, handler in BUILTIN_HANDLERS.items() if kind != PASS_THROUGH}
+    is_repeatable = "NOT_REPEATABLE" not in os.environ
+    return {**BUILTIN_HANDLERS, PASS_THROUGH: Handler(run, is_repeatable)}
 
 
 def die_at(point: str, node: str) -> None:
@@ -51,11 +66,15 @@ def die_at(point: str, node: str) -> None:
         "before result": StepSucceeded,
     }
 
-    async def save_event(session: Any, plan: Any, saved: Any, event: Any, **data: Any) -> Any:
-        result = await save(session, plan, saved, event, **data)
-        if point in kinds and isinstance(event, kinds[point]) and event.node == node:
+    async def save_event(session: Any, plan: Any, saved: Any, happened: Any, **data: Any) -> Any:
+        result = await save(session, plan, saved, happened, **data)
+        if point in kinds and isinstance(happened, kinds[point]) and happened.node == node:
             die()  # Everything is written, but not committed.
         return result
+
+    def executed(_connection: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        if point == "while recording" and "SET dispatched_at = clock_timestamp" in statement:
+            die()  # The same for the dispatcher.
 
     async def handle_claim(self: worker.Worker, claim: worker.Claim) -> None:
         if point == "after claim" and claim.node == node:
@@ -64,19 +83,21 @@ def die_at(point: str, node: str) -> None:
             await asyncio.sleep(60)  # The process ends before that.
         await handle(self, claim)
 
-    async def acknowledge(self: stream.TaskStream, delivery: stream.Delivery) -> None:
+    async def acknowledge(self: stream.TaskStream, delivery: stream.Delivery) -> int:
         is_target = delivery.message and delivery.message.node_id == node
         if point == "before acknowledging" and is_target:
             die()
-        await acknowledge_really(self, delivery)
+        left = await acknowledge_really(self, delivery)
         if point == "after acknowledging" and is_target:
             die()
+        return left
 
     def keep_state(self: storage.Storage, saved: Any) -> None:
         keep(self, saved)
         if point == "after result" and saved.execution.steps[node].state == "succeeded":
             die()
 
+    event.listen(Engine, "after_cursor_execute", executed)
     vars(worker)["save_event"] = save_event
     worker.Worker._handle = handle_claim  # type: ignore[method-assign]
     stream.TaskStream.acknowledge = acknowledge  # type: ignore[method-assign]
@@ -86,7 +107,11 @@ def die_at(point: str, node: str) -> None:
 if __name__ == "__main__":
     _, chosen, target, path = sys.argv
     configure_logging()
+    if os.environ.get("WITHOUT_PASS_THROUGH") == "older release":
+        known = [BUILTIN_TYPES.latest(name) for name in BUILTIN_TYPES.names]
+        types = NodeRegistry(kind for kind in known if kind.name != PASS_THROUGH[0])
+        vars(storage)["BUILTIN_TYPES"] = types
     die_at(chosen, target)
-    seconds = {"slow": 60, "hang": 10**6}.get(chosen, 0)
+    seconds = {"slow": 60, "hang": 10**6}.get(chosen, float(os.environ.get("HANDLER_SECONDS", "0")))
     handlers = logged(Path(path), die_during=chosen == "during execution", seconds=seconds)
     asyncio.run(run_until_signal(EngineSettings(), handlers))

@@ -144,11 +144,11 @@ async def test_a_failure_while_creating_leaves_no_trace(
     workflow_id = await published(api)
     url, headers = f"/workflows/{workflow_id}/runs", key()
 
-    async def fail(*_: object) -> None:
+    def fail(*_: object) -> None:
         raise RuntimeError("after the run and its steps were inserted")
 
     with monkeypatch.context() as patch:
-        patch.setattr(runs, "_add_event", fail)
+        patch.setattr(runs, "_new_event", fail)
         assert (await api.post(url, json={}, headers=headers)).status_code == 500
     assert await pages(api, "/runs", workflow_id=workflow_id) == []
     assert (await api.post(url, json={}, headers=headers)).status_code == 201

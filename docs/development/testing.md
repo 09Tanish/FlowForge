@@ -4,12 +4,14 @@
 | --- | --- | --- |
 | `packages/core/tests` | Nothing | Workflow format, node contracts, validation, graph algorithms, planning, random workflows and runs |
 | `packages/shared/tests` | Nothing | Logging of failures outside a request, limits of commands to Redis |
-| `services/engine/tests` | Nothing | Messages, handlers, checks of data, limits, the loop, the cache, settings |
+| `services/engine/tests` | Nothing | Messages, handlers, checks of data, limits, the loop, the cache, the end of a leadership, settings |
 | `apps/api/tests` | Nothing | Endpoints without a database, request checks, configuration, errors, logging, timeouts, request IDs, CORS |
 | `apps/web/tests` | Nothing | Rendering, navigation, API client, loading and error states |
 | `tests/integration` | Docker | Workflows, versions, runs and their storage, constraints, rollback, simultaneous requests, migrations, real connections, simultaneous upgrades, stopped and hung dependencies, recovery, shutdown |
 | `tests/integration/test_engine_*.py` | Docker | Real runs, claims, fairness, leases, cancellation, engines that kill themselves at chosen points, killed containers, database outages, hanging handlers, missing node types |
 | `tests/integration/test_delivery_*.py` | Docker | [Failures between PostgreSQL and Redis](../architecture/delivery-failure-matrix.md), limits of the connection, backpressure, fairness |
+| `tests/integration/test_distributed_*.py` | Docker | Several orchestrators and workers as processes: [leadership](../architecture/dispatcher-ownership.md#proof), [sharing the work](../architecture/distributed-claiming.md#proof), [every way to disappear](../architecture/distributed-recovery.md#failure-matrix), and the same with containers |
+| `tests/integration/test_worker_*.py` | Docker | [Stopping in time](../architecture/graceful-shutdown.md#proof), also during outages, and the [registry](../architecture/worker-registry.md#proof) |
 | `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
 
 ## Python, from the root
@@ -37,7 +39,8 @@ uv run pytest packages/core --cov=flowforge_core --cov-branch --cov-report=term-
 ```
 
 The benchmarks of the [core](../benchmarks/phase-1b.md), the [engine](../benchmarks/phase-1c-engine.md) and the engine
-[under load](../benchmarks/phase-1-load.md), and of the [delivery](../benchmarks/phase-2a.md) aren't part of the tests, because their times depend on the machine.
+[under load](../benchmarks/phase-1-load.md), of the [delivery](../benchmarks/phase-2a.md) and of [several workers](../benchmarks/phase-2b.md) aren't part of the
+tests, because their times depend on the machine.
 
 ## Integration, from the root
 
@@ -55,6 +58,9 @@ To run two parts at the same time, give each a number. It gets its own project a
 ```bash
 TEST_SLOT=1 uv run pytest tests/integration/test_engine_recovery.py
 ```
+
+The complete suite takes about 12 minutes on a machine with four cores. The tests with several processes start real orchestrators and workers, end them with `SIGKILL`
+or freeze them, and read their logs: see `tests/integration/processes.py`.
 
 If a test fails, the logs of the containers are saved in `test-results/`.
 
@@ -80,6 +86,13 @@ has the same options:
 
 ```bash
 uv run python tests/demos/deliver.py
+```
+
+A third one starts several workers, ends and adds some, and interrupts PostgreSQL and Redis: [distributed workers](../demonstrations/phase-2b.md). Letters choose
+some of its ten demonstrations:
+
+```bash
+uv run python tests/demos/distribute.py C J
 ```
 
 ## Frontend, from `apps/web`

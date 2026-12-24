@@ -6,19 +6,20 @@ nothing is executed before PostgreSQL has confirmed it. The decision is [0009](.
 ```mermaid
 flowchart LR
   api["API"] -->|"create, cancel"| pg[("PostgreSQL<br/>the truth")]
-  subgraph engine["Engine: one process"]
+  subgraph one["Orchestrator, one active process"]
     orchestrator["Orchestrator loop"]
     dispatcher["Dispatcher loop"]
-    worker["Worker loop"]
     orchestrator -.->|"wake up"| dispatcher
-    worker -.->|"wake up"| dispatcher
   end
+  worker["Workers, 1 to N"]
   orchestrator -->|"start runs, end lost attempts"| pg
   dispatcher -->|"1. find ready steps<br/>3. save the time of sending"| pg
   dispatcher -->|"2. XADD"| redis[("Redis Stream<br/>hints")]
   redis -->|"4. XREADGROUP"| worker
   worker -->|"5. claim, commit<br/>7. save the result"| pg
   worker -->|"6. XACKDEL"| redis
+  worker -.->|"8. signal: more steps are ready"| redis
+  redis -.->|"wake up"| dispatcher
 ```
 
 | Page | Contents |
@@ -64,7 +65,7 @@ sequenceDiagram
 | **No accepted result is lost** | Results are only in PostgreSQL. Redis never holds one. |
 | **No ready step is forgotten** | The reconciliation finds it in PostgreSQL, whatever Redis knows |
 | **No handler begins before its claim is committed** | The task is created after the transaction has ended. If the answer is lost, it isn't created at all. |
-| **A step has at most one open attempt** | The lock on the run, the core, and the index `uq_step_attempts_open` |
+| **A step has at most one open attempt** | The lock on the run, the core, and the index `uq_step_attempts_open`. With [several workers](distributed-claiming.md) as with one. |
 | **An old message changes nothing** | It names an attempt number that isn't the next one |
 | **A cancelled or finished run stays as it is** | The claim needs a run that is `running`, checked under its lock |
 
@@ -108,7 +109,7 @@ After an error the loop waits 1, 2, 4 and then 5 seconds. One entry in the log s
 | Persistence | Compose turns on the append-only file. It only saves the reconciliation some work. **Nothing relies on it**: the tests use a Redis that keeps nothing. |
 | `maxmemory-policy` | `noeviction`, which is the default. If Redis removed the stream because of memory, that would be a loss like any other. |
 | Memory | A few hundred bytes for each waiting message, and [few are waiting](backpressure.md) |
-| Separation | One stream name for each installation: `ENGINE_STREAM` |
+| Separation | One stream name for each installation: `ENGINE_STREAM`. The [signals](distributed-workers.md#the-way-of-one-step) of the workers are in a second stream, with `:signal` at the end of its name. It never has more than one entry. |
 
 ## Settings
 
@@ -122,9 +123,10 @@ After an error the loop waits 1, 2, 4 and then 5 seconds. One entry in the log s
 
 ## What can be seen
 
-Important events are entries in the log with `event`, `reason` and the IDs, never with contents of a message or a step. The engine
-counts them, and logs the numbers when it stops (`Engine stopped`, `counts`). `monitoring.py` gives them the shape of Prometheus
-counters, so that milestone 2D only has to publish them.
+Important events are entries in the log with `event`, `reason` and the IDs, never with contents of a message or a step. Each process
+counts them, and logs the numbers when it stops (`Engine stopped`, `counts`). Workers also report them to the [registry](worker-registry.md), and the
+[operations API](../api/operations.md) adds them up. `monitoring.py` gives them the shape of Prometheus counters, so that milestone 2D only has to
+publish them.
 
 | `event` | `reason` | Level |
 | --- | --- | --- |
@@ -135,7 +137,10 @@ counters, so that milestone 2D only has to publish them.
 | `claim_accepted` | | DEBUG |
 | `claim_refused` | `duplicate`, `outdated`, `run_not_running`, `step_not_ready`, `unknown_step`, `unknown_attempt` | INFO |
 | `acknowledgement_failed` | Type of the error | WARNING |
-| `attempt_lost` | | WARNING |
+| `claim_declined` | `unsupported_node`: [another worker](distributed-claiming.md#workers-that-differ) can execute it | INFO |
+| `attempt_lost` | `repeated`, or the code of the failure if it isn't repeated | WARNING |
+| `worker_silent` | | WARNING |
+| `signal_failed` | Type of the error | DEBUG |
 | `stream_created` | `stream_missing`, `group_missing` | WARNING |
 | `redis_recovered` | | INFO |
 
@@ -144,6 +149,5 @@ counters, so that milestone 2D only has to publish them.
 - **Without Redis nothing new is executed.** Work continues by itself when it is back.
 - **If only messages disappear and the stream stays**, which needs someone to remove entries by hand, the wait is up to
   `ENGINE_RECONCILE_SECONDS`.
-- One engine process is supported. Tests run several, but independent workers are milestone 2B.
-- Between two processes there is no wake-up call. Another engine notices a new ready step in its next pass, after at most
-  `ENGINE_POLL_SECONDS`.
+- If a signal gets lost, the dispatcher notices a new ready step in its next pass, after at most `ENGINE_POLL_SECONDS`.
+- The stream is one line for all types of nodes. See [workers that differ](distributed-claiming.md#workers-that-differ).

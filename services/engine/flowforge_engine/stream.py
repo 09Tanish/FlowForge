@@ -7,7 +7,6 @@ harmless, and consumer-groups.md explains the commands.
 import asyncio
 import logging
 from collections.abc import Sequence
-from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -44,6 +43,8 @@ class Delivery:
 class TaskStream:
     def __init__(self, settings: EngineSettings, consumer: UUID) -> None:
         self.name = settings.engine_stream
+        self._signals = f"{self.name}:signal"
+        self._last_signal = "0"
         self.consumer = str(consumer)
         self._reclaim_ms = int(settings.engine_redelivery_seconds * 1000)
         self._client = create_redis(settings)
@@ -106,15 +107,26 @@ class TaskStream:
             if not consumer["pending"] and consumer["idle"] > CONSUMER_IDLE_SECONDS * 1000:
                 await self._client.xgroup_delconsumer(self.name, GROUP, consumer["name"])
 
+    async def wait_for_signal(self) -> bool:
+        """Wait until a worker calls for the dispatcher, at most READ_SECONDS."""
+        since, self._last_signal = self._last_signal, "0"  # After an error, start again.
+        reply: Any = await self._reader.xread(
+            {self._signals: since}, block=int(READ_SECONDS * 1000)
+        )
+        self._last_signal = reply[0][1][-1][0] if reply else since
+        return bool(reply)
+
     # For the workers.
 
+    async def signal(self) -> None:
+        """Call for the dispatcher. Many calls at once are one, because only the last is kept."""
+        await self._client.xadd(self._signals, {"v": "1"}, maxlen=1, approximate=False)
+
     async def read(self, count: int) -> list[Delivery]:
-        """Wait for messages, at most READ_SECONDS. First come those that another consumer left."""
-        with suppress(TimeoutError):
-            async with asyncio.timeout(READ_SECONDS):
-                await self.is_open.wait()
-        if not self.is_open.is_set():
-            return []
+        """Wait for messages, at most READ_SECONDS. First come those that another consumer left.
+
+        Without a stream it returns at once, and is_open is not set.
+        """
         try:
             reply: Any = await self._reader.xreadgroup(
                 GROUP,
@@ -129,10 +141,16 @@ class TaskStream:
                 raise
             self.is_open.clear()  # The dispatcher creates it again, and knows what was lost.
             return []
+        self.is_open.set()
         return [_decode(id_, fields) for _, entries in reply for id_, fields, *_ in entries]
 
-    async def acknowledge(self, delivery: Delivery) -> None:
-        await self._client.xackdel(self.name, GROUP, delivery.id)
+    async def acknowledge(self, delivery: Delivery) -> int:
+        """Remove a message, and return how many are left."""
+        async with bounded(self._client.limit_seconds), self._client.pipeline() as pipeline:
+            pipeline.xackdel(self.name, GROUP, delivery.id)
+            pipeline.xlen(self.name)
+            _, left = await pipeline.execute()
+        return int(left)
 
     async def leave(self) -> None:
         """Give back what was delivered but not claimed, and remove this consumer."""

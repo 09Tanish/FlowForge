@@ -144,7 +144,7 @@ describe("execution", () => {
     expect(screen.getByText("ref-1")).toBeVisible();
     expect(screen.getByText("The execution took a different path.")).toBeVisible();
     expect(await screen.findByText("Execution created")).toBeVisible();
-    expect(screen.getByText("map: was lost, because the engine stopped")).toBeVisible();
+    expect(screen.getByText("map: was lost, because its worker stopped")).toBeVisible();
     expect(screen.getByText("map: failed, attempt 2")).toBeVisible();
   });
 

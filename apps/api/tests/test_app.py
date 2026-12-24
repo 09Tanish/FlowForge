@@ -115,6 +115,7 @@ async def test_openapi_documents_every_endpoint(client: AsyncClient) -> None:
     assert operations == {
         "GET /health",
         "GET /ready",
+        "GET /operations",
         "POST /workflows",
         "GET /workflows",
         "GET /workflows/{workflow_id}",

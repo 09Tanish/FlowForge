@@ -64,6 +64,12 @@ def chain(length: int) -> dict[str, Any]:
     return workflow(*map(node, names), edges=[f"{a} {b}" for a, b in pairs])
 
 
+def fan_out(width: int) -> dict[str, Any]:
+    """Steps that can all be executed at the same time."""
+    names = [f"s{number:05}" for number in range(width)]
+    return workflow(*map(node, names), edges=[f"start {name}" for name in names])
+
+
 @dataclass(frozen=True)
 class Runs:
     """Submits runs through the API, and inspects them."""

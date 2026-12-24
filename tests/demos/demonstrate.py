@@ -18,6 +18,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 API = "http://localhost:18100/api/v1"
 FINAL = ("succeeded", "failed", "cancelled")
+ROLES = ("orchestrator", "worker")  # Together, the engine.
 START = {"id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start"}
 ENVIRONMENT = {
     **os.environ,
@@ -285,7 +286,7 @@ def crash() -> None:
     print("## F. Crash recovery\n\nA chain of 300 steps. The engine is ended with SIGKILL.\n")
     run_id = submit(chain("Long chain with a crash", 300), {"kept": True})
     wait(run_id, steps=50)
-    compose("kill", "-s", "KILL", "engine")
+    compose("kill", "-s", "KILL", *ROLES)
     dead = call("GET", f"/runs/{run_id}")
     time.sleep(2)
     still = call("GET", f"/runs/{run_id}")
@@ -293,7 +294,7 @@ def crash() -> None:
     print(f"Two seconds later: steps {still['step_counts']}.\n")
     before = states(run_id)
     started = time.monotonic()
-    compose("up", "-d", "engine")
+    compose("up", "-d", *ROLES)
     run = wait(run_id)
     print(f"From the restart to the end of the run: {time.monotonic() - started:.1f} seconds.\n")
     report(run_id, None, "step_300")

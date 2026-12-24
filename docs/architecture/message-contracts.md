@@ -40,7 +40,8 @@ with them, because it is still ready in PostgreSQL.
 ## Changing the contract
 
 1. A new version gets a new `v`. Fields of an existing version never change their meaning.
-2. **Workers first**: they have to read the old and the new version before the dispatcher sends the new one.
+2. **Workers first**: they have to read the old and the new version before the dispatcher sends the new one. See
+   [updating](distributed-workers.md#updating-to-a-new-version).
 3. If the order was wrong, old workers refuse the new messages, and the step waits until a worker that understands them gets the
    next one. Nothing is lost, only delayed.
 
@@ -50,4 +51,5 @@ with them, because it is still ready in PostgreSQL.
 | --- | --- |
 | Stream | `ENGINE_STREAM`, by default `flowforge:steps` |
 | Consumer group | `workers` |
-| Consumer | The random ID of the engine process, which is also the `lease_owner` of its attempts |
+| Consumer | The random ID of the worker process, which is also the `lease_owner` of its attempts and its `id` in the [registry](worker-registry.md) |
+| Stream for signals | The name of the stream with `:signal` at the end |

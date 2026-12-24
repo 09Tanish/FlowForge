@@ -64,14 +64,14 @@ value into 200 fields: before Phase 1 was accepted, one such step took 20 second
 | A step that wasn't claimed yet | Yes. It never starts. |
 | Loading inputs, saving a result | Yes. The transaction is rolled back. |
 | **A handler that is executing** | **No, only logically cancelled**: its result is ignored. Python can't end a thread. |
-| All handlers of an engine | Yes, by ending the process |
+| All handlers of a worker | Yes, by ending the process |
 
 This is the same for a timeout, a cancelled run, and an attempt that was given up. The step ends on time, but the thread
 goes on until the handler returns. What it may do until then is limited:
 
 - **It keeps its place.** Each handler has a thread of its own, and there are never more than `ENGINE_CONCURRENCY`,
   abandoned ones included. Threads and memory can't pile up, and no step waits for a thread until its time is over.
-- **If all places are held** by handlers that didn't return within twice their time, the engine can't work any more. It
+- **If all places are held** by handlers that didn't return within twice their time, the worker can't work any more. It
   has saved the failures already, logs `StuckError` and ends with exit code 1. Compose starts a new one. This is the
   only hard end of a handler that FlowForge has.
 - **It can't hold up a stop.** Python doesn't wait for these threads when the process ends.

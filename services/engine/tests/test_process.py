@@ -24,6 +24,18 @@ def test_healthy_means_that_all_loops_worked_lately(tmp_path: Path) -> None:
     assert not is_healthy(tmp_path)
 
 
+def test_each_role_only_answers_for_its_own_parts(tmp_path: Path) -> None:
+    (tmp_path / "worker").touch()
+    assert is_healthy(tmp_path, "worker")
+    assert not is_healthy(tmp_path, "orchestrator")
+    (tmp_path / "orchestrator").touch()
+    assert not is_healthy(tmp_path, "orchestrator")
+    (tmp_path / "dispatcher").touch()
+    (tmp_path / "worker").unlink()
+    assert is_healthy(tmp_path, "orchestrator")
+    assert not is_healthy(tmp_path, "worker")
+
+
 def test_the_cache_drops_what_was_not_used_for_longest() -> None:
     cache: Cache[str, str] = Cache(max_steps=10)
     cache.put("a", "A", 4)
@@ -70,8 +82,8 @@ async def test_without_a_database_the_engine_waits_and_can_be_stopped(
     stopping.set()
     async with asyncio.timeout(2):  # Although the loops are in the middle of a pause.
         await running
-    # Each loop says it once, and not again for every attempt.
-    # The dispatcher asks PostgreSQL first, so Redis isn't mentioned.
+    # Each role says it once, and not again for every attempt. The orchestrator needs PostgreSQL
+    # first, and the worker needs Redis first, but also tells that it can't report.
     assert caplog.text.count("PostgreSQL did not answer") == 2
-    assert "Redis did not" not in caplog.text
+    assert caplog.text.count("Redis did not answer") == 1
     assert "hidden-password" not in caplog.text

@@ -1,6 +1,5 @@
 """Runs the real stack as a separate Compose project with its own ports and volumes."""
 
-import asyncio
 import json
 import os
 import subprocess
@@ -16,6 +15,7 @@ import pytest
 from engines import Runs
 from httpx import ASGITransport, AsyncClient
 from outages import Gate, OwnRedis
+from processes import STARTED, Cluster
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -25,7 +25,6 @@ from flowforge_engine.config import EngineSettings
 from flowforge_shared.database import create_engine
 
 ROOT = Path(__file__).resolve().parents[2]
-STARTED: list[asyncio.subprocess.Process] = []  # Engines, see processes.py.
 PASSWORD = "integration:p@ss/word"  # URL-special characters, to prove they are escaped.
 # A different slot lets a second execution of the tests work at the same time.
 SLOT = int(os.environ.get("TEST_SLOT", "0"))
@@ -159,6 +158,8 @@ def engine_settings(settings: ApiSettings, engine_database: str) -> EngineSettin
         engine_step_timeout_seconds=5,
         engine_reconcile_seconds=1,
         engine_redelivery_seconds=0.5,
+        engine_heartbeat_seconds=0.2,
+        engine_leader_seconds=1,
     )
 
 
@@ -214,7 +215,7 @@ async def runs(settings: ApiSettings, engine_database: str) -> AsyncIterator[Run
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test/api/v1") as http,
     ):
         async with app.state.engine.begin() as connection:
-            await connection.execute(text("TRUNCATE runs CASCADE"))
+            await connection.execute(text("TRUNCATE runs, workers CASCADE"))
         yield Runs(http, app.state.engine)
 
 
@@ -224,9 +225,16 @@ async def log(tmp_path: Path) -> AsyncIterator[Path]:
     path = tmp_path / "executions"
     path.touch()
     yield path
-    # After a failed test, a remaining engine would execute the runs of the next ones.
+    # A remaining engine would execute the runs of the next tests.
     while STARTED:
         process = STARTED.pop()
         if process.returncode is None:
             process.kill()
             await process.wait()
+
+
+@pytest.fixture
+def cluster(stack: Stack, log: Path, runs: Runs) -> Cluster:
+    """Starts processes of the engine. They work on the database of `runs`, which is empty."""
+    assert runs
+    return Cluster(stack, log)

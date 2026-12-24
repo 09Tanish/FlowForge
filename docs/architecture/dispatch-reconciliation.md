@@ -1,6 +1,7 @@
 # Dispatch and reconciliation
 
-The dispatcher, `services/engine/flowforge_engine/dispatcher.py`, is the only place that sends steps. There is **one** way for new steps,
+The dispatcher, `services/engine/flowforge_engine/dispatcher.py`, is the only place that sends steps. It runs in the orchestrator's process, and
+[one is active](dispatcher-ownership.md) at a time. There is **one** way for new steps,
 for steps whose message got lost, and for those that an outage held up. So the way that helps in an emergency is the one
 that is used all the time.
 
@@ -27,8 +28,10 @@ flowchart TD
 - `dispatched_at` is empty: it was never sent, or it became ready again, or Redis lost everything, or
 - `dispatched_at` is older than `ENGINE_RECONCILE_SECONDS`: nobody has claimed it since.
 
-The pass starts at once when a step becomes ready in the same process, or when half of the backlog was claimed. Otherwise it
-starts every `ENGINE_POLL_SECONDS`. The wake-up only saves time. Without it everything still works.
+The pass starts at once when a run was started or an attempt given up in the same process, and when a worker sends a
+[signal](distributed-workers.md#the-way-of-one-step): after a result that made steps ready, or when half of the backlog was claimed. If a pass filled all the
+room that there was, the next one follows at once. Otherwise it starts every `ENGINE_POLL_SECONDS`. The wake-up only saves time. Without it everything
+still works.
 
 ## Uncertain sending
 

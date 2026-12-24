@@ -5,10 +5,12 @@ Migrations are written by hand, and a test compares them with this file.
 
 from collections.abc import Iterable
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    ARRAY,
     JSON,
     CheckConstraint,
     Computed,
@@ -46,6 +48,18 @@ Key = Text(collation="C")
 
 def _one_of(column: str, values: Iterable[str]) -> str:
     return f"{column} IN ({', '.join(f"'{value}'" for value in values)})"
+
+
+class WorkerState(StrEnum):
+    STARTING = "starting"  # It hasn't reached the queue yet.
+    HEALTHY = "healthy"
+    DRAINING = "draining"  # It finishes its steps, and takes no new ones.
+    OFFLINE = "offline"
+
+
+class WorkerEnd(StrEnum):
+    STOPPED = "stopped"  # It said goodbye.
+    SILENT = "silent"  # It was killed, or can't reach PostgreSQL.
 
 
 class Workflow(Base):
@@ -150,6 +164,8 @@ class Step(Base):
     attempt: Mapped[int] = mapped_column(server_default=text("0"))
     # When the step was last sent to a worker: decision 0003.
     dispatched_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    # When it became ready for its current or next attempt. Only for people.
+    ready_at: Mapped[datetime | None] = mapped_column(Timestamp)
 
 
 class StepAttempt(Base):
@@ -180,6 +196,8 @@ class StepAttempt(Base):
             unique=True,
             postgresql_where=text("outcome IS NULL"),
         ),
+        # For the number of recovered attempts. There are few.
+        Index("ix_step_attempts_lost", "finished_at", postgresql_where=text("outcome = 'lost'")),
     )
 
     run_id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -239,3 +257,36 @@ class RunEvent(Base):
     node_id: Mapped[str | None] = mapped_column(Key)
     attempt: Mapped[int | None]
     occurred_at: Mapped[datetime] = mapped_column(Timestamp)
+
+
+class Worker(Base):
+    """A worker process, as it described itself lately. Only for people and for planning.
+
+    Nothing decides about steps with it. A worker may be missing here and still hold leases, and
+    one that is shown as offline may still finish its work.
+    """
+
+    __tablename__ = "workers"
+    __table_args__ = (
+        CheckConstraint(_one_of("state", WorkerState), "state"),
+        CheckConstraint(_one_of("ended", WorkerEnd), "ended"),
+        CheckConstraint("(state = 'offline') = (ended IS NOT NULL)", "offline"),
+        CheckConstraint("capacity >= 1 AND busy >= 0", "capacity"),
+    )
+
+    # Of the process, so every start has another one. The same as lease_owner in step_attempts.
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    # Of the place where it runs. Several processes in a row can have the same one.
+    name: Mapped[str] = mapped_column(Text)
+    version: Mapped[str] = mapped_column(Text)
+    node_types: Mapped[list[str]] = mapped_column(ARRAY(Text))  # Such as core.merge@1.
+    capacity: Mapped[int]  # Steps that it executes at the same time.
+    busy: Mapped[int]  # Places in use, also by handlers that nobody waits for any more.
+    state: Mapped[str] = mapped_column(Text)
+    ended: Mapped[str | None] = mapped_column(Text)
+    # Since the start of the process, such as {"claim_refused.duplicate": 3}.
+    counts: Mapped[dict[str, int]] = mapped_column(JSON)
+    started_at: Mapped[datetime] = mapped_column(Timestamp)
+    heartbeat_at: Mapped[datetime] = mapped_column(Timestamp)
+    # From then on it counts as offline, whatever the state says.
+    expires_at: Mapped[datetime] = mapped_column(Timestamp)

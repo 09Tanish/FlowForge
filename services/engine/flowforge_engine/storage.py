@@ -1,7 +1,8 @@
-"""What the parts of the engine have in common: transactions, plans, saved states and signals.
+"""What the parts of a role have in common: transactions, plans, saved states and signals.
 
-None of them holds any truth. Everything here is a copy that is checked against PostgreSQL before
-use.
+The orchestrator and the worker each have their own, also within one process. They only meet in
+PostgreSQL and Redis. Nothing here holds any truth. Everything is a copy that is checked against
+PostgreSQL before use.
 """
 
 import asyncio
@@ -9,7 +10,6 @@ import logging
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from contextlib import AbstractAsyncContextManager, contextmanager
-from pathlib import Path
 from time import monotonic
 from typing import Any
 from uuid import UUID
@@ -82,16 +82,18 @@ def blaming(run_id: UUID) -> Iterator[None]:
 
 
 class Storage:
-    def __init__(self, engine: AsyncEngine, settings: EngineSettings) -> None:
+    def __init__(
+        self, engine: AsyncEngine, settings: EngineSettings, monitor: Monitor | None = None
+    ) -> None:
         self.engine = engine
         self.settings = settings
         self.states: Cache[UUID, SavedRun] = Cache()
         self._plans: Cache[tuple[UUID, int], ExecutionPlan] = Cache()
         self._aside: dict[UUID, float] = {}
-        self.monitor = Monitor()
-        # Set when a step became ready. Only saves time: the dispatcher looks regularly anyway.
+        self.monitor = monitor or Monitor()
+        # Set when the dispatcher may have something to do. In a worker this becomes a signal to the
+        # other process. It only saves time: the dispatcher looks regularly anyway.
         self.dispatch = asyncio.Event()
-        self.until_refill = 0
 
     def transaction(self) -> AbstractAsyncContextManager[AsyncSession]:
         return transaction(self.engine, self.settings.database_timeout_seconds)
@@ -127,12 +129,6 @@ class Storage:
         else:
             self.states.put(saved.id, saved, len(saved.execution.steps))
 
-    def claimed(self) -> None:
-        """A step has left the backlog. Refill it in time, but not after every single one."""
-        self.until_refill -= 1
-        if self.until_refill == 0:
-            self.dispatch.set()
-
     def set_aside(self, run_id: UUID) -> None:
         """Leave a run alone for a while, so that it can't keep the engine from the others."""
         self.states.remove(run_id)
@@ -143,6 +139,13 @@ class Storage:
         now = monotonic()
         self._aside = {run_id: until for run_id, until in self._aside.items() if until > now}
         return list(self._aside)
+
+
+def show_health(settings: EngineSettings, *names: str) -> None:
+    """For healthcheck.py, which runs in another process."""
+    if directory := settings.engine_health_directory:
+        for name in names:
+            (directory / name).touch()
 
 
 class Loop:
@@ -159,8 +162,6 @@ class Loop:
         self.storage = storage
         self.stopping = stopping
         self.wake = wake or asyncio.Event()  # Ends a pause early.
-        directory = storage.settings.engine_health_directory
-        self._health_file: Path | None = directory / name if directory else None
 
     async def run(self, work: Callable[[], Awaitable[bool]]) -> None:
         """Work returns whether there may be more to do at once. Otherwise there is a pause."""
@@ -188,8 +189,7 @@ class Loop:
                 if without_redis:
                     self.storage.monitor.report(Happened.REDIS_RECOVERED, about={"loop": self.name})
             failures = 0
-            if self._health_file:
-                self._health_file.touch()
+            show_health(self.storage.settings, self.name)
             if not more:
                 await self.pause(self.storage.settings.engine_poll_seconds)
 

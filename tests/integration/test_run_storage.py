@@ -4,6 +4,8 @@
 import asyncio
 import json
 import random
+from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -40,6 +42,7 @@ from flowforge_shared.runs import (
     Failure,
     Lease,
     RunNotFoundError,
+    SavedRun,
     load_execution,
     lock_run,
     record_event,
@@ -198,11 +201,14 @@ async def test_a_failure_while_saving_changes_nothing(
     await run.send(StepStarted("start", 1))
     before = await run.everything()
 
-    async def fail(*_: object) -> None:
-        raise RuntimeError("after everything else was written")
+    save = vars(runs)["_save_together"]
+
+    async def fail(*args: Any) -> None:
+        await save(*args)
+        raise RuntimeError("after everything was written")
 
     with monkeypatch.context() as patch:
-        patch.setattr(runs, "_add_event", fail)
+        patch.setattr(runs, "_save_together", fail)
         with pytest.raises(RuntimeError):
             await run.succeed("start", 1, MAIN)
     assert await run.everything() == before
@@ -229,12 +235,13 @@ async def test_a_lost_step_has_to_be_sent_again(run: Saved, engine: AsyncEngine)
     assert ("start", "ready", None) in ready
 
 
-@pytest.mark.parametrize("seed", range(8))
-async def test_random_runs_are_remembered_after_every_event(run: Saved, seed: int) -> None:
+async def random_events(run: Saved, seed: int) -> AsyncIterator[Decision]:
+    """Execute a started run in a random order, with failures and lost attempts."""
     rng = random.Random(seed)  # noqa: S311 - not a secret
-    decision = await run.send(StartRun())
-    while not decision.execution.run.is_terminal:
-        steps = decision.execution.steps
+    async with AsyncSession(run.engine) as session:
+        execution = await load_execution(session, run.id)
+    while not execution.run.is_terminal:
+        steps = execution.steps
         active = [n for n in run.plan.order if steps[n].state in ("ready", "running")]
         node = rng.choice(active)
         attempt = steps[node].attempt
@@ -247,6 +254,15 @@ async def test_random_runs_are_remembered_after_every_event(run: Saved, seed: in
         else:
             ports = [port.name for port in run.plan.contracts[node].outputs]
             decision = await run.succeed(node, attempt, {rng.choice(ports): seed})
+        execution = decision.execution
+        yield decision
+
+
+@pytest.mark.parametrize("seed", range(8))
+async def test_random_runs_are_remembered_after_every_event(run: Saved, seed: int) -> None:
+    await run.send(StartRun())
+    states = [decision.execution.run async for decision in random_events(run, seed)]
+    assert states[-1].is_terminal
 
 
 async def test_a_known_state_is_only_used_while_it_is_current(run: Saved) -> None:
@@ -258,6 +274,80 @@ async def test_a_known_state_is_only_used_while_it_is_current(run: Saved) -> Non
         second = await lock_run(session, run.id, lambda _: first)
     assert (first.sequence, second.sequence) == (1, 2)
     assert second.execution.run is RunState.RUNNING
+
+
+@pytest.mark.parametrize("seed", range(4))
+async def test_a_remembered_state_catches_up_from_the_events(
+    run: Saved, seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever another process did meanwhile, without loading the whole state again."""
+
+    async def current(known: SavedRun | None = None) -> SavedRun:
+        async with AsyncSession(run.engine) as session, session.begin():
+            return await lock_run(session, run.id, lambda _: known, run.plan)
+
+    earlier = [await current()]
+    await run.send(StartRun())
+    earlier.append(await current())
+    async for _ in random_events(run, seed):
+        earlier.append(await current())
+        if seed == 0 and len(earlier) == 4:
+            await run.send(CancelRun())
+            break
+    complete = await current()
+    assert len(earlier) > 3
+
+    def refuse(*_: object) -> None:
+        raise AssertionError("loaded completely")
+
+    monkeypatch.setattr(runs, "load_execution", refuse)
+    for known in earlier:
+        assert await current(known) == complete
+
+
+async def test_what_cannot_be_caught_up_is_loaded_completely(
+    run: Saved, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def current(known: SavedRun, plan: ExecutionPlan | None) -> SavedRun:
+        async with AsyncSession(run.engine) as session, session.begin():
+            return await lock_run(session, run.id, lambda _: known, plan)
+
+    async with AsyncSession(run.engine) as session, session.begin():
+        first = await lock_run(session, run.id)
+    await run.send(StartRun())
+    await run.run_step("start")
+    complete = await current(first, run.plan)
+    assert await current(first, None) == complete  # Nobody can apply events without the plan.
+    # An event that isn't there, as after restoring a backup.
+    assert await current(replace(first, sequence=99), run.plan) == complete
+    monkeypatch.setattr(runs, "MAX_MISSED_EVENTS", 2)
+    assert await current(first, run.plan) == complete
+    monkeypatch.undo()
+    async with run.engine.begin() as connection:
+        query = text(
+            "UPDATE run_events SET type = 'run_recovered' WHERE sequence = 2 AND run_id = :id"
+        )
+        await connection.execute(query, {"id": run.id})
+    assert await current(first, run.plan) == complete
+    async with run.engine.begin() as connection:
+        await connection.execute(
+            text("DELETE FROM run_events WHERE sequence = 2 AND run_id = :id"), {"id": run.id}
+        )
+    assert await current(first, run.plan) == complete  # One in the middle is missing.
+
+
+async def test_an_event_of_a_newer_release_is_not_guessed(run: Saved) -> None:
+    """During an update, processes of two releases change the same run."""
+    async with AsyncSession(run.engine) as session, session.begin():
+        first = await lock_run(session, run.id)
+    await run.send(StartRun())
+    await run.run_step("start")
+    async with AsyncSession(run.engine) as session:  # Never committed.
+        complete = await lock_run(session, run.id)
+        await session.execute(text("ALTER TABLE run_events DROP CONSTRAINT ck_run_events_type"))
+        newer = "UPDATE run_events SET type = 'step_postponed' WHERE type = 'step_succeeded'"
+        await session.execute(text(f"{newer} AND run_id = :id"), {"id": run.id})
+        assert await lock_run(session, run.id, lambda _: first, run.plan) == complete
 
 
 async def test_events_need_the_data_that_belongs_to_them(run: Saved) -> None:
@@ -281,7 +371,7 @@ async def test_a_failure_is_saved_with_its_reason(run: Saved) -> None:
     assert decision.execution.run is RunState.FAILED
     columns = "attempt, outcome, error_code, error_message, error_reference"
     assert await run.rows("step_attempts", columns) == [
-        (1, "lost", "lease_lost", "The engine stopped before this attempt ended.", None),
+        (1, "lost", "lease_lost", "The worker was lost before this attempt ended.", None),
         (2, "failed", "node_failed", "It failed.", FAILURE.reference),
     ]
 

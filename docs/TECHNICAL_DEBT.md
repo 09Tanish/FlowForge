@@ -64,8 +64,8 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 
 - **The core copies the state of all steps for every event.** Measured at 0.1 ms for 10,000 steps, so a whole
   run grows faster than its size. Change it only if larger workflows are needed.
-- **Each step costs about 16 statements and 25 to 30 ms**, nearly all of it for saving. Steps of one run also wait for the lock
-  on it. Milestones 2B and 2D measure this with several workers. See the [benchmark](benchmarks/phase-1c-engine.md).
+- **Steps of one run wait for the lock on it**, which limits one large run to about 120 steps per second. Saving several events together would shorten it by
+  a third, and is [described](decisions/0010-distributed-workers.md#alternatives) but not built. Measured again in milestone 2D (P2-9).
 - **A handler can't be stopped when its time is over**, because Python can't end a thread. Since the final audit the
   consequences are [limited](architecture/node-execution.md#what-can-be-interrupted). Before node types wait for
   other services, in Phase 4, they need the [boundary](architecture/phase-2-readiness.md#isolation-of-connectors-and-foreign-code)
@@ -73,24 +73,36 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **A run that can't be read is tried again every minute**, until it is cancelled. Only the log shows it. The interface
   could say so.
 - **A late result of the last allowed attempt is logged as an error**, although it is ignored correctly.
-- **One engine process executes at most about 60 steps per second, and one large run about 50.** See the
-  [benchmark](benchmarks/phase-2a.md).
-- **Several engines on one large run are slower than one**: 53 steps per second with one, about 28 with two and 22 with four. Phase 1
-  stayed at 40. Each engine loads the whole state again after a change by another one, while it holds the lock. **First task for
-  milestone 2B**: see the [benchmark](benchmarks/phase-2a.md#several-engines).
-- **Between processes nothing wakes the dispatcher.** With several engines it notices a step that another one made ready after up to
-  0.5 seconds. Milestone 2B has to decide how workers tell it.
-- **Every engine process has a dispatcher.** Several of them send copies, which are refused. Milestone 2B should let only one be
-  active.
-- **A step is sent as soon as Redis has room**, without knowing how many workers there are. The backlog is a setting. 2B.
-- **Nothing limits the runs in progress.** Thousands of pending runs are all started. 2B.
+- **One worker executes at most about 120 steps per second**, because Python uses one processor for each process. More workers help.
+- **All types of nodes share one stream.** A worker that doesn't know a type leaves the step to others, which takes 10 seconds each time. Enough for updates,
+  not for groups of workers that differ for good. See [decision 0010](decisions/0010-distributed-workers.md#alternatives).
+- **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A
+  shared pool in front of PostgreSQL would need a direct connection for the leadership.
+- **The registry and the operations API have no history.** Metrics over time are milestone 2D.
+- **The limit of lost attempts looks at the number of the attempt**, which is right as long as only lost attempts are repeated. Milestone 2C also repeats failed
+  ones, so it needs a counter for each, as P2-3 says.
 - **Nothing limits simultaneous large requests.** Several bodies of 10 MiB at once need a lot of memory.
   Phase 5, before anyone else can reach the API.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.
-- **`main` isn't protected.** Requiring the six CI jobs is a repository setting for the owner.
+- **`main` isn't protected.** Requiring the eight CI jobs is a repository setting for the owner.
 - **Production accepts one-character passwords** and `localhost` origins. Phase 5.
 - **`/docs` is public** and loads scripts from a CDN. Phase 5.
 - **GitHub Actions are pinned by tag**, not by commit. Phase 5.
+
+## Corrected in milestone 2B
+
+These stood under the planned improvements. The numbers are from the [benchmark](benchmarks/phase-2b.md), all measured on the same machine on the same day.
+
+| Finding | Correction | Proof |
+| --- | --- | --- |
+| Several engines on one large run were slower than one | A process [catches up](architecture/execution-engine.md#the-cache) from the events instead of loading everything, and saves an event with one statement | 1,000 parallel steps with 1 and 4 engines: 66 and 32 steps per second before, 118 and 112 after. `test_a_remembered_state_catches_up_from_the_events` |
+| Every engine process had a dispatcher | [One is active](architecture/dispatcher-ownership.md) | `test_distributed_leadership.py` |
+| Between processes nothing woke the dispatcher | Workers send a signal through Redis | `test_a_signal_wakes_the_dispatcher_of_another_process` |
+| Nothing limited the runs in progress | `ENGINE_MAX_ACTIVE_RUNS` | `test_no_more_runs_than_allowed_are_active` |
+| A step was sent without knowing how many workers there are | Measured: the default is enough for 32 places. It is refilled when half of it was claimed. | [Backlog](benchmarks/phase-2b.md#the-backlog) |
+| A lost attempt was repeated if the orchestrator didn't know the type of node | It fails with `outcome_unknown` | `test_an_orchestrator_that_does_not_know_the_node_does_not_repeat_it` |
+| F-23 (P2), found while measuring: a process that froze in the middle of a transaction kept its locks. Everybody who needed the same run waited, for as long as the process stood still. Since Phase 1. | PostgreSQL [ends such a transaction](architecture/transaction-boundaries.md#when-a-transaction-doesnt-end) after 10 seconds | `test_a_process_that_freezes_with_locks_does_not_stop_the_others`, all 3 cases failed before |
+| Each transaction began with three more round trips, to see whether the connection still works | The pool looks at the state of the connection | `test_a_connection_that_ended_is_replaced`, `test_a_restart_between_requests_goes_unnoticed` |
 
 ## Corrected in milestone 2A
 

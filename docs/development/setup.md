@@ -13,9 +13,20 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The start order is PostgreSQL and Redis, then migrations, the API, the engine and the web interface. Data is kept
-in Docker volumes. `docker compose down` keeps them. **`docker compose down --volumes` deletes the
+The start order is PostgreSQL and Redis, then migrations, then the API, the orchestrator and the worker, and at last the web
+interface. Data is kept in Docker volumes. `docker compose down` keeps them. **`docker compose down --volumes` deletes the
 data.**
+
+More [workers](../architecture/distributed-workers.md), in place of the one that Compose starts by default:
+
+```bash
+docker compose up --build --scale worker=4
+```
+
+What they are doing is at http://localhost:8000/api/v1/operations. See the [operations API](../api/operations.md).
+
+**If you ran an earlier version**, add `--remove-orphans` once. The service `engine` has become `orchestrator` and `worker`, and Compose doesn't
+remove the old container by itself.
 
 ## Settings
 
@@ -28,6 +39,7 @@ data.**
 | `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
 | `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Those of the delivery through Redis are in [Redis delivery](../architecture/redis-delivery.md#settings). `.env.example` lists what Compose passes on. |
+| `ENGINE_DATABASE_POOL_SIZE` | Connections of each worker to PostgreSQL. Outside Docker it is `DATABASE_POOL_SIZE`. PostgreSQL accepts 100 [from all processes together](../architecture/distributed-workers.md#limits-of-everything). |
 | `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, each command to Redis as a whole, each readiness check and closing a connection. Default 2. |
 | `DATABASE_TIMEOUT_SECONDS` | Limit for one transaction of the API or the engine in PostgreSQL, including waiting for a lock. Default 10. |
 | `SHUTDOWN_TIMEOUT_SECONDS` | Time for open requests to finish. Default 10. |
@@ -62,10 +74,20 @@ uv run --env-file .env alembic -c apps/api/alembic.ini upgrade head
 uv run --env-file .env uvicorn flowforge_api.main:create_app --factory --reload --reload-dir apps/api --reload-dir packages --no-access-log
 ```
 
-Engine, from the root:
+Engine, from the root. It is an orchestrator and a worker in one process:
 
 ```bash
 uv run --env-file .env python -m flowforge_engine
+```
+
+For separate processes, set the role. Each worker needs a name of its own only so that people can tell them apart:
+
+```bash
+ENGINE_ROLE=orchestrator uv run --env-file .env python -m flowforge_engine
+```
+
+```bash
+ENGINE_ROLE=worker ENGINE_WORKER_NAME=first uv run --env-file .env python -m flowforge_engine
 ```
 
 Web, from `apps/web`:

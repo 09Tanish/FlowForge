@@ -1,17 +1,25 @@
-"""Starts and stops the parts of the engine."""
+"""Starts and stops the roles of the engine: the orchestrator, which also dispatches, and workers.
+
+They can run in one process or in many. Either way they only meet in PostgreSQL and Redis.
+"""
 
 import asyncio
 import logging
 import signal
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from importlib.metadata import version
+from time import monotonic
+from typing import Any
 from uuid import uuid4
 
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.dispatcher import Dispatcher
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers
+from flowforge_engine.leadership import Leadership, Term
+from flowforge_engine.monitoring import Monitor
 from flowforge_engine.orchestrator import Orchestrator
-from flowforge_engine.storage import Loop, Storage
+from flowforge_engine.registry import Registration
+from flowforge_engine.storage import Loop, Storage, show_health
 from flowforge_engine.stream import TaskStream
 from flowforge_engine.worker import Worker
 from flowforge_shared.database import create_engine
@@ -26,55 +34,168 @@ class StuckError(Exception):
 async def run_engine(
     settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers = BUILTIN_HANDLERS
 ) -> None:
-    """Execute runs until told to stop. Raises StuckError if only a restart can help."""
-    database = create_engine(settings)
-    storage = Storage(database, settings)
-    orchestrator = Orchestrator(storage, handlers)
-    owner = uuid4()
-    stream = TaskStream(settings, owner)
-    dispatcher = Dispatcher(storage, stream)
-    orchestrator_loop = Loop("orchestrator", storage, stopping)
-    dispatcher_loop = Loop("dispatcher", storage, stopping, storage.dispatch)
-    worker_loop = Loop("worker", storage, stopping)
-    loops = (orchestrator_loop, dispatcher_loop, worker_loop)
-    worker = Worker(storage, handlers, worker_loop, stream, owner)
-    extra = {"version": version("flowforge-engine"), "owner": owner}
-    logger.info("Engine started", extra=extra)
+    """Do the work of the chosen role until told to stop.
 
-    async def wake_at_the_end() -> None:
-        await stopping.wait()
-        for loop in loops:
-            loop.wake.set()
+    Raises StuckError if only a restart can help.
+    """
+    roles = {"orchestrator": run_orchestrator, "worker": run_worker}
+    if settings.engine_role != "all":
+        roles = {settings.engine_role: roles[settings.engine_role]}
 
-    renewing = asyncio.create_task(worker.renew_regularly())
-    waking = asyncio.create_task(wake_at_the_end())
-    try:
-        # They only share what is in PostgreSQL. If Redis hangs, only sending and receiving wait.
-        await asyncio.gather(
-            orchestrator_loop.run(orchestrator.work),
-            dispatcher_loop.run(dispatcher.work),
-            worker_loop.run(worker.work),
+    async def play(role: str) -> None:
+        try:
+            await roles[role](settings, stopping, handlers)
+        finally:
+            stopping.set()  # If one can't continue, then the process has to end.
+
+    results = await asyncio.gather(*map(play, roles), return_exceptions=True)
+    for error in results:
+        if error:
+            raise error
+
+
+async def run_orchestrator(
+    settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers
+) -> None:
+    """Start runs, send their steps and recover what was lost, while no other process does it."""
+    # The two loops use one connection each, and the leadership has its own.
+    few = settings.model_copy(update={"database_pool_size": 2})
+    database = create_engine(few, "flowforge-orchestrator")
+    monitor = Monitor()
+    stream = TaskStream(settings, uuid4())
+    limit = settings.dependency_timeout_seconds
+
+    async def lead(term: Term) -> None:
+        # Everything is new in each term, because others may have changed every run meanwhile.
+        storage = Storage(database, settings, monitor)
+        orchestrator = Orchestrator(storage, handlers)
+        dispatcher = Dispatcher(storage, stream)
+        listener = Loop("listener", storage, term.over)
+        await _run_while_active(
+            term,
+            {
+                Loop("orchestrator", storage, term.over): orchestrator.work,
+                Loop("dispatcher", storage, term.over, storage.dispatch): dispatcher.work,
+                listener: lambda: listener.unless_stopping(dispatcher.listen()),
+            },
+            limit,
         )
-        await _close("stream", stream.leave(), settings.dependency_timeout_seconds)
-        await worker.finish()
-        if worker.is_stuck:
-            raise StuckError
+
+    leadership = Leadership(settings, stopping, lead)
+
+    async def lead_or_wait() -> bool:
+        led = await leadership.work()
+        if not led:  # It is ready to take over, which is all that it has to be.
+            show_health(settings, "orchestrator", "dispatcher")
+        return led
+
+    loop = Loop("leadership", Storage(database, settings, monitor), stopping)
+    about = {"role": "orchestrator", "version": version("flowforge-engine")}
+    logger.info("Engine started", extra=about)
+    waking = asyncio.create_task(_wake_at_the_end(stopping, [loop]))
+    try:
+        await loop.run(lead_or_wait)
     finally:
-        renewing.cancel()
         waking.cancel()
         await asyncio.gather(
-            _close("redis", stream.close(), settings.dependency_timeout_seconds),
-            _close("postgres", database.dispose(), settings.dependency_timeout_seconds),
+            _close("leadership", leadership.close(), limit),
+            _close("redis", stream.close(), limit),
+            _close("postgres", database.dispose(), limit),
         )
-        logger.info("Engine stopped", extra={"counts": storage.monitor.summary()})
+        logger.info("Engine stopped", extra=about | {"counts": monitor.summary()})
 
 
-async def _close(name: str, closing: Awaitable[None], limit: float) -> None:
+async def _run_while_active(
+    term: Term, loops: Mapping[Loop, Callable[[], Awaitable[bool | None]]], limit: float
+) -> None:
+    """They only share what is in PostgreSQL. If Redis hangs, only sending and listening wait.
+
+    At the end, each may finish what it is doing within the time limit. What is cancelled then was
+    saved completely or not at all.
+    """
+
+    async def run(loop: Loop, work: Callable[[], Awaitable[bool | None]]) -> None:
+        async def work_if_active() -> bool:
+            return term.check() and bool(await work())
+
+        await loop.run(work_if_active)
+
+    working = [asyncio.create_task(run(loop, work)) for loop, work in loops.items()]
+    ending = asyncio.create_task(_wake_at_the_end(term.over, loops))
+    await asyncio.wait([*working, ending], return_when=asyncio.FIRST_COMPLETED)
+    done, late = await asyncio.wait(working, timeout=limit)
+    for task in (ending, *late):
+        task.cancel()
+    await asyncio.gather(*done)  # Raises what no loop should have raised.
+
+
+async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers) -> None:
+    """Execute steps. Raises StuckError if only a restart can help."""
+    database = create_engine(settings, "flowforge-worker")
+    storage = Storage(database, settings)
+    owner = uuid4()  # Of this process. Its leases and its entry in the registry have it too.
+    stream = TaskStream(settings, owner)
+    loop = Loop("worker", storage, stopping)
+    worker = Worker(storage, handlers, loop, stream, owner)
+    registration = Registration(storage, owner, handlers, lambda: worker.busy, stream.is_open)
+    about = {"role": "worker", "owner": owner, "worker_name": settings.engine_worker_name}
+    logger.info("Engine started", extra=about | {"version": version("flowforge-engine")})
+    background = [
+        asyncio.create_task(work)
+        for work in (
+            worker.renew_regularly(),
+            worker.signal_regularly(),
+            registration.report_regularly(),
+            _wake_at_the_end(stopping, [loop]),
+        )
+    ]
+    limit = settings.dependency_timeout_seconds
+    outcome = "failed"
     try:
-        async with asyncio.timeout(limit):
-            await closing
-    except Exception:
-        logger.exception("Not closed cleanly", extra={"dependency": name})
+        # From here on, everything has a time limit: docs/architecture/graceful-shutdown.md
+        working = asyncio.create_task(loop.run(worker.work))
+        await stopping.wait()
+        deadline = monotonic() + settings.engine_shutdown_seconds
+        registration.drain()
+        logger.info("Stopping, without taking new steps", extra=about | {"steps": worker.busy})
+        await asyncio.wait([working], timeout=limit)
+        working.cancel()  # A claim that hangs. If it was saved after all, its lease ends.
+        await _close("stream", stream.leave(), limit)
+        unfinished = await worker.finish(deadline - monotonic())
+        outcome = "steps_left" if unfinished else "graceful"
+        if worker.is_stuck:
+            outcome = "stuck"
+            raise StuckError
+    finally:
+        for task in background:
+            task.cancel()
+        await _close("registry", registration.say_goodbye(), limit)
+        await asyncio.gather(
+            _close("redis", stream.close(), limit), _close("postgres", database.dispose(), limit)
+        )
+        extra = about | {"shutdown": outcome, "counts": storage.monitor.summary()}
+        logger.info("Engine stopped", extra=extra)
+
+
+async def _wake_at_the_end(stopping: asyncio.Event, loops: Iterable[Loop]) -> None:
+    await stopping.wait()
+    for loop in loops:
+        loop.wake.set()
+
+
+async def _close(name: str, closing: Coroutine[Any, Any, None], limit: float) -> None:
+    """Try to close something, but go on after the time limit in any case.
+
+    SQLAlchemy waits up to two more seconds for a connection when its statement is cancelled. That
+    must not add up, so nobody waits for the cancelling here. asyncio.run does it once for all.
+    """
+    task = asyncio.create_task(closing)
+    await asyncio.wait([task], timeout=limit)
+    if not task.done():
+        task.cancel()
+        logger.error("Not closed in time", extra={"dependency": name})
+    elif error := task.exception():
+        logger.error("Not closed cleanly", exc_info=error, extra={"dependency": name})
 
 
 async def run_until_signal(settings: EngineSettings, handlers: Handlers = BUILTIN_HANDLERS) -> None:
