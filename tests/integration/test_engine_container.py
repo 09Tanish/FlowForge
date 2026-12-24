@@ -78,7 +78,9 @@ def test_the_engine_reconnects_to_a_restarted_database(running_stack: Stack) -> 
 
 def test_an_idle_engine_asks_rarely(running_stack: Stack) -> None:
     count = "SELECT xact_commit + xact_rollback FROM pg_stat_database WHERE datname = 'flowforge'"
-    time.sleep(2)
+    # PostgreSQL counts the last work of a connection up to 10 seconds after it became idle, and
+    # the tests before this one leave some.
+    time.sleep(12)
     before = int(running_stack.query(count))
     time.sleep(5)
     # A few transactions, twice a second. Without a pause it would be thousands.
