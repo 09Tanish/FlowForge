@@ -44,7 +44,7 @@ leases. [Crash recovery](crash-recovery.md) explains each moment.
 | Feature | What is there | What is missing |
 | --- | --- | --- |
 | Replay, history, visual debugging | Ordered events with node and attempt, and all outputs | An interface |
-| Redis Streams, Phase 2 | `dispatched_at` and its index | Sending and the sweep |
+| Redis Streams, since milestone 2A | `dispatched_at` and its index | – |
 | Duration of a node | Start and end of each attempt | An evaluation |
 | Cost of a node | One row for each attempt | A column, once something has a cost |
 | Simulation | The core plans without a database | Example outputs |

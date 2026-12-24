@@ -5,11 +5,12 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: none (Phase 1 accepted, Phase 2 not approved)
+## Current phase: 2, distributed execution. Milestone 2A, Redis delivery, is accepted
 
-Phase 1, the core workflow execution engine, was accepted with the merge of PR 8: see `docs/acceptance/phase-1-acceptance.md`.
-Its architecture is in `docs/decisions/0002` to `0008`. `docs/architecture/phase-2-readiness.md` contains proposals for
-Phase 2, not decisions. Don't implement any of them before the owner approves the phase.
+`docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
+milestones. **Only 2A is approved.** Don't start 2B, 2C, 2D or 2E before the owner approves that milestone. So no separate
+worker processes, retry policies, dead-letter interface, metrics endpoint or scheduler yet.
+Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 
 **Phase approval policy**
 
@@ -32,9 +33,11 @@ Phase 2, not decisions. Don't implement any of them before the owner approves th
 Don't change these silently. A change needs the owner's agreement and a record in `docs/decisions/`.
 
 1. PostgreSQL is the only source of truth. Losing everything in Redis must never lose a run.
-2. Redis Streams only delivers tasks, from Phase 2. In Phase 1 PostgreSQL hands them out. Delivery is at least once, so every handler is idempotent.
+2. Redis Streams only delivers hints about ready steps. Delivery is at least once, late and in any order. Nobody acts on a
+   message before PostgreSQL has confirmed it.
 3. A run always uses an immutable, published workflow version.
-4. State is saved to PostgreSQL before a task is acknowledged, so runs survive a worker crash.
+4. A message is acknowledged only after the claim is committed in PostgreSQL, or finally refused. From then on the lease
+   protects the step.
 5. API, orchestrator, scheduler and workers have separate jobs: see
    `docs/architecture/service-responsibilities.md`.
 6. Business rules live in `packages/core`, without FastAPI, SQLAlchemy, Redis or any input and output.
@@ -44,12 +47,11 @@ Don't change these silently. A change needs the owner's agreement and a record i
 
 Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 
-- F-17, explicit Redis retries: before Redis carries any work.
 - A policy for retention, sensitive data and credentials, approved by the owner: before several people use FlowForge.
 
 ## Layout
 
-- `packages/shared`: settings, logging and database access for every Python process. `tables.py` has the tables,
+- `packages/shared`: settings, logging, database and Redis access for every Python process. `tables.py` has the tables,
   and `runs.py` saves what the core decided about a run. It may import the core, never the other way round.
 - `packages/core`: the workflow format, node contracts, validation, state machines and planning. No input,
   output, clock or random values. `docs/architecture/execution-planning.md` says what the engine must do.
@@ -57,8 +59,9 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - `apps/api/flowforge_api`: the API. `apps/api/migrations`: Alembic. A new table needs a migration and a class in
   `tables.py`. A test compares them.
 - `apps/web`: `app/` routes, `components/`, `lib/api.ts` (the only place that calls the API).
-- `services/engine`: executes runs. `orchestrator.py` and `worker.py` never call each other. `handlers.py` has what the
-  nodes do. Read `docs/architecture/execution-engine.md` before changing it.
+- `services/engine`: executes runs. `orchestrator.py`, `dispatcher.py` and `worker.py` never call each other. `handlers.py` has what the
+  nodes do. `stream.py` has all commands to the stream. Read `docs/architecture/execution-engine.md` and `redis-delivery.md`
+  before changing it.
 - `services/scheduler`, `infrastructure/*`: descriptions only until their phase.
 - `tests/demos` and `tests/benchmarks`: scripts that need Docker. `tests/integration` (Docker required) and `tests/e2e` (running stack required).
 
@@ -80,6 +83,11 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   `docs/architecture/transaction-boundaries.md`.
 - Never execute a node inside a transaction, or before its `StepStarted` is committed. Lock the run before its steps and
   attempts. Change a run only together with an event, because the engine recognises changes by the last event.
+- Only the dispatcher sends steps, and only it creates the stream or the group. Never send inside a transaction, or before the
+  commit that made the step ready. Record `dispatched_at` only after Redis has confirmed, and only for the same attempt.
+- Create Redis clients only with `create_redis`, which limits every command and repeats none. Wrap a pipeline in `bounded`.
+- An uncertain answer never leads to an execution. Ask PostgreSQL again.
+- Tests that stop or empty Redis use the fixture `own_redis`, never a shared or a developer's Redis.
 - Cancelling must work without the definition and without an engine. Don't make it depend on a plan.
 - A handler can't be interrupted. Start it only with `Worker._run_in_thread`, which limits their number.
 - A node handler raises `NodeError` with a stable code and no data in the message, and says honestly whether it is

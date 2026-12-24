@@ -8,8 +8,8 @@ from typing import Literal
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
-from flowforge_api.redis import ping_redis
 from flowforge_shared.database import ping_database
+from flowforge_shared.redis import ping_redis
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["health"])

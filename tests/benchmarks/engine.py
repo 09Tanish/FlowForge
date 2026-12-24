@@ -87,9 +87,9 @@ class Meter:
             self.complete_loads += 1
             return await load_completely(*args)
 
-        async def timed_claim(this: worker.Worker) -> Any:
+        async def timed_claim(this: worker.Worker, message: Any) -> Any:
             started = time.perf_counter()
-            result = await claim(this)
+            result = await claim(this, message)
             if result:
                 self.claims.append(time.perf_counter() - started)
             return result

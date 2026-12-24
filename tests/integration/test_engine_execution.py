@@ -329,7 +329,7 @@ async def test_steps_are_claimed_in_a_fixed_order(
     assert [(str(c.run_id), c.node) for c in claims] == [
         (run_id, f"p{i}") for i in range(6) for run_id in (first, second)
     ]
-    assert await parts.worker.claim() is None
+    assert await parts.next_claim() is None
 
 
 async def test_the_step_is_saved_as_running_before_it_is_executed(

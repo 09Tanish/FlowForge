@@ -1,4 +1,4 @@
-"""Says whether both loops did some work lately: python -m flowforge_engine.healthcheck"""
+"""Says whether all loops did some work lately: python -m flowforge_engine.healthcheck"""
 
 import os
 import sys
@@ -9,7 +9,7 @@ MAX_AGE_SECONDS = 30
 
 
 def is_healthy(directory: Path) -> bool:
-    files = [directory / name for name in ("orchestrator", "worker")]
+    files = [directory / name for name in ("orchestrator", "dispatcher", "worker")]
     try:
         return all(time.time() - file.stat().st_mtime < MAX_AGE_SECONDS for file in files)
     except FileNotFoundError:

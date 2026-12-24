@@ -27,8 +27,8 @@ data.**
 | `CORS_ORIGINS` | Browser origins that may call the API, separated by commas. No trailing slash. |
 | `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
-| `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Compose passes on `ENGINE_CONCURRENCY` and `ENGINE_LEASE_SECONDS`. |
-| `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, readiness check and closing a connection. Default 2. |
+| `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Those of the delivery through Redis are in [Redis delivery](../architecture/redis-delivery.md#settings). `.env.example` lists what Compose passes on. |
+| `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, each command to Redis as a whole, each readiness check and closing a connection. Default 2. |
 | `DATABASE_TIMEOUT_SECONDS` | Limit for one transaction of the API or the engine in PostgreSQL, including waiting for a lock. Default 10. |
 | `SHUTDOWN_TIMEOUT_SECONDS` | Time for open requests to finish. Default 10. |
 

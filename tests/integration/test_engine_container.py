@@ -76,12 +76,19 @@ def test_a_normal_stop_loses_nothing(running_stack: Stack) -> None:
     assert running_stack.query(repeated) == "0"
 
 
-def test_redis_is_not_needed(running_stack: Stack) -> None:
+def test_without_redis_runs_wait_and_nothing_is_lost(running_stack: Stack) -> None:
+    """In Phase 1 PostgreSQL handed out the steps, and Redis wasn't needed: decision 0009."""
     running_stack.compose("stop", "redis")
     try:
-        assert wait(running_stack, submit(running_stack, 3))["state"] == "succeeded"
+        run_id = submit(running_stack, 3)
+        time.sleep(3)
+        run = running_stack.get(f"/runs/{run_id}").body
+        assert (run["state"], run["step_counts"]) == ("running", {"ready": 1, "pending": 3})
     finally:
         running_stack.compose("up", "--wait", "redis")
+    assert wait(running_stack, run_id)["step_counts"] == {"succeeded": 4}
+    repeated = f"SELECT count(*) FROM step_attempts WHERE run_id = '{run_id}' AND attempt > 1"  # noqa: S608
+    assert running_stack.query(repeated) == "0"
 
 
 def test_the_engine_reconnects_to_a_restarted_database(running_stack: Stack) -> None:

@@ -1,6 +1,7 @@
 """Starts runs, and gives up attempts whose engine disappeared.
 
-It never executes a step and never talks to the worker. Both only see what is in PostgreSQL.
+It never executes a step, never sends one and never talks to the worker. They all act on what is in
+PostgreSQL.
 """
 
 import logging
@@ -12,6 +13,7 @@ from flowforge_core.failures import FailureCode
 from flowforge_core.planning import ExecutionPlan, StartRun, StepFailed, StepLost
 from flowforge_core.states import RunState
 from flowforge_engine.handlers import Handlers
+from flowforge_engine.monitoring import Happened
 from flowforge_engine.storage import Storage, blaming
 from flowforge_shared.runs import Failure, load_locked_run, lock_run, recover_run, save_event
 from flowforge_shared.tables import Run, StepAttempt
@@ -62,8 +64,9 @@ class Orchestrator:
                 plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                 saved = await lock_run(session, run.id)
                 decision, saved = await recover_run(session, plan, saved)
+            self.storage.keep_when_committed(session, saved)
         self._checked_until = run.id
-        self.storage.keep(saved)
+        self.storage.dispatch.set()
         extra = {"run_id": run.id, "completed_steps": len(decision.transitions)}
         logger.info("Continuing an unfinished run", extra=extra)
         return True
@@ -85,7 +88,8 @@ class Orchestrator:
                 plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                 saved = await load_locked_run(session, run.id)
                 _, saved = await save_event(session, plan, saved, StartRun())
-        self.storage.keep(saved)
+            self.storage.keep_when_committed(session, saved)
+        self.storage.dispatch.set()
         logger.info("Run started", extra={"run_id": run.id})
         return True
 
@@ -126,15 +130,12 @@ class Orchestrator:
                 failure = self._why_not_again(plan, attempt.node_id, attempt.attempt)
                 event = (StepFailed if failure else StepLost)(attempt.node_id, attempt.attempt)
                 _, saved = await save_event(session, plan, saved, event, failure=failure)
-        self.storage.keep(saved)
-        logger.warning(
-            "Attempt lost",
-            extra={
-                "run_id": run.id,
-                "node_id": attempt.node_id,
-                "attempt": attempt.attempt,
-                "result": failure.code if failure else "will be repeated",
-            },
+            self.storage.keep_when_committed(session, saved)
+        self.storage.dispatch.set()
+        self.storage.monitor.report(
+            Happened.ATTEMPT_LOST,
+            failure.code if failure else "repeated",
+            {"run_id": run.id, "node_id": attempt.node_id, "attempt": attempt.attempt},
         )
         return True
 

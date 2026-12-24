@@ -89,6 +89,10 @@ sequenceDiagram
 | Transaction of the engine | Locks | Written together |
 | --- | --- | --- |
 | Start a run | Run | Its state, the first ready steps, the event |
+| Find what has to be [sent](dispatch-reconciliation.md) | – | Nothing |
+| **Send to Redis** | **No transaction is open** | |
+| Save the time of sending | Those steps, without waiting: `SKIP LOCKED` | `dispatched_at`, if the attempt is still the same |
+| Forget the times after Redis lost everything | All ready steps, without waiting | `dispatched_at` is emptied |
 | [Claim](task-claiming.md) | Run | `claimed_at`, the step as running, the attempt with its lease, the event |
 | Load inputs | – | Nothing |
 | **Execute the node** | **No transaction is open** | |
@@ -109,4 +113,4 @@ sequenceDiagram
 
 A transaction locks one workflow or one run, never two of the same kind. Creating a run locks the workflow
 first, and events lock only the run, before its steps and attempts. Renewing a lease locks one attempt and nothing
-else. No two of them can wait for each other.
+else. The dispatcher locks steps without their run, but never waits for a lock. No two of them can wait for each other.

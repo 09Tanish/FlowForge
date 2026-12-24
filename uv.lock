@@ -221,7 +221,6 @@ dependencies = [
     { name = "flowforge-core" },
     { name = "flowforge-shared" },
     { name = "pydantic" },
-    { name = "redis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn" },
 ]
@@ -233,7 +232,6 @@ requires-dist = [
     { name = "flowforge-core", editable = "packages/core" },
     { name = "flowforge-shared", editable = "packages/shared" },
     { name = "pydantic", specifier = ">=2.14,<3" },
-    { name = "redis", specifier = ">=8.2,<9" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1,<2.2" },
     { name = "uvicorn", specifier = ">=0.58,<0.59" },
 ]
@@ -277,6 +275,7 @@ dependencies = [
     { name = "flowforge-core" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "redis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 
@@ -286,6 +285,7 @@ requires-dist = [
     { name = "flowforge-core", editable = "packages/core" },
     { name = "pydantic", specifier = ">=2.14,<3" },
     { name = "pydantic-settings", specifier = ">=2.16,<3" },
+    { name = "redis", specifier = ">=8.2,<9" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1,<2.2" },
 ]
 

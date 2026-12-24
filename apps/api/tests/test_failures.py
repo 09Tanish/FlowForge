@@ -12,14 +12,12 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from redis.asyncio.retry import Retry
-from redis.backoff import NoBackoff
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from flowforge_api.config import ApiSettings
-from flowforge_api.redis import create_redis, ping_redis
 from flowforge_shared.database import create_engine, ping_database
 from flowforge_shared.logging import _is_ours, configure_logging
+from flowforge_shared.redis import create_redis, ping_redis
 
 from .conftest import PASSWORD
 
@@ -139,7 +137,6 @@ async def test_connections_to_a_silent_server_time_out(
     async with asyncio.timeout(5), create_redis(silent) as redis:
         with pytest.raises(TimeoutError):
             await ping_database(engine)
-        redis.set_retry(Retry(NoBackoff(), 0))  # One attempt: the default is ten retries.
         with pytest.raises(RedisTimeoutError):
             await ping_redis(redis)
     await engine.dispose()

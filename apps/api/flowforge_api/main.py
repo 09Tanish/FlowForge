@@ -13,10 +13,10 @@ from flowforge_api import health, runs, workflows
 from flowforge_api.config import ApiSettings
 from flowforge_api.errors import ErrorResponse, register_error_handlers
 from flowforge_api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
-from flowforge_api.redis import create_redis
 from flowforge_shared.config import load_settings
 from flowforge_shared.database import create_engine
 from flowforge_shared.logging import configure_logging
+from flowforge_shared.redis import create_redis
 
 API_V1_PREFIX = "/api/v1"
 

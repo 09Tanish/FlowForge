@@ -3,12 +3,13 @@
 | Suite | Needs | Covers |
 | --- | --- | --- |
 | `packages/core/tests` | Nothing | Workflow format, node contracts, validation, graph algorithms, planning, random workflows and runs |
-| `packages/shared/tests` | Nothing | Logging of failures outside a request |
-| `services/engine/tests` | Nothing | Handlers, checks of data, limits, the loop, the cache, settings |
+| `packages/shared/tests` | Nothing | Logging of failures outside a request, limits of commands to Redis |
+| `services/engine/tests` | Nothing | Messages, handlers, checks of data, limits, the loop, the cache, settings |
 | `apps/api/tests` | Nothing | Endpoints without a database, request checks, configuration, errors, logging, timeouts, request IDs, CORS |
 | `apps/web/tests` | Nothing | Rendering, navigation, API client, loading and error states |
 | `tests/integration` | Docker | Workflows, versions, runs and their storage, constraints, rollback, simultaneous requests, migrations, real connections, simultaneous upgrades, stopped and hung dependencies, recovery, shutdown |
 | `tests/integration/test_engine_*.py` | Docker | Real runs, claims, fairness, leases, cancellation, engines that kill themselves at chosen points, killed containers, database outages, hanging handlers, missing node types |
+| `tests/integration/test_delivery_*.py` | Docker | [Failures between PostgreSQL and Redis](../architecture/delivery-failure-matrix.md), limits of the connection, backpressure, fairness |
 | `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
 
 ## Python, from the root
@@ -36,7 +37,7 @@ uv run pytest packages/core --cov=flowforge_core --cov-branch --cov-report=term-
 ```
 
 The benchmarks of the [core](../benchmarks/phase-1b.md), the [engine](../benchmarks/phase-1c-engine.md) and the engine
-[under load](../benchmarks/phase-1-load.md) aren't part of the tests, because their times depend on the machine.
+[under load](../benchmarks/phase-1-load.md), and of the [delivery](../benchmarks/phase-2a.md) aren't part of the tests, because their times depend on the machine.
 
 ## Integration, from the root
 
@@ -46,7 +47,8 @@ uv run pytest tests/integration
 
 This builds the API image and starts a separate Compose project, `flowforge-test`, on ports 15433,
 16380 and 18000. It removes that project and its volumes afterwards. Your development data,
-containers and image aren't touched. The tests really stop, restart and freeze PostgreSQL and Redis.
+containers and image aren't touched. The tests really stop, restart and freeze PostgreSQL and Redis. Tests that lose the data of
+Redis use one more container, `flowforge-test-disposable` on port 17380, which keeps nothing.
 
 To run two parts at the same time, give each a number. It gets its own project and ports, moved by that number:
 
@@ -71,6 +73,13 @@ http://localhost:13000, then remove everything:
 
 ```bash
 uv run python tests/demos/demonstrate.py --remove
+```
+
+A second script damages the Redis of the same stack: [repeated messages and complete losses](../demonstrations/phase-2a.md). It
+has the same options:
+
+```bash
+uv run python tests/demos/deliver.py
 ```
 
 ## Frontend, from `apps/web`

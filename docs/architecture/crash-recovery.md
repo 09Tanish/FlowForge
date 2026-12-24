@@ -1,6 +1,7 @@
 # Crash recovery
 
-What happens if the engine or PostgreSQL stops at any moment. Everything here is tested with real processes that
+What happens if the engine or PostgreSQL stops at any moment. Failures of Redis are in the
+[failure matrix](delivery-failure-matrix.md). Everything here is tested with real processes that
 end themselves with `SIGKILL`, and with real containers.
 
 ## What is promised
@@ -18,7 +19,7 @@ end themselves with `SIGKILL`, and with real containers.
 
 | The engine dies | What is saved | What the next engine does | Node executed |
 | --- | --- | --- | --- |
-| Before the claim is committed | The step is ready | Claims it, attempt 1 | Once |
+| Before the claim is committed | The step is ready | Gets its message after 10 seconds, or a new one, and claims it, attempt 1 | Once |
 | After the claim, before executing | Attempt 1 is open | Gives it up when the lease ends, attempt 2 | Once |
 | During the execution | The same | The same | Possibly twice |
 | Before the result is committed | The same. No part of the result is visible. | The same | Twice |

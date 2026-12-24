@@ -9,27 +9,29 @@ flowchart LR
   migrate["Migration job<br/>Alembic, runs once"] --> pg[("PostgreSQL")]
   api -->|"workflows, versions, runs"| pg
   api -->|"readiness check"| redis[("Redis")]
-  engine["Engine<br/>orchestrator and worker"] -->|"claims, results"| pg
+  engine["Engine<br/>orchestrator, dispatcher, worker"] -->|"claims, results"| pg
+  engine <-->|"hints about ready steps"| redis
 ```
 
 The browser calls the API directly, so the API allows only the origins in `CORS_ORIGINS`. The API can
 start and stay up without its dependencies. `/api/v1/health` then still answers 200, and
 `/api/v1/ready` answers 503 and names what is down. The tables are in [database schema](database-schema.md). The
-[engine](execution-engine.md) executes runs. It and the API meet only in PostgreSQL.
+[engine](execution-engine.md) executes runs. It and the API meet only in PostgreSQL. [Redis](redis-delivery.md) carries hints
+from the dispatcher to the worker, both inside the engine.
 
 ## Planned
 
-Dashed parts don't exist yet. This is the layout from Phase 2. Today the orchestrator and the worker are one
-process, and PostgreSQL hands out the steps.
+Dashed parts don't exist yet. Separate workers come with milestone 2B, the scheduler with 2E. Today
+orchestrator, dispatcher and worker are one process.
 
 ```mermaid
 flowchart LR
   browser["Browser"] --> web["Web"]
   browser --> api["API"]
   api --> pg[("PostgreSQL<br/>source of truth")]
-  api -.-> redis[("Redis Streams<br/>task delivery")]
+  api -->|"readiness check"| redis[("Redis Streams<br/>task delivery")]
   scheduler["Scheduler"] -.-> pg
-  orchestrator["Orchestrator"] -.-> pg
+  orchestrator["Orchestrator<br/>and dispatcher"] -.-> pg
   orchestrator -.-> redis
   redis -.-> workers["Workers<br/>1 to N"]
   workers -.-> pg
@@ -49,7 +51,7 @@ flowchart LR
 | Runs use published versions | Editing a workflow never changes a run in progress. |
 | Delivery is at least once | The same task can arrive twice. |
 | Processing is idempotent | Each step attempt has a unique key, so a repeat has no second effect inside FlowForge. |
-| State survives crashes | Results are committed before the task is acknowledged. Unacknowledged tasks are delivered again. |
+| State survives crashes | The claim is committed before the task is acknowledged. After that its lease protects the step. |
 | Business rules stay independent | The engine's rules can be tested without a database, Redis or HTTP. |
 
 Exactly-once effects on external services can't be guaranteed: a worker can crash after calling a

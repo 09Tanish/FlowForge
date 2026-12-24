@@ -3,7 +3,7 @@
 The states of runs and steps. The code is `packages/core/flowforge_core/states.py`. A change that isn't in
 these tables raises `ExecutionError` with the code `illegal_transition`.
 
-`Waiting`, for the delay before a retry, comes with retries in Phase 2.
+`Waiting`, for the delay before a retry, comes with retries in milestone 2C.
 
 ## Run
 

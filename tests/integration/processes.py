@@ -21,6 +21,8 @@ async def start_process(
         "POSTGRES_DB": "engine_test",
         "ENGINE_POLL_SECONDS": "0.02",
         "ENGINE_LEASE_SECONDS": "1",
+        "ENGINE_RECONCILE_SECONDS": "1",
+        "ENGINE_REDELIVERY_SECONDS": "0.5",
         **settings,
     }
     process = await asyncio.create_subprocess_exec(
