@@ -10,7 +10,19 @@ import time
 from collections import Counter
 from typing import Any
 
-from demonstrate import API, ENVIRONMENT, call, chain, check, compose, output, pages, submit, wait
+from demonstrate import (
+    API,
+    ENVIRONMENT,
+    ROLES,
+    call,
+    chain,
+    check,
+    compose,
+    output,
+    pages,
+    submit,
+    wait,
+)
 
 STREAM = "flowforge:steps"
 
@@ -31,7 +43,7 @@ def starts(run_id: str) -> Counter[str]:
 
 def engine_events(since: str) -> Counter[str]:
     """The entries of the engine's log about messages, counted."""
-    lines = compose("logs", "--no-log-prefix", "--since", since, "engine").splitlines()
+    lines = compose("logs", "--no-log-prefix", "--since", since, *ROLES).splitlines()
     entries = [json.loads(line) for line in lines if line.startswith("{")]
     return Counter(
         f"{entry['event']} {entry.get('reason', '')}".strip()
@@ -118,11 +130,11 @@ def both() -> None:
     since = now()
     run_id = submit(chain("Engine and Redis at once", 300), {"n": 1})
     wait(run_id, steps=50)
-    compose("kill", "-s", "KILL", "engine")
+    compose("kill", "-s", "KILL", *ROLES)
     redis("FLUSHALL")
     print(f"After that: {progress(run_id)}.")
     started = time.monotonic()
-    compose("up", "-d", "engine")
+    compose("up", "-d", *ROLES)
     wait(run_id)
     print(f"From the restart to the end of the run: {time.monotonic() - started:.1f} s.\n")
     finished(run_id, 301, repeated=1)

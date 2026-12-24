@@ -1,0 +1,8 @@
+# Only for distribute.py. Paths start at the folder of docker-compose.yml.
+services:
+  worker:
+    command: ["python", "/demo/slow_worker.py"]
+    environment:
+      HANDLER_SECONDS: ${HANDLER_SECONDS:-0.2}
+    volumes:
+      - ./tests/demos/slow_worker.py:/demo/slow_worker.py:ro

@@ -4,12 +4,11 @@ a shorter lease."""
 import json
 import time
 from collections.abc import Iterator
-from typing import Any
-from uuid import uuid4
 
 import pytest
 from conftest import Stack
-from engines import FINAL, chain
+from containers import submit, wait
+from engines import chain
 
 ROLES = ("orchestrator", "worker")
 
@@ -24,28 +23,8 @@ def running_stack(stack: Stack) -> Iterator[Stack]:
     stack.compose("rm", "--stop", "--force", *ROLES)
 
 
-def submit(stack: Stack, length: int) -> str:
-    workflow = stack.send("POST", "/workflows", chain(length)).body
-    path = f"/workflows/{workflow['id']}"
-    assert stack.send("POST", f"{path}/publish", If_Match='"1"').status == 201
-    run = stack.send("POST", f"{path}/runs", {"input": {"n": 1}}, Idempotency_Key=str(uuid4()))
-    assert run.status == 201
-    return str(run.body["id"])
-
-
-def wait(stack: Stack, run_id: str, *, steps: int = 0, seconds: float = 60) -> dict[str, Any]:
-    """Wait for the end of the run, or for a number of succeeded steps."""
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        run = stack.get(f"/runs/{run_id}").body
-        if run["state"] in FINAL or (steps and run["step_counts"].get("succeeded", 0) >= steps):
-            return dict(run)
-        time.sleep(0.1)
-    raise TimeoutError(run)
-
-
 def test_a_killed_engine_continues_after_a_restart(running_stack: Stack) -> None:
-    run_id = submit(running_stack, 150)
+    run_id = submit(running_stack, chain(150))
     wait(running_stack, run_id, steps=20)
     running_stack.compose("kill", "-s", "KILL", *ROLES)
     stopped = running_stack.get(f"/runs/{run_id}").body
@@ -60,7 +39,7 @@ def test_a_killed_engine_continues_after_a_restart(running_stack: Stack) -> None
 
 
 def test_a_normal_stop_loses_nothing(running_stack: Stack) -> None:
-    run_id = submit(running_stack, 60)
+    run_id = submit(running_stack, chain(60))
     wait(running_stack, run_id, steps=5)
     started = time.monotonic()
     running_stack.compose("stop", *ROLES)
@@ -78,7 +57,7 @@ def test_without_redis_runs_wait_and_nothing_is_lost(running_stack: Stack) -> No
     """In Phase 1 PostgreSQL handed out the steps, and Redis wasn't needed: decision 0009."""
     running_stack.compose("stop", "redis")
     try:
-        run_id = submit(running_stack, 3)
+        run_id = submit(running_stack, chain(3))
         time.sleep(3)
         run = running_stack.get(f"/runs/{run_id}").body
         assert (run["state"], run["step_counts"]) == ("running", {"ready": 1, "pending": 3})
@@ -90,7 +69,7 @@ def test_without_redis_runs_wait_and_nothing_is_lost(running_stack: Stack) -> No
 
 
 def test_the_engine_reconnects_to_a_restarted_database(running_stack: Stack) -> None:
-    run_id = submit(running_stack, 100)
+    run_id = submit(running_stack, chain(100))
     wait(running_stack, run_id, steps=10)
     running_stack.compose("restart", "postgres")
     running_stack.compose("up", "--wait", "postgres", "api", *ROLES)

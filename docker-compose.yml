@@ -40,7 +40,7 @@ x-engine: &engine
     context: .
     dockerfile: services/engine/Dockerfile
   restart: unless-stopped
-  # Longer than ENGINE_SHUTDOWN_SECONDS and the 8 seconds that everything around it may take:
+  # Longer than ENGINE_SHUTDOWN_SECONDS and the 6 seconds that everything around it may take:
   # docs/architecture/graceful-shutdown.md
   stop_grace_period: 20s
   depends_on:
