@@ -336,6 +336,20 @@ async def test_what_cannot_be_caught_up_is_loaded_completely(
     assert await current(first, run.plan) == complete  # One in the middle is missing.
 
 
+async def test_an_event_of_a_newer_release_is_not_guessed(run: Saved) -> None:
+    """During an update, processes of two releases change the same run."""
+    async with AsyncSession(run.engine) as session, session.begin():
+        first = await lock_run(session, run.id)
+    await run.send(StartRun())
+    await run.run_step("start")
+    async with AsyncSession(run.engine) as session:  # Never committed.
+        complete = await lock_run(session, run.id)
+        await session.execute(text("ALTER TABLE run_events DROP CONSTRAINT ck_run_events_type"))
+        newer = "UPDATE run_events SET type = 'step_postponed' WHERE type = 'step_succeeded'"
+        await session.execute(text(f"{newer} AND run_id = :id"), {"id": run.id})
+        assert await lock_run(session, run.id, lambda _: first, run.plan) == complete
+
+
 async def test_events_need_the_data_that_belongs_to_them(run: Saved) -> None:
     async with AsyncSession(run.engine) as session, session.begin():
         for event, data in (

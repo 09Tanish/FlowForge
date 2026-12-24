@@ -219,7 +219,7 @@ async def _catch_up(
 def _event_again(
     kind: str, node: str | None, attempt: int | None, ports: list[str]
 ) -> Event | None:
-    """What the core was told when this event was saved."""
+    """What the core was told when this event was saved. None: this release doesn't know it."""
     if node is None or attempt is None:
         if kind == "run_started":
             return StartRun()
@@ -228,7 +228,9 @@ def _event_again(
         return StepSucceeded(node, attempt, frozenset(ports))
     if kind == "step_started":
         return StepStarted(node, attempt)
-    return StepFailed(node, attempt) if kind == "step_failed" else StepLost(node, attempt)
+    if kind == "step_failed":
+        return StepFailed(node, attempt)
+    return StepLost(node, attempt) if kind == "step_lost" else None
 
 
 async def cancel_run(session: AsyncSession, run_id: UUID) -> Decision:
