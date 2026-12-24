@@ -137,10 +137,11 @@ def test_attempts_from_before_leases_are_kept_both_ways(stack: Stack) -> None:
     assert stack.query(old, DATABASE) == before
 
 
+# By name: the models create the tables in another order than the migrations.
 CONSTRAINTS = """
     SELECT conrelid::regclass, conname, pg_get_constraintdef(oid) FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND conrelid::regclass::text <> 'alembic_version'
-    ORDER BY 1, 2
+    ORDER BY conrelid::regclass::text, 2
 """
 INDEXES = """
     SELECT indexdef FROM pg_indexes

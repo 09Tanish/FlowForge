@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from engines import Parts, Runs, chain, fan_out
+from engines import Parts, Runs, chain, fan_out, node, workflow
 from processes import Cluster, eventually
 
 from flowforge_engine.config import EngineSettings
@@ -208,6 +208,23 @@ async def test_a_step_waits_for_a_worker_that_knows_its_type(cluster: Cluster, r
     assert await runs.finish(run_id) == "succeeded"
     assert await attempts(runs, run_id) == {(1, "succeeded"): 3}
     assert cluster.executions == {"complete": 1, "complete-again": 2}
+
+
+async def test_an_older_worker_leaves_runs_alone_that_it_cannot_read(
+    cluster: Cluster, runs: Runs
+) -> None:
+    """During an update, a workflow may have a node of which the older release knows nothing."""
+    await cluster.orchestrator()
+    older = await cluster.worker("older", WITHOUT_PASS_THROUGH="older release")
+    run_id = await runs.submit(chain(2))
+    await older.until("This run can't be continued")
+    assert (await runs.steps(run_id))["start"] == ("ready", 0)
+    readable = workflow(node("a", "constant", value=1), edges=["start a"])
+    assert await runs.finish(await runs.submit(readable)) == "succeeded"
+    await cluster.worker("current")
+    assert await runs.finish(run_id) == "succeeded"
+    assert await attempts(runs, run_id) == {(1, "succeeded"): 3}
+    assert cluster.executions == {"current": 2}
 
 
 async def test_messages_of_another_release(

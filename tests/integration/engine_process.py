@@ -3,8 +3,9 @@
 python engine_process.py POINT NODE LOG. The product has no such hooks: this file replaces parts of
 the worker from outside. Every execution of a node that passes its input through adds the name of
 the worker to the log. HANDLER_SECONDS says how long it takes, and WITHOUT_PASS_THROUGH makes this
-a worker that doesn't know the node. With FREEZE, the process doesn't end at the point but stands
-still there, once, until it gets SIGCONT.
+a worker that can't execute the node. If its value is "older release", the process knows nothing of
+such a node, so it can't read a workflow that has one. With FREEZE, the process doesn't end at the
+point but stands still there, once, until it gets SIGCONT.
 """
 
 import asyncio
@@ -18,6 +19,8 @@ from typing import Any
 
 from sqlalchemy import Engine, event
 
+from flowforge_core.builtin import BUILTIN_TYPES
+from flowforge_core.contracts import NodeRegistry
 from flowforge_core.planning import StepStarted, StepSucceeded
 from flowforge_engine import storage, stream, worker
 from flowforge_engine.config import EngineSettings
@@ -104,6 +107,10 @@ def die_at(point: str, node: str) -> None:
 if __name__ == "__main__":
     _, chosen, target, path = sys.argv
     configure_logging()
+    if os.environ.get("WITHOUT_PASS_THROUGH") == "older release":
+        known = [BUILTIN_TYPES.latest(name) for name in BUILTIN_TYPES.names]
+        types = NodeRegistry(kind for kind in known if kind.name != PASS_THROUGH[0])
+        vars(storage)["BUILTIN_TYPES"] = types
     die_at(chosen, target)
     seconds = {"slow": 60, "hang": 10**6}.get(chosen, float(os.environ.get("HANDLER_SECONDS", "0")))
     handlers = logged(Path(path), die_during=chosen == "during execution", seconds=seconds)
