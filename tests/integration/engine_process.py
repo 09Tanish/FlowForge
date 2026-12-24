@@ -1,7 +1,9 @@
-"""The engine as a process that ends itself with SIGKILL at a chosen point.
+"""The engine as a process that ends itself with SIGKILL at a chosen point, if there is one.
 
 python engine_process.py POINT NODE LOG. The product has no such hooks: this file replaces parts of
-the worker from outside. Every execution of a node adds a line to the log.
+the worker from outside. Every execution of a node that passes its input through adds the name of
+the worker to the log. HANDLER_SECONDS says how long it takes, and WITHOUT_PASS_THROUGH makes this
+a worker that doesn't know the node.
 """
 
 import asyncio
@@ -33,13 +35,16 @@ def logged(log: Path, *, die_during: bool = False, seconds: float = 0) -> Handle
 
     def run(task: Task) -> Mapping[str, Any]:
         with log.open("a") as file:
-            file.write("executed\n")
+            file.write(f"{os.environ.get('ENGINE_WORKER_NAME', 'engine')}\n")
         time.sleep(seconds)
         if die_during:
             die()
         return {"main": task.inputs["main"]}
 
-    return {**BUILTIN_HANDLERS, PASS_THROUGH: Handler(run, repeatable=True)}
+    if "WITHOUT_PASS_THROUGH" in os.environ:
+        return {kind: handler for kind, handler in BUILTIN_HANDLERS.items() if kind != PASS_THROUGH}
+    is_repeatable = "NOT_REPEATABLE" not in os.environ
+    return {**BUILTIN_HANDLERS, PASS_THROUGH: Handler(run, is_repeatable)}
 
 
 def die_at(point: str, node: str) -> None:
@@ -88,6 +93,6 @@ if __name__ == "__main__":
     _, chosen, target, path = sys.argv
     configure_logging()
     die_at(chosen, target)
-    seconds = {"slow": 60, "hang": 10**6}.get(chosen, 0)
+    seconds = {"slow": 60, "hang": 10**6}.get(chosen, float(os.environ.get("HANDLER_SECONDS", "0")))
     handlers = logged(Path(path), die_during=chosen == "during execution", seconds=seconds)
     asyncio.run(run_until_signal(EngineSettings(), handlers))

@@ -32,8 +32,11 @@ class Base(DeclarativeBase):
     )
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
-    """Create a pool. It connects on first use, so the API can start before PostgreSQL."""
+def create_engine(settings: Settings, name: str = "flowforge") -> AsyncEngine:
+    """Create a pool. It connects on first use, so the API can start before PostgreSQL.
+
+    PostgreSQL shows the name for each connection, in pg_stat_activity.
+    """
     return create_async_engine(
         settings.database_url,
         pool_size=settings.database_pool_size,
@@ -44,7 +47,10 @@ def create_engine(settings: Settings) -> AsyncEngine:
         pool_pre_ping=True,
         hide_parameters=True,
         json_serializer=canonical_json,
-        connect_args={"timeout": settings.dependency_timeout_seconds},
+        connect_args={
+            "timeout": settings.dependency_timeout_seconds,
+            "server_settings": {"application_name": name},
+        },
     )
 
 

@@ -35,7 +35,7 @@ async def _close(name: str, closing: Awaitable[None], timeout_seconds: float) ->
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: ApiSettings = app.state.settings
-    app.state.engine = create_engine(settings)
+    app.state.engine = create_engine(settings, "flowforge-api")
     app.state.redis = create_redis(settings)
     logger.info("API started", extra={"environment": settings.environment, "version": app.version})
     try:

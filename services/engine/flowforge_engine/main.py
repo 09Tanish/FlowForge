@@ -57,8 +57,9 @@ async def run_orchestrator(
     settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers
 ) -> None:
     """Start runs, send their steps and recover what was lost, while no other process does it."""
-    # The two loops use one connection each.
-    database = create_engine(settings.model_copy(update={"database_pool_size": 2}))
+    # The two loops use one connection each, and the leadership has its own.
+    few = settings.model_copy(update={"database_pool_size": 2})
+    database = create_engine(few, "flowforge-orchestrator")
     monitor = Monitor()
     stream = TaskStream(settings, uuid4())
     limit = settings.dependency_timeout_seconds
@@ -123,7 +124,7 @@ async def _run_while_active(
 
 async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers) -> None:
     """Execute steps. Raises StuckError if only a restart can help."""
-    database = create_engine(settings)
+    database = create_engine(settings, "flowforge-worker")
     storage = Storage(database, settings)
     owner = uuid4()  # Of this process. Its leases and its entry in the registry have it too.
     stream = TaskStream(settings, owner)

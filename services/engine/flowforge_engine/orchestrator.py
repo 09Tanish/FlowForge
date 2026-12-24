@@ -17,6 +17,7 @@ from flowforge_engine import registry
 from flowforge_engine.handlers import Handlers
 from flowforge_engine.monitoring import Happened
 from flowforge_engine.storage import Storage, blaming
+from flowforge_shared.database import is_unavailable
 from flowforge_shared.runs import Failure, load_locked_run, lock_run, recover_run, save_event
 from flowforge_shared.tables import Run, StepAttempt
 
@@ -44,9 +45,18 @@ class Orchestrator:
         started = await self.start_next_run()
         ended = await self.end_next_lost_attempt()
         if monotonic() >= self._tidy_at:
-            await registry.tidy(self.storage)
             self._tidy_at = monotonic() + self.storage.settings.engine_heartbeat_seconds
+            await self._tidy_registry()
         return checked or started or ended
+
+    async def _tidy_registry(self) -> None:
+        """Only people need it, so a problem with it must not keep the runs waiting."""
+        try:
+            await registry.tidy(self.storage)
+        except Exception as error:
+            if is_unavailable(error):
+                raise
+            logger.exception("The registry could not be tidied")
 
     async def check_next_run(self) -> bool:
         """After a start: let the core check every unfinished run once, and complete it."""

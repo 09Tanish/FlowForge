@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from engines import Parts, Runs, chain, hide_type, node, replacing, running, workflow
+from engines import Parts, Runs, chain, fan_out, hide_type, replacing, running
 from helpers import published, start
 from outages import Gate, OwnRedis
 
@@ -18,11 +18,6 @@ from flowforge_engine.dispatcher import EXPIRY_INTERVALS
 from flowforge_engine.handlers import Task
 from flowforge_engine.messages import StepMessage
 from flowforge_engine.stream import GROUP
-
-
-def fan_out(width: int) -> dict[str, Any]:
-    names = [f"p{number:04}" for number in range(width)]
-    return workflow(*map(node, names), edges=[f"start {name}" for name in names])
 
 
 async def waiting_in(own_redis: OwnRedis, settings: EngineSettings) -> list[tuple[str, str]]:

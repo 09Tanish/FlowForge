@@ -34,12 +34,10 @@ def upgrade() -> None:
         sa.Column("heartbeat_at", TIMESTAMP, nullable=False),
         sa.Column("expires_at", TIMESTAMP, nullable=False),
         sa.PrimaryKeyConstraint("id", name="pk_workers"),
-        sa.CheckConstraint(
-            "state IN ('starting', 'healthy', 'draining', 'offline')", name="ck_workers_state"
-        ),
-        sa.CheckConstraint("ended IN ('stopped', 'silent')", name="ck_workers_ended"),
-        sa.CheckConstraint("(state = 'offline') = (ended IS NOT NULL)", name="ck_workers_offline"),
-        sa.CheckConstraint("capacity >= 1 AND busy >= 0", name="ck_workers_capacity"),
+        sa.CheckConstraint("state IN ('starting', 'healthy', 'draining', 'offline')", name="state"),
+        sa.CheckConstraint("ended IN ('stopped', 'silent')", name="ended"),
+        sa.CheckConstraint("(state = 'offline') = (ended IS NOT NULL)", name="offline"),
+        sa.CheckConstraint("capacity >= 1 AND busy >= 0", name="capacity"),
     )
     op.create_index(
         "ix_step_attempts_lost",
