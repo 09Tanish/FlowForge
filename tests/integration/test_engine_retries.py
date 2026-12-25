@@ -13,12 +13,25 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from engines import ALL_DUE, Parts, Runs, chain, expire, hide_type, node, play, running, workflow
+from engines import (
+    ALL_DUE,
+    Parts,
+    Runs,
+    chain,
+    copy_run,
+    expire,
+    hide_type,
+    node,
+    play,
+    running,
+    workflow,
+)
 from nodes import Outside, call
 
 from flowforge_core.failures import FailureCode
 from flowforge_core.states import ExecutionError
 from flowforge_engine.config import EngineSettings
+from flowforge_engine.dispatcher import WAITING
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers
 from flowforge_engine.monitoring import Happened
 from flowforge_engine.storage import UnusableRunError
@@ -817,3 +830,25 @@ async def test_random_runs(runs: Runs, parts: Parts, seed: int, outside: Outside
     ((lost, retried),) = await runs.rows(most)
     assert lost <= 3
     assert retried <= 4
+
+
+async def test_choosing_what_to_send_after_very_many_were_woken(runs: Runs, parts: Parts) -> None:
+    """PostgreSQL still believes that hardly any step is ready. That must not matter."""
+    run_id, _ = await until_waiting(runs, parts, one("service_failed", max_retries=1))
+    await copy_run(runs, run_id, 1999)
+    await runs.rows("UPDATE runs SET claimed_at = now() - interval '1 h' * random()")
+    await runs.rows("ANALYZE runs, steps")
+    await runs.rows(ALL_DUE)
+    while await parts.orchestrator.wake_due_steps():
+        pass
+    assert len(await parts.dispatcher.find()) == 20
+    values = {"interval": 30.0, "aside": [], "batch": 20, "places": 20}
+    query = f"EXPLAIN (ANALYZE, FORMAT JSON) {WAITING.text}"
+    ((explained,),) = await runs.rows(query, **values)
+
+    def compared(plan: dict[str, Any]) -> float:
+        removed: float = plan.get("Rows Removed by Join Filter", 0) * plan["Actual Loops"]
+        return removed + sum(compared(part) for part in plan.get("Plans", []))
+
+    # Comparing all of them with each of the 40 runs that are looked at would be about 40,000.
+    assert compared(explained[0]["Plan"]) < 2000

@@ -34,16 +34,18 @@ from engines import Parts, Runs, chain, copy_run, workflow  # noqa: E402
 from helpers import published, start  # noqa: E402
 from nodes import TYPES, Outside, call  # noqa: E402
 from redis.asyncio import Redis  # noqa: E402
-from sqlalchemy import Engine, event  # noqa: E402
+from sqlalchemy import Engine, event, text  # noqa: E402
 
 import flowforge_api.runs as api_runs  # noqa: E402
 import flowforge_api.workflows as api_workflows  # noqa: E402
 from flowforge_core.builtin import BUILTIN_TYPES  # noqa: E402
 from flowforge_core.contracts import NodeRegistry  # noqa: E402
+from flowforge_core.definition import MAX_NODES  # noqa: E402
 from flowforge_engine import storage  # noqa: E402
 from flowforge_engine.config import EngineSettings  # noqa: E402
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Task  # noqa: E402
 from flowforge_engine.main import run_until_signal  # noqa: E402
+from flowforge_engine.orchestrator import DUE  # noqa: E402
 from flowforge_shared.database import create_engine  # noqa: E402
 from flowforge_shared.logging import configure_logging  # noqa: E402
 
@@ -51,6 +53,7 @@ KNOWN = NodeRegistry([*map(BUILTIN_TYPES.latest, BUILTIN_TYPES.names), *TYPES])
 LATER = "UPDATE steps SET retry_at = {} WHERE state = 'waiting'"
 READY = "SELECT count(*) FROM steps WHERE state = 'ready'"
 STREAM = "flowforge:steps"
+MOST = MAX_NODES - 1  # Besides the start.
 
 
 class Transactions:
@@ -136,6 +139,8 @@ async def waiting_runs(runs: Runs, number: int, *, steps: int = 1) -> None:
     await runs.rows("UPDATE runs SET parked = true")
     for begin in range(1, number, 10_000):
         await copy_run(runs, run_id, min(10_000, number - begin))
+    # Copies have the same age, and real runs don't. The dispatcher looks at them in this order.
+    await runs.rows("UPDATE runs SET claimed_at = claimed_at - interval '1 hour' * random()")
     await tidy(runs)
     found = await runs.rows(
         "SELECT count(*), count(DISTINCT run_id) FROM steps WHERE state='waiting'"
@@ -171,11 +176,24 @@ async def waiting(runs: Runs) -> None:
             }.items():
                 print(f"waiting {number:,}: {name}: {await times(action)}", flush=True)
             print(f"waiting {number:,}: checking the flag after a start: {took:.0f} ms")
+            print(f"waiting {number:,}: only the search for due steps: {await search(runs)} ms")
+
+
+async def search(runs: Runs) -> str:
+    """What PostgreSQL itself measures, without the ways to it and the transaction."""
+    taken = []
+    async with runs.database.connect() as connection:
+        for _ in range(105):
+            explained = text(f"EXPLAIN (ANALYZE, FORMAT JSON) {DUE.text}")
+            values = {"others": [], "limit": 100}
+            ((plan,),) = (await connection.execute(explained, values)).all()
+            taken.append(plan[0]["Execution Time"])
+    return shown(taken[5:], 3)
 
 
 async def waking(runs: Runs) -> None:
     watch = Transactions()
-    for number, steps in ((10_000, 1), (100, 100), (1, 10_000)):
+    for number, steps in ((10_000, 1), (100, 100), (1, MOST)):
         await empty(runs)
         await waiting_runs(runs, number, steps=steps)
         await runs.rows(LATER.format("now()"))
@@ -186,7 +204,7 @@ async def waking(runs: Runs) -> None:
             while await parts.orchestrator.wake_due_steps():
                 pass
             took = time.perf_counter() - begun
-        assert await runs.rows(READY) == [(10_000,)]
+        assert await runs.rows(READY) == [(number * steps,)]
         print(
             f"waking {number:,} runs with {steps:,} due steps each: {took:.2f} s, "
             f"{len(watch.ms['waking'])} transactions of {shown(watch.ms['waking'])} ms",
@@ -198,13 +216,13 @@ async def cancelling(runs: Runs) -> None:
     taken = []
     for _ in range(5):
         await empty(runs)
-        await waiting_runs(runs, 1, steps=10_000)
+        await waiting_runs(runs, 1, steps=MOST)
         ((run_id,),) = await runs.rows("SELECT id FROM runs")
         begun = time.perf_counter()
         assert (await runs.api.post(f"/runs/{run_id}/cancel")).status_code == 200
         taken.append((time.perf_counter() - begun) * 1000)
         assert await runs.rows("SELECT count(*) FROM steps WHERE state = 'waiting'") == [(0,)]
-    print(f"cancelling a run with 10,000 waiting steps: {shown(taken, 0)} ms", flush=True)
+    print(f"cancelling a run with {MOST:,} waiting steps: {shown(taken, 0)} ms", flush=True)
 
 
 async def empty(runs: Runs) -> None:

@@ -34,13 +34,16 @@ WAITING = text("""
         SELECT greatest(0, least(:batch, :places - coalesce(sum(steps), 0))) AS steps FROM sent
     ),
     candidates AS (
-        SELECT id, claimed_at, created_at FROM runs
-        WHERE state = 'running' AND NOT parked AND id <> ALL(CAST(:aside AS uuid[])) AND EXISTS (
+        -- LIMIT 1 makes PostgreSQL look at the steps of one run after another. With EXISTS, it
+        -- compared all ready steps with each run, as long as its statistics knew of only a few.
+        SELECT id, claimed_at, created_at FROM runs CROSS JOIN LATERAL (
             SELECT 1 FROM steps WHERE run_id = runs.id AND state = 'ready' AND (
                 dispatched_at IS NULL
                 OR dispatched_at < now() - make_interval(secs => :interval)
             )
-        )
+            LIMIT 1
+        ) AS is_waiting
+        WHERE state = 'running' AND NOT parked AND id <> ALL(CAST(:aside AS uuid[]))
         ORDER BY claimed_at NULLS FIRST, created_at, id
         LIMIT CAST(:places AS integer) + CAST(:batch AS integer)
     )
