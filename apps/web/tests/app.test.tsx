@@ -35,6 +35,7 @@ describe("shell", () => {
       ["Dashboard", "/"],
       ["Workflows", "/workflows"],
       ["Executions", "/executions"],
+      ["Failures", "/failures"],
       ["Settings", "/settings"],
     ]);
     expect(

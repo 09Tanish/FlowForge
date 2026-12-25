@@ -77,6 +77,8 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **A worker waits for a locked run with everything it has received.** If somebody keeps a run locked, the claim of one of its steps waits up to 10 seconds, and up to three
   other steps that this worker has received wait too: up to 8.5 seconds [in the measurements](benchmarks/f24-recovery.md#beside-a-run-that-stays-locked), and 8.4 in 2B. The
   rules of F-24 would fit here. [Measured again](benchmarks/phase-2c2.md#beside-a-run-that-stays-locked) in 2C.2, which didn't change it: up to 8.7.
+- **The list of failures reads the names of steps from the complete workflow**, about 26 ms for each different one of 10,000 steps
+  ([measured](benchmarks/phase-2c3.md#names-of-steps)). If such workflows become usual, save name and type with the step.
 - **All types of nodes share one stream.** A worker that doesn't know a type leaves the step to others, which takes 10 seconds each time. Enough for updates,
   not for groups of workers that differ for good. See [decision 0010](decisions/0010-distributed-workers.md#alternatives).
 - **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A

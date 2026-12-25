@@ -261,6 +261,15 @@ async def test_redis_loses_everything_while_steps_wait(
 # T-12
 
 
+async def begun(runs: Runs, outside: Outside, run_id: str) -> None:
+    """The step is running a moment earlier. A worker that is cut off then executes nothing."""
+
+    async def has_begun() -> bool:
+        return outside.of(run_id, "call") == 1
+
+    await runs.wait(has_begun)
+
+
 async def test_postgresql_is_away_while_a_failure_is_reported(
     cluster: Cluster, runs: Runs, postgres_gate: Gate, outside: Outside
 ) -> None:
@@ -269,7 +278,7 @@ async def test_postgresql_is_away_while_a_failure_is_reported(
     await cluster.worker("cut-off", POSTGRES_PORT=str(postgres_gate.port), ENGINE_LEASE_SECONDS="6")
     body = workflow(call("call", "service_failed", seconds=0.5, **SOON), edges=["start call"])
     run_id = await runs.submit(body)
-    await runs.wait_for_step(run_id, "call", "running")
+    await begun(runs, outside, run_id)
     postgres_gate.close()
     await asyncio.sleep(1.5)
     assert (await runs.steps(run_id))["call"] == ("running", 1)
@@ -287,7 +296,7 @@ async def test_a_failure_cannot_be_saved_in_time(
     cut_off = await cluster.worker("cut-off", POSTGRES_PORT=str(postgres_gate.port))
     body = workflow(call("call", "service_failed", seconds=0.4, **SOON), edges=["start call"])
     run_id = await runs.submit(body)
-    await runs.wait_for_step(run_id, "call", "running")
+    await begun(runs, outside, run_id)
     postgres_gate.close()
     await cluster.worker("other")
     assert await runs.finish(run_id) == "succeeded"

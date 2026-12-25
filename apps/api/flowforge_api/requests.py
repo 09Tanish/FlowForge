@@ -12,6 +12,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, TypeAdapte
 
 from flowforge_api.errors import ApiError
 from flowforge_core.definition import WorkflowDefinition
+from flowforge_core.json_values import parse_strictly
 from flowforge_core.serialization import InvalidJsonError, parse_json
 
 Limit = Annotated[int, Query(ge=1, le=100, description="The most items to return")]
@@ -54,6 +55,18 @@ async def read_json_object(request: Request, *, max_bytes: int) -> dict[str, Any
     if not isinstance(document, dict):
         raise ApiError(422, "invalid_format", "The body has to be a JSON object.")
     return document
+
+
+def parse_body[Model: BaseModel](model: type[Model], document: dict[str, Any]) -> Model:
+    """Check a body against its model. The answer names the fields, and never their values."""
+    try:
+        return parse_strictly(model, document)
+    except ValidationError as error:
+        problems = [
+            {**problem, "loc": ("body", *problem["loc"])}
+            for problem in error.errors(include_url=False, include_context=False)
+        ]
+        raise RequestValidationError(problems) from None
 
 
 def json_body(model: type[BaseModel], *, required: list[str], without: tuple[str, ...] = ()) -> Any:

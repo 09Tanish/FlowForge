@@ -1,43 +1,47 @@
 # Failed runs, reviews and recovery
 
-**Nothing on this page can be used yet**, except the reason why there was no further attempt: it is saved and shown since 2C.2. Milestone 2C.1 built the
-rules of [recovery runs](#recovery-runs) in `recovery.py` in the core. Saving them, the API, the list and the reviews don't exist. Today a failed run can be
-read like any other, and nothing continues it: see [failure
-semantics](failure-semantics.md). The reasons and alternatives are in [decision
+| Part of this page | State |
+| --- | --- |
+| Why there was no further attempt | Built in 2C.2 |
+| The list of failures, all attempts of a step, reviews, the page **Failures** | Built in 2C.3: [API](../api/failures.md) |
+| [Recovery runs](#recovery-runs) | **Can't be used yet.** Their rules exist in `recovery.py` in the core since 2C.1. Saving them, their API and their button are planned for 2C.4. |
+
+So a failed run can be found and reviewed, but nothing continues it. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-9 and R-10.
 
 A **dead letter** is work that nobody will try again automatically, so a person has to look at it. In FlowForge that is a **failed run**.
 
 ## Where everything is
 
-There is no second place for failures (P2-4). One thing is missing today: what people did about it. The reason why there was no further attempt came with 2C.2.
+There is no second place for failures (P2-4). The list is worked out from the runs and their attempts each time.
 
-| Needed | Where | New |
+| Needed | Where | Since |
 | --- | --- | --- |
-| Failed step | `step_attempts`: run ID and node ID, outcome `failed` | |
-| Run and version of the workflow | `runs`: `id`, `workflow_id`, `workflow_version` | |
-| What went wrong | `step_attempts.error_code`: [all codes](retry-policy.md#which-failure-means-what) | Four codes |
-| **Why there was no further attempt** | `step_attempts.final_reason`: [all reasons](retry-policy.md#the-decision-step-by-step) | Yes |
-| Every attempt before | `step_attempts`: one row for each, never changed or deleted | |
-| Details that are safe to show | A message without data, and a reference for the log. No input, output, exception text or stack trace. | |
-| Whether it can be continued | Not saved. Worked out from the states when someone asks. | |
-| **What a person did about it** | `run_reviews` | Yes |
-| What continues it | `runs.recovers_run_id` of the new run | Yes |
+| Failed step | `step_attempts`: run ID and node ID, outcome `failed` | Phase 1 |
+| Run and version of the workflow | `runs`: `id`, `workflow_id`, `workflow_version` | Phase 1 |
+| What went wrong | `step_attempts.error_code`: [all codes](retry-policy.md#which-failure-means-what) | Phase 1, four codes 2C.2 |
+| **Why there was no further attempt** | `step_attempts.final_reason`: [all reasons](retry-policy.md#the-decision-step-by-step) | 2C.2 |
+| Every attempt before | `step_attempts`: one row for each, never changed or deleted | Phase 1 |
+| Details that are safe to show | A message without data, and a reference for the log. No input, output, exception text or stack trace. | Phase 1 |
+| Whether it can be continued | Not saved. Worked out from the states when someone asks. | Planned, 2C.4 |
+| **What a person did about it** | `run_reviews` | 2C.3 |
+| What continues it | `runs.recovers_run_id` of the new run | Planned, 2C.4 |
 
 **The list has one entry for each failed run**, not for each step. A run can have several failed steps, and one that missed its deadline has none.
 Cancelled runs aren't in the list, because a person ended them on purpose. They can be continued as well.
 
 ## API
 
-All of it is new, under `/api/v1`, with the [rules for every request](../api/workflows.md#rules-for-every-request).
+Under `/api/v1`, with the [rules for every request](../api/workflows.md#rules-for-every-request). What works today is described exactly in the [failures API](../api/failures.md). This
+section is the design, including what 2C.4 adds.
 
-| Request | Purpose | Success |
-| --- | --- | --- |
-| `GET /failures` | List failed runs, the latest first | 200 |
-| `GET /failures/{run_id}` | One of them, and what a recovery would do | 200 |
-| `PUT /failures/{run_id}/review` | Save what people found out | 200 |
-| `GET /runs/{id}/steps/{node_id}/attempts` | All attempts of a step, the newest first | 200 |
-| `POST /runs/{id}/recovery` | Continue a failed or cancelled run with a new one | 201, or 200 if it exists already |
+| Request | Purpose | Success | State |
+| --- | --- | --- | --- |
+| `GET /failures` | List failed runs, the latest first | 200 | Built |
+| `GET /failures/{run_id}` | One of them, and in 2C.4 what a recovery would do | 200 | Built without the recovery |
+| `PUT /failures/{run_id}/review` | Save what people found out | 200 | Built |
+| `GET /runs/{id}/steps/{node_id}/attempts` | All attempts of a step, the newest first | 200 | Built |
+| `POST /runs/{id}/recovery` | Continue a failed or cancelled run with a new one | 201, or 200 if it exists already | Planned |
 
 ### List failures
 
@@ -47,10 +51,11 @@ All of it is new, under `/api/v1`, with the [rules for every request](../api/wor
 | `reason` | The category: `permanent`, `not_in_policy`, `outcome_unknown`, `retries_exhausted`, `time_exhausted`, `losses_exhausted`, `run_already_failed` or `deadline_exceeded` |
 | `code` | One code, such as `service_failed` |
 | `review` | `open`, `investigating`, `resolved` or `ignored` |
-| `recovered` | `true` or `false`: whether another run continues it |
+| `recovered` | Planned, 2C.4. `true` or `false`: whether another run continues it |
 | `limit`, `cursor` | As in every list |
 
-A run is found if **one** of its failed steps fits. What is still to do is `GET /failures?recovered=false&review=open`.
+A run is found if **one** of its failed steps fits. With a reason and a code, the same step must have both. What is still to do is `GET /failures?review=open`, and with 2C.4
+`GET /failures?recovered=false&review=open`. The last two fields of this example come with 2C.4 as well:
 
 ```json
 {
@@ -94,7 +99,7 @@ A run is found if **one** of its failed steps fits. What is still to do is `GET 
 
 ### Look at one
 
-`GET /failures/{run_id}` has the same fields and adds what a recovery would do, without creating it:
+`GET /failures/{run_id}` has the same fields. **Planned for 2C.4:** what a recovery would do, without creating it:
 
 ```json
 {
@@ -113,7 +118,7 @@ unknown](#steps-that-need-a-confirmation). A run that didn't fail gives `404 fai
 
 ### Attempts
 
-`GET /runs/{id}/steps/{node_id}` keeps showing the newest 20, and the new request has all of them in pages. An attempt that was followed by a retry
+`GET /runs/{id}/steps/{node_id}` keeps showing the newest 20, and another request has all of them in pages. An attempt that was followed by a retry
 looks like this:
 
 ```json
@@ -135,8 +140,8 @@ Existing answers get new fields, and none of the old ones changes:
 
 | Answer | New |
 | --- | --- |
-| Run | `deadline_at`, `error_code`, `recovers_run_id`, `recovered_by_run_id` |
-| Step | `retries`, `retry_at`, `reused_from_run_id`, and the states `waiting` and `reused` |
+| Run | `deadline_at`, `error_code`. In 2C.4: `recovers_run_id`, `recovered_by_run_id` |
+| Step | `retries`, `retry_at` and the state `waiting`. In 2C.4: `reused_from_run_id` and the state `reused` |
 | Attempt | `reason`, and the outcome `retry_scheduled` |
 | Operations | `steps.waiting_for_retry` and `runs.parked`. The existing `steps.waiting` keeps its meaning: ready, but not claimed. |
 
@@ -157,8 +162,12 @@ curl -X PUT http://localhost:8000/api/v1/failures/3f7f0c52-8a51-4bd0-9f0c-0d6a4c
 - **A review never changes a run**, and nothing changes a review automatically. It is for people only.
 - The note has at most 2,000 characters. It is stored as readable text, so it must not contain passwords.
 - The last change wins, and `updated_at` shows when it was. **Who made it can't be saved** before FlowForge has a sign-in.
+- **An open failure has no note.** A request with both is refused, because the note would be lost without a word. That is more exact than the design.
+- The run isn't locked for a review, because a failed run never changes. Two people at the same time wait for each other only at the row of the review.
 
 ## Recovery runs
+
+**Planned for 2C.4. None of it can be used yet.**
 
 A run that has ended is never opened again. A recovery is a **new run** with a link to the old one. It takes over what succeeded, and executes
 everything else.
@@ -276,6 +285,8 @@ with the connectors.
 
 ## What a person does
 
+The column "Then" needs 2C.4 wherever it says recovery run. Until then only a new run is possible, which repeats everything.
+
 | Reason | First question | Then |
 | --- | --- | --- |
 | `retries_exhausted`, `time_exhausted`, `not_in_policy` | Is the service back? | Recovery run. If it happens often: a longer policy in the next version. |
@@ -289,7 +300,14 @@ with the connectors.
 
 ## Cost
 
-Measured with the [prototype](phase-2c-readiness.md#evidence): 201,000 runs, of which 106,000 have failed.
+**The list as it was built** answers its first page through the API in 10 ms, beside 100,000 failed runs: see the [benchmark](../benchmarks/phase-2c3.md). Two things differ from the
+prototype below:
+
+- **A code together with a reason** needs statistics in PostgreSQL, `st_step_attempts_failure`. Without them it expects few failures with both, and collects all of them instead of stopping after the
+  first page: 230 ms instead of 14.
+- The names of the steps are read from the workflow. That is slow only for a page with [many very large ones](../benchmarks/phase-2c3.md#names-of-steps).
+
+Before anything was built, it was measured with the [prototype](phase-2c-readiness.md#evidence): 201,000 runs, of which 106,000 have failed.
 
 | Question | Time |
 | --- | --- |
@@ -309,6 +327,8 @@ Measured with the [prototype](phase-2c-readiness.md#evidence): 201,000 runs, of 
 
 ## Web interface
 
-A page **Failures** with the list, its filters and the details, the button **Continue in a new run** with a dialog that names each step to be
-confirmed, and links in both directions between the runs. A waiting step shows when it will be tried again. The rules of [CLAUDE.md](../../CLAUDE.md)
+The page **Failures** has the list with its filters. The page of one failure shows its failed steps, all attempts, and a form for the review. If somebody else changed the
+review while the form was open, it says so instead of replacing it silently. A waiting step shows when it will be tried again.
+
+**Planned for 2C.4:** the button **Continue in a new run** with a dialog that names each step to be confirmed, and links in both directions between the runs. The rules of [CLAUDE.md](../../CLAUDE.md)
 apply: nothing by colour alone, everything by keyboard and at 360 px.

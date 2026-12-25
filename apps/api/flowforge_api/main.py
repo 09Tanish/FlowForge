@@ -9,7 +9,7 @@ from importlib.metadata import version
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from flowforge_api import health, operations, runs, workflows
+from flowforge_api import failures, health, operations, runs, workflows
 from flowforge_api.config import ApiSettings
 from flowforge_api.errors import ErrorResponse, register_error_handlers
 from flowforge_api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
@@ -78,6 +78,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     v1.include_router(health.router)
     v1.include_router(workflows.router)
     v1.include_router(runs.router)
+    v1.include_router(failures.router)
     v1.include_router(operations.router)
     app.include_router(v1)
     return app

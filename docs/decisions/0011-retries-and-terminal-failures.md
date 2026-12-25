@@ -13,6 +13,15 @@ Nothing of it is implemented yet.** Each of the four milestones still needs its 
 - Published workflows never change, and workflows of format 1 behave as before.
 - F-24 is corrected as a piece of work of its own, before 2C.1 and not mixed with it.
 
+**Accepted with milestone 2C.3 on 2026-12-25**, because they make the design more exact:
+
+1. With a reason and a code, the filter finds only runs in which the **same** step has both. `deadline_exceeded` belongs to the run.
+2. A review with the status `open` can't have a note.
+3. A review has at most 32 KiB as JSON.
+4. Saving a review doesn't lock the run, because a failed run never changes.
+5. PostgreSQL keeps statistics about codes and reasons together.
+6. The form warns if somebody else has changed the review meanwhile.
+
 ## Context
 
 Today every failed step ends its run at once. A service that is away for ten seconds has the same effect as a typing error in the workflow. Only lost

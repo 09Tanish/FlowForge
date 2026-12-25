@@ -1,8 +1,8 @@
-"""Seven demonstrations of retries and deadlines: uv run python tests/demos/retry.py
+"""Eight demonstrations of retries, deadlines and failed runs: uv run python tests/demos/retry.py
 
 Uses the stack and the options of demonstrate.py, with the switch for format 2 open, and with a node
 that calls a service in another container: unreliable.py. That service counts for itself how often
-it was called. A to G can be chosen by their letters: retry.py C E
+it was called. A to H can be chosen by their letters: retry.py C E
 """
 
 import json
@@ -195,6 +195,53 @@ def switched_off() -> None:
     compose("up", "-d", "--wait", "api")
 
 
+def reviewed() -> None:
+    print("## H. Three failed runs, and what a person does about them\n")
+    busy = ordering("Send orders to the shop", refusals=9)
+    busy["nodes"][1]["retry"] = {**POLICY, "max_retries": 2}
+    ids = {
+        "the service refuses for good": submit(busy, {}),
+        "the input is wrong": submit(demonstrate.ORDER, {"number": "A-1004", "total": "a lot"}),
+        "the deadline passes": submit(ordering("Order in time", refusals=9, within=3), {}),
+    }
+    runs = {name: wait(run_id) for name, run_id in ids.items()}
+    print("| | Step that failed | Attempts | Code | Why no other attempt | Review |")
+    print("| --- | --- | --- | --- | --- | --- |")
+    found = {name: call("GET", f"/failures/{run_id}") for name, run_id in ids.items()}
+    for name, one in found.items():
+        for step in one["failed_steps"] or [None]:
+            cells = (
+                (step["name"], step["attempts"], step["error"]["code"], step["reason"])
+                if step
+                else ("None", "-", "-", one["error_code"])
+            )
+            print("|", *(f"{cell} |" for cell in (name.capitalize(), *cells)), end=" ")
+            print(f"{one['review']['status']} |")
+    print()
+    first = ids["the service refuses for good"]
+    attempts = call("GET", f"/runs/{first}/steps/order/attempts")["items"]
+    check(
+        "all three attempts are kept, newest first",
+        [(a["attempt"], a["outcome"]) for a in attempts]
+        == [(3, "failed"), (2, "retry_scheduled"), (1, "retry_scheduled")],
+    )
+    query = "/failures?reason=retries_exhausted&code=rate_limited&review="
+    check(
+        "the filters find it", first in [f["run_id"] for f in call("GET", f"{query}open")["items"]]
+    )
+    note = {"status": "investigating", "note": "The shop has a new limit. Asked them to raise it."}
+    block("The review that was saved", call("PUT", f"/failures/{first}/review", note))
+    check("it isn't open any more", first not in str(call("GET", f"{query}open")))
+    check(
+        "it is among those that somebody looks at",
+        first in str(call("GET", f"{query}investigating")),
+    )
+    check(
+        "no run was changed by it",
+        all(call("GET", f"/runs/{run_id}") == runs[name] for name, run_id in ids.items()),
+    )
+
+
 DEMONSTRATIONS: dict[str, Callable[[], None]] = {
     "A": refused_twice,
     "B": service_away,
@@ -203,6 +250,7 @@ DEMONSTRATIONS: dict[str, Callable[[], None]] = {
     "E": deadline,
     "F": cancelled,
     "G": switched_off,
+    "H": reviewed,
 }
 
 if __name__ == "__main__":

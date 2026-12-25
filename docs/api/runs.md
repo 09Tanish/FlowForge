@@ -13,7 +13,10 @@ wait for that: read the run again to follow it.
 | `POST /runs/{id}/cancel` | End a run that is pending or running | 200 |
 | `GET /runs/{id}/steps` | List the state of each step, by node ID | 200 |
 | `GET /runs/{id}/steps/{node_id}` | Read a step with its attempts, inputs and outputs | 200 |
+| `GET /runs/{id}/steps/{node_id}/attempts` | List all attempts of a step, newest first | 200 |
 | `GET /runs/{id}/events` | List what happened, oldest first | 200 |
+
+Failed runs also have [a list of their own](failures.md), with the reasons and reviews.
 
 ## Create a run
 
@@ -141,6 +144,10 @@ off](../architecture/phase-2c-readiness.md#the-switch).
 - `text` is JSON as text. It is **cut after 16,384 characters**, and `is_complete` is then false.
 - The newest 20 attempts and the first 20 inputs are shown. `input_count` has the real number.
 - **Anyone who can reach the API can read this data.** There is no sign-in yet.
+
+### All attempts of a step
+
+`GET /runs/{id}/steps/is_high/attempts` lists every attempt in pages, newest first. Each entry looks like those in `attempts` above. The list is empty until the step was started.
 
 `GET /runs/{id}/events` lists what happened. Events contain no data:
 

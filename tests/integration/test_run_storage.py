@@ -56,7 +56,7 @@ EXAMPLE = json.loads(
 MAIN = {"main": {"total": 1}}
 OWNER = uuid4()
 FAILURE = Failure(FailureCode.NODE_FAILED, "It failed.", uuid4())
-TABLES = ("runs", "steps", "step_attempts", "step_outputs", "run_events")
+TABLES = ("runs", "steps", "step_attempts", "step_outputs", "run_events", "run_reviews")
 
 
 class Saved:
@@ -522,6 +522,15 @@ async def test_an_unknown_run(run: Saved) -> None:
             "INSERT INTO run_events VALUES (:run, 9, 'step_started', 'ghost', 1, now())",
             "fk_run_events_step",
         ),
+        ("INSERT INTO run_reviews VALUES (:run, 'open', '')", "ck_run_reviews_status"),
+        (
+            "INSERT INTO run_reviews VALUES (:run, 'ignored', repeat('x', 2001))",
+            "ck_run_reviews_note",
+        ),
+        (
+            "INSERT INTO run_reviews VALUES (gen_random_uuid(), 'ignored', '')",
+            "fk_run_reviews_run_id_runs",
+        ),
     ],
 )
 async def test_the_database_refuses_impossible_rows(
@@ -541,5 +550,7 @@ async def test_deleting_a_run_leaves_nothing_of_it(run: Saved) -> None:
     await run.send(StartRun())
     await run.run_step("start")
     async with run.engine.begin() as connection:
+        review = text("INSERT INTO run_reviews VALUES (:id, 'ignored', '')")
+        await connection.execute(review, {"id": run.id})
         await connection.execute(text("DELETE FROM runs WHERE id = :id"), {"id": run.id})
     assert await run.everything() == [[]] * len(TABLES)

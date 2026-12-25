@@ -25,15 +25,16 @@ export class ApiError extends Error {
   }
 }
 
-async function get<T>(
+async function request<T>(
   path: string,
   isExpected: (body: unknown) => body is T,
-  acceptedStatuses: number[] = [200],
+  { acceptedStatuses = [200], ...options }: RequestInit & { acceptedStatuses?: number[] } = {},
 ): Promise<T> {
   let response: Response;
   let body: unknown;
   try {
     response = await fetch(`${API_URL}/api/v1${path}`, {
+      ...options,
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -88,9 +89,9 @@ const isReadiness = shape<Readiness>({
   checks: shape({ postgres: isCheck, redis: isCheck }),
 });
 
-export const getHealth = () => get("/health", isHealth);
+export const getHealth = () => request("/health", isHealth);
 /** 503 is a normal answer here: it says which dependency is down. */
-export const getReadiness = () => get("/ready", isReadiness, [200, 503]);
+export const getReadiness = () => request("/ready", isReadiness, { acceptedStatuses: [200, 503] });
 
 export type Page<T> = { items: T[]; next_cursor: string | null };
 export type RunState = "pending" | "running" | "succeeded" | "failed" | "cancelled";
@@ -144,6 +145,34 @@ export type StepDetail = Step & {
   input_count: number;
   outputs: Preview[];
 };
+export const REVIEW_STATUSES = ["open", "investigating", "resolved", "ignored"] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+export type Review = { status: ReviewStatus; note: string; updated_at: string | null };
+export type FailedStep = {
+  node_id: string;
+  name: string;
+  type: string;
+  attempts: number;
+  retries: number;
+  /** Attempts before the last one whose worker disappeared. */
+  lost_attempts: number;
+  /** Null for failures from before the reasons were saved. */
+  reason: string | null;
+  error: NonNullable<Attempt["error"]>;
+};
+export type Failure = {
+  run_id: string;
+  workflow_id: string;
+  workflow_version: number;
+  workflow_name: string;
+  failed_at: string;
+  /** Why it failed, if that wasn't because of a step. */
+  error_code: string | null;
+  /** May be larger than the number of steps shown. */
+  failed_step_count: number;
+  failed_steps: FailedStep[];
+  review: Review;
+};
 export type RunEvent = {
   sequence: number;
   type: string;
@@ -179,12 +208,17 @@ const RUN = {
   error_code: orNull(isString),
   step_counts: isCounts,
 };
+const isError = shape<NonNullable<Attempt["error"]>>({
+  code: isString,
+  message: isString,
+  reference: orNull(isString),
+});
 const isAttempt = shape<Attempt>({
   attempt: isNumber,
   outcome: orNull(oneOf("succeeded", "failed", "retry_scheduled", "lost", "cancelled")),
   started_at: isString,
   finished_at: orNull(isString),
-  error: orNull(shape({ code: isString, message: isString, reference: orNull(isString) })),
+  error: orNull(isError),
   reason: orNull(isString),
 });
 const STEP = {
@@ -196,6 +230,33 @@ const STEP = {
   retry_at: orNull(isString),
   last_attempt: orNull(isAttempt),
 };
+const isReview = shape<Review>({
+  status: oneOf(...REVIEW_STATUSES),
+  note: isString,
+  updated_at: orNull(isString),
+});
+const isFailure = shape<Failure>({
+  run_id: isString,
+  workflow_id: isString,
+  workflow_version: isNumber,
+  workflow_name: isString,
+  failed_at: isString,
+  error_code: orNull(isString),
+  failed_step_count: isNumber,
+  failed_steps: listOf(
+    shape<FailedStep>({
+      node_id: isString,
+      name: isString,
+      type: isString,
+      attempts: isNumber,
+      retries: isNumber,
+      lost_attempts: isNumber,
+      reason: orNull(isString),
+      error: isError,
+    }),
+  ),
+  review: isReview,
+});
 const PREVIEW = { port: isString, size_bytes: isNumber, text: isString, is_complete: isBoolean };
 const isRunEvent = shape<RunEvent>({
   sequence: isNumber,
@@ -208,18 +269,20 @@ const isRunEvent = shape<RunEvent>({
 const page = (path: string, limit: number, cursor: string | null) =>
   `${path}?${new URLSearchParams({ limit: String(limit), ...(cursor ? { cursor } : {}) })}`;
 const runPath = (id: string) => `/runs/${encodeURIComponent(id)}`;
+const stepPath = (id: string, node: string) => `${runPath(id)}/steps/${encodeURIComponent(node)}`;
+const failurePath = (id: string) => `/failures/${encodeURIComponent(id)}`;
 
 export const getWorkflows = (cursor: string | null) =>
-  get(`${page("/workflows", 20, cursor)}&include_archived=true`, pageOf(isWorkflow));
+  request(`${page("/workflows", 20, cursor)}&include_archived=true`, pageOf(isWorkflow));
 export const getRuns = (cursor: string | null) =>
-  get(page("/runs", 20, cursor), pageOf(shape<Run>(RUN)));
+  request(page("/runs", 20, cursor), pageOf(shape<Run>(RUN)));
 export const getRun = (id: string) =>
-  get(runPath(id), shape<RunWithInput>({ ...RUN, input: isObject }));
+  request(runPath(id), shape<RunWithInput>({ ...RUN, input: isObject }));
 export const getSteps = (id: string, cursor: string | null) =>
-  get(page(`${runPath(id)}/steps`, 50, cursor), pageOf(shape<Step>(STEP)));
+  request(page(`${runPath(id)}/steps`, 50, cursor), pageOf(shape<Step>(STEP)));
 export const getStep = (id: string, node: string) =>
-  get(
-    `${runPath(id)}/steps/${encodeURIComponent(node)}`,
+  request(
+    stepPath(id, node),
     shape<StepDetail>({
       ...STEP,
       attempts: listOf(isAttempt),
@@ -229,4 +292,16 @@ export const getStep = (id: string, node: string) =>
     }),
   );
 export const getEvents = (id: string, cursor: string | null) =>
-  get(page(`${runPath(id)}/events`, 50, cursor), pageOf(isRunEvent));
+  request(page(`${runPath(id)}/events`, 50, cursor), pageOf(isRunEvent));
+export const getAttempts = (id: string, node: string, cursor: string | null) =>
+  request(page(`${stepPath(id, node)}/attempts`, 20, cursor), pageOf(isAttempt));
+/** The filter is a query, such as "review=open&code=timeout". */
+export const getFailures = (filter: string, cursor: string | null) =>
+  request(`${page("/failures", 20, cursor)}${filter && `&${filter}`}`, pageOf(isFailure));
+export const getFailure = (id: string) => request(failurePath(id), isFailure);
+export const saveReview = (id: string, status: ReviewStatus, note: string) =>
+  request(`${failurePath(id)}/review`, isReview, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status, note }),
+  });

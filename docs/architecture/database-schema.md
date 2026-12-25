@@ -1,7 +1,7 @@
 # Database schema
 
-Eight tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
-to `0005` create it. A test compares every column, constraint and index of the two. The reasons are in
+Nine tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
+to `0006` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
@@ -13,6 +13,7 @@ erDiagram
   steps ||--o{ step_outputs : "produced"
   runs ||--|{ run_events : "recorded"
   steps |o--o{ run_events : "is named in"
+  runs ||--o| run_reviews : "was looked at in"
 
   workflows {
     uuid id PK
@@ -83,6 +84,12 @@ erDiagram
     int attempt
     timestamptz occurred_at
   }
+  run_reviews {
+    uuid run_id PK, FK
+    text status "no row: open"
+    text note
+    timestamptz updated_at
+  }
   workers {
     uuid id PK
     text name
@@ -115,6 +122,7 @@ Each fact has one home, so two tables can't disagree about it.
 | Which ports did a step use, and what did it send? | `step_outputs` |
 | When did an attempt begin and end, and how? | `step_attempts` |
 | In which order did things happen? | `run_events`. The core can derive the state from it, which is how a process [catches up](execution-engine.md#the-cache). If the two ever disagreed, `runs` and `steps` would count. |
+| What did people do about a failure? | `run_reviews`. For people only: nothing is decided from it. |
 | Which workers are there? | `workers`. For people only: nothing is decided from it, apart from [whether another worker knows a type of node](distributed-claiming.md#workers-that-differ). |
 
 `workflows.name` and `workflow_versions.name` are generated columns: PostgreSQL copies them from the documents, so
@@ -161,7 +169,7 @@ also by hand.
 | Foreign key | `(workflow_id, workflow_version)` → `workflow_versions`, deletion refused |
 | Unique | `(workflow_id, idempotency_key)`: one run for each request, however often it is repeated |
 | Checks | `state` is one of the core's run states. `finished_at` is set exactly when the run has ended. `parked`: only while it is running. `error_code`: only `deadline_exceeded`, and only if it has failed. |
-| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs that aren't parked, by the last claim. `deadline`: `deadline_at` of running runs. |
+| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs that aren't parked, by the last claim. `deadline`: `deadline_at` of running runs. `failed`: `(finished_at, id)` of failed runs, for the [list of failures](../api/failures.md). |
 | Written by | Creating a run, every event that changes its state, and every claim |
 | Kept | Until someone deletes it. Nothing deletes runs yet. |
 
@@ -199,7 +207,7 @@ step in the [operations API](../api/operations.md), and delays in benchmarks.
 | Foreign key | `(run_id, node_id)` → `steps`, deleted with the run |
 | Unique | `open`: at most one attempt without an outcome for each step |
 | Checks | `attempt` is at least 1. `outcome` is succeeded, failed, retry_scheduled, lost or cancelled. `finished_at` is set exactly when there is an outcome. `error_code` is one of the core's codes, and is set together with a message exactly for failed and lost attempts and those with a planned retry. `final_reason` is one of the core's [reasons](retry-policy.md#the-decision-step-by-step), and only for failed attempts. |
-| Indexes | `lease`: `lease_expires_at` of open attempts. `lost`: `finished_at` of lost attempts, to count those of the last day. |
+| Indexes | `lease`: `lease_expires_at` of open attempts. `lost`: `finished_at` of lost attempts, to count those of the last day. `failed`: failed attempts by run and node. `failed_code`: failed attempts by code. Both are for the list of failures. The statistics `st_step_attempts_failure` tell PostgreSQL which codes and reasons [occur together](dead-letter-management.md#cost). |
 | Written by | `StepStarted` adds a row. Renewals change `lease_expires_at`. The end of the attempt completes it. |
 | Kept | As long as the run |
 
@@ -230,6 +238,20 @@ without loading it.
 
 Events hold no data and no error text. `run_recovered` is the only type that isn't an event of the core: it records
 that `recover` had to complete something after a restart.
+
+### `run_reviews`
+
+What people did about a [failed run](../api/failures.md#reviews). **No row means `open`**: nobody has looked at it.
+
+| | |
+| --- | --- |
+| Primary key | `run_id`, so a run has at most one |
+| Foreign key | `run_id` → `runs`, deleted with the run |
+| Checks | `status` is investigating, resolved or ignored. `note` has at most 2,000 characters. |
+| Written by | Only the API, when a person saves a review. The run isn't locked, because a failed run never changes. |
+| Kept | As long as the run, or until it is set to `open` again |
+
+That the run has failed is checked by the API, not by the table.
 
 ### `workers`
 
@@ -262,6 +284,7 @@ The [registry](worker-registry.md) of the worker processes.
 | `0003` | Leases, errors, `claimed_at`, the names of versions, four indexes and `run_recovered`. Its downgrade keeps workflows, runs and results, and removes only these additions. |
 | `0004` | `workers`, `steps.ready_at` and the index `lost`. Its downgrade removes exactly these, and changes no run. |
 | `0005` | [Retries and deadlines](retry-scheduling.md#database): new columns, values and indexes. No existing row changes its contents. **Its downgrade refuses if anything of format 2 exists**, says what, and changes nothing. Otherwise it only loses the final reasons. |
+| `0006` | `run_reviews`, three indexes and statistics for the [list of failures](../api/failures.md). No existing table gets a column. **Its downgrade refuses if there are reviews**, says how many, and changes nothing. |
 
 Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
 wait for each other. An upgrade from `0001` keeps other tables and data.

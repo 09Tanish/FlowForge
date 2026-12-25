@@ -131,12 +131,17 @@ async def test_openapi_documents_every_endpoint(client: AsyncClient) -> None:
         "POST /runs/{run_id}/cancel",
         "GET /runs/{run_id}/steps",
         "GET /runs/{run_id}/steps/{node_id}",
+        "GET /runs/{run_id}/steps/{node_id}/attempts",
         "GET /runs/{run_id}/events",
+        "GET /failures",
+        "GET /failures/{run_id}",
+        "PUT /failures/{run_id}/review",
     }
     # Some bodies are described by hand, so every reference has to lead somewhere.
     names = set(re.findall(r'"#/components/schemas/([^"]+)"', json.dumps(schema)))
     assert names <= schema["components"]["schemas"].keys()
     for path in ("/api/v1/workflows", "/api/v1/workflows/{workflow_id}/runs"):
         assert "requestBody" in schema["paths"][path]["post"]
+    assert "requestBody" in schema["paths"]["/api/v1/failures/{run_id}/review"]["put"]
     assert "503" in schema["paths"]["/api/v1/ready"]["get"]["responses"]
     assert (await client.get("/docs")).status_code == 200
