@@ -205,7 +205,8 @@ one part more, and one test calls the recovery directly instead of the loop that
 - **No guarantee of a time.** PostgreSQL usually serves the queue in order, but not strictly: whoever finds a changed row has to wait for the new
   version of it. All numbers belong to the measured loads.
 - **While somebody keeps a run locked and stands still**, each turn of that run may take up to 2.5 seconds, and losses of other runs wait for it.
-  PostgreSQL ends such a transaction after 10 seconds.
+  PostgreSQL ends such a transaction of a FlowForge process after 10 seconds. For a person with another program, such as `psql`, there is no such
+  limit.
 - **One recovery at a time.** Many different runs with losses are handled one after another.
 - **During the end of 100 attempts** nobody else can use the run: 0.25 seconds, and 0.29 at most in five measurements with 4,000 steps.
 - **After a new orchestrator became active**, it still checks each unfinished run once, and waits for each up to 10 seconds. New runs start only as

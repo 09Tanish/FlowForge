@@ -22,7 +22,7 @@
 - **After a crash, an interrupted step waits for its lease**, up to 30 seconds, and for [a
   moment](architecture/crash-recovery.md#when-a-lost-attempt-is-noticed) until the orchestrator notices it. Others continue at once.
 - **While somebody keeps a run locked and stands still, the recovery of other runs may come up to 2.5 seconds later** for each such run. PostgreSQL
-  ends such a transaction after 10 seconds.
+  ends such a transaction of a FlowForge process after 10 seconds, but not that of a person with another program.
 - **A node may be executed twice if its worker dies during it.** Its result counts once. Outside effects can't be
   undone, not by cancelling either.
 - **A node that exceeds its time can't be stopped**, only ignored. It keeps its place until it returns. If such nodes

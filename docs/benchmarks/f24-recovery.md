@@ -67,8 +67,8 @@ In seconds.
 
 - **Before, the first look came just as early, but in vain.** The time until "saved" is the time until the run was free by chance.
 - Most of what remains is the pause of the orchestrator, `ENGINE_POLL_SECONDS`, which is 0.5 s. The wait for the lock adds between 5 and 416 ms.
-- "Started again" comes later now, by about 0.2 s, because the step takes its place behind others that were ready. Before, there were hardly any
-  others left when it was noticed.
+- From "saved" to "started again" takes longer now, because the step takes its place behind others that are ready: 0.1 to 0.4 s in the median, and 0.9
+  s with 8 times as many places, where more wait ahead. Before, there were hardly any others left when it was noticed.
 
 **Fairness.** In the second load, losses of the 12 smaller runs took 0.35, 0.63, 0.89 and 0.95 s before and 0.26, 0.45, 0.47 and 0.47 s after. Those
 of the large one took 9.04, 24.09, 28.23 and 29.26 s before, and 0.31, 0.53, 0.57 and 0.58 s after. So the size of a run hardly matters any more.
@@ -161,7 +161,8 @@ there are no losses, the only addition is a search twice a second, and that exis
 
 ## Beside a run that stays locked
 
-Somebody holds a lock and stands still, for example a frozen process. PostgreSQL ends such a transaction after 10 seconds. Two questions matter:
+Somebody holds a lock and stands still, for example a frozen process. PostgreSQL ends the transaction of a frozen FlowForge process after 10 seconds,
+but not that of a person with another program. Two questions matter:
 
 **Do others wait?** New small runs started after 264, 489, 511 and 516 ms before, and after 261, 491, 510 and 516 ms with the correction. **No.** That
 is why recovery has a loop of its own. When it shared the loop, they waited up to 5 seconds: see the
@@ -170,10 +171,11 @@ is why recovery has a loop of its own. When it shared the loop, they waited up t
 **Do other losses wait?** Yes, for a limited time. The locked run has a loss too, so the orchestrator queues for it, for 1 second at first and later
 for 2.5. A loss of another run that comes in this time waits. In each round it gave up 6 waits, and 39 of 361 losses took longer than 2 seconds. The
 longest took 3.54 s. A shorter limit would help here, but with many workers it would give up in ordinary queues, and those took up to 416 ms.
-Recovering several runs at once would help too, and would need more connections. Neither seems worth it for a case that ends after 10 seconds.
+Recovering several runs at once would help too, and would need more connections. Neither seems worth it for such a rare case.
 
-**"Started again" takes up to 8.8 seconds in both.** That has another reason, which already existed: a worker that receives a step of the locked run
-waits for its lock, and its other messages wait with it. See [technical debt](../TECHNICAL_DEBT.md#planned-improvements).
+**After a loss was saved, up to 8.5 seconds passed until its step started again**, and up to 8.4 before the correction. That has another reason, which
+already existed: a worker that receives a step of the locked run waits for its lock, and its other messages wait with it. See [technical
+debt](../TECHNICAL_DEBT.md#planned-improvements).
 
 ## Measure again
 
