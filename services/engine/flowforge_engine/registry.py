@@ -98,6 +98,7 @@ class Registration:
             "version": version("flowforge-engine"),
             "node_types": self._node_types,
             "schema_versions": list(SCHEMA_VERSIONS),
+            "recovers_runs": True,
             "capacity": settings.engine_concurrency,
             "started_at": now - timedelta(seconds=monotonic() - self._started),
         }

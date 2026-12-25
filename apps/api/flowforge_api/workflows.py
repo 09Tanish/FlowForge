@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, Path, Request, Response
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import all_, func, insert, literal, select, tuple_, update
+from sqlalchemy import ColumnElement, all_, func, insert, literal, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_api.database import transaction
@@ -284,19 +284,30 @@ async def check_format_allowed(
     request: Request, session: AsyncSession, document: dict[str, Any]
 ) -> None:
     """Refuse to publish or start what uses retries, unless every process can execute it."""
-    if not is_format_2(document):
-        return
+    if is_format_2(document):
+        unable = literal(document["schema_version"]) != all_(Worker.schema_versions)
+        await _check_enabled(request, session, unable, "Workflows in format 2", "read format 2")
+
+
+async def check_recovery_allowed(request: Request, session: AsyncSession) -> None:
+    """Refuse to continue a run, also one of format 1, unless every process can execute it."""
+    await _check_enabled(
+        request, session, ~Worker.recovers_runs, "Recovery runs", "execute recovery runs"
+    )
+
+
+async def _check_enabled(
+    request: Request, session: AsyncSession, unable: ColumnElement[bool], what: str, does: str
+) -> None:
     if not request.app.state.settings.api_retries_enabled:
-        message = "Workflows in format 2 are switched off in this installation."
+        message = f"{what} are switched off in this installation."
         raise ApiError(409, "retries_not_enabled", message)
     # What counts is the last report, as in GET /operations. Without any worker, none is too old.
     outdated = select(func.count()).where(
-        Worker.state != WorkerState.OFFLINE,
-        Worker.expires_at >= func.now(),
-        literal(document["schema_version"]) != all_(Worker.schema_versions),
+        Worker.state != WorkerState.OFFLINE, Worker.expires_at >= func.now(), unable
     )
     if number := await session.scalar(outdated):
-        message = f"{number} of the workers can't read format 2 yet. Update them first."
+        message = f"{number} of the workers can't {does} yet. Update them first."
         raise ApiError(409, "workers_outdated", message)
 
 

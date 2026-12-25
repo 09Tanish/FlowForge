@@ -39,6 +39,9 @@ async def test_a_new_run_waits_with_all_of_its_steps(api: AsyncClient) -> None:
         "finished_at": None,
         "deadline_at": None,
         "error_code": None,
+        "recovers_run_id": None,
+        "recovered_by_run_id": None,
+        "origin_run_id": None,
     }
     assert (await api.get(f"/runs/{run['id']}")).json() == run
     steps = await pages(api, f"/runs/{run['id']}/steps", limit=1)

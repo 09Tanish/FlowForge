@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_core.failures import FailureCode, RunFailureCode
 from flowforge_core.planning import (
+    SUCCESSFUL,
     CancelRun,
     Decision,
     Event,
@@ -54,8 +55,9 @@ from flowforge_core.planning import (
     wake,
 )
 from flowforge_core.planning import Step as StepStatus
+from flowforge_core.recovery import RunRecord, continue_run, steps_in_doubt
 from flowforge_core.retries import FinalReason, Retry
-from flowforge_core.states import RunState, StepState
+from flowforge_core.states import ExecutionError, ExecutionErrorCode, RunState, StepState
 from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput
 
 _EVENT_TYPES: Mapping[type[Event], str] = {
@@ -115,6 +117,29 @@ _WAKE = text("""
             SELECT max(sequence) FROM run_events WHERE run_events.run_id = due.run_id
         ), 'step_retry_due', node_id, attempt, clock_timestamp()
     FROM due
+""")
+
+
+# The input stays in PostgreSQL. A result stays where it is: only the run that has it is noted, so
+# that a chain of any length leads there with one step.
+_RECOVERY_RUN = text("""
+    INSERT INTO runs (id, workflow_id, workflow_version, state, input, recovers_run_id,
+        origin_run_id)
+    SELECT :new, workflow_id, workflow_version, :state, input, id, coalesce(origin_run_id, id)
+    FROM runs WHERE id = :ended
+    ON CONFLICT (recovers_run_id) WHERE recovers_run_id IS NOT NULL DO NOTHING
+    RETURNING id
+""")
+_RECOVERY_STEPS = text("""
+    INSERT INTO steps (run_id, node_id, state, reused_from_run_id)
+    SELECT :new, node_id, following.state,
+        CASE following.state
+            WHEN 'reused' THEN coalesce(ended.reused_from_run_id, ended.run_id)
+        END
+    FROM steps ended
+    JOIN unnest(CAST(:nodes AS text[]), CAST(:states AS text[])) AS following (node_id, state)
+        USING (node_id)
+    WHERE ended.run_id = :ended
 """)
 
 
@@ -187,17 +212,99 @@ async def load_execution(session: AsyncSession, run_id: UUID) -> Execution:
     run = await session.scalar(select(Run.state).where(Run.id == run_id))
     if run is None:
         raise RunNotFoundError
-    ports: dict[str, set[str]] = defaultdict(set)
-    outputs = select(StepOutput.node_id, StepOutput.port).where(StepOutput.run_id == run_id)
-    for node, port in await session.execute(outputs):
-        ports[node].add(port)
-    columns = (Step.node_id, Step.state, Step.attempt, Step.retries)
-    steps = select(*columns).where(Step.run_id == run_id)
+    columns = (Step.node_id, Step.state, Step.attempt, Step.retries, Step.reused_from_run_id)
+    steps = (await session.execute(select(*columns).where(Step.run_id == run_id))).all()
+    # Where each step has its outputs: in this run, or in the one from which it is reused.
+    places = {step.node_id: step.reused_from_run_id or run_id for step in steps}
+    ports: dict[tuple[UUID, str], set[str]] = defaultdict(set)
+    outputs = select(StepOutput.run_id, StepOutput.node_id, StepOutput.port).where(
+        StepOutput.run_id.in_({run_id, *places.values()})
+    )
+    for place, node, port in await session.execute(outputs):
+        ports[place, node].add(port)
     loaded = {
-        node: StepStatus(StepState(state), attempt, frozenset(ports[node]), retries)
-        for node, state, attempt, retries in await session.execute(steps)
+        node: StepStatus(
+            StepState(state), attempt, frozenset(ports.get((places[node], node), ())), retries
+        )
+        for node, state, attempt, retries, _ in steps
     }
     return Execution(RunState(run), MappingProxyType(loaded))
+
+
+@dataclass(frozen=True)
+class EndedRun:
+    """A run that failed or was cancelled, with what is needed to continue it."""
+
+    id: UUID
+    record: RunRecord
+    failures: Mapping[str, FailureCode]
+    interrupted: frozenset[str]
+    in_doubt: tuple[str, ...]  # The steps that need a confirmation.
+
+
+async def load_ended_run(session: AsyncSession, plan: ExecutionPlan, run_id: UUID) -> EndedRun:
+    """Without a lock, because a run that has ended never changes."""
+    query = select(StepAttempt.node_id, StepAttempt.outcome, StepAttempt.error_code).where(
+        StepAttempt.run_id == run_id, StepAttempt.outcome.in_(("failed", "cancelled"))
+    )
+    failures, interrupted = {}, set()
+    for node, outcome, code in await session.execute(query):
+        if outcome == "failed" and code:
+            failures[node] = FailureCode(code)
+        elif outcome == "cancelled":
+            interrupted.add(node)
+    execution = await load_execution(session, run_id)
+    recover(plan, execution)  # Of a run that has ended, it only checks the state.
+    _check_results(plan, execution)
+    definition = plan.definition
+    # The input isn't needed to decide. It is copied within PostgreSQL.
+    record = RunRecord(definition.id, definition.version, None, execution)
+    doubtful = steps_in_doubt(plan, execution, failures=failures, interrupted=interrupted)
+    return EndedRun(run_id, record, failures, frozenset(interrupted), doubtful)
+
+
+def _check_results(plan: ExecutionPlan, execution: Execution) -> None:
+    """Refuse a result that is gone. The steps that need it would be skipped without a word.
+
+    A node may also send nothing at all. Then the steps after it were skipped, unless the run ended
+    before that was decided. Nobody can tell the two apart in that case, so it is refused as well.
+    """
+    for node, step in execution.steps.items():
+        after = (execution.steps[name] for name in plan.graph.successors.get(node, ()))
+        if (
+            step.state in SUCCESSFUL
+            and not step.outputs
+            and any(successor.state is not StepState.SKIPPED for successor in after)
+        ):
+            message = f"the result of step {node!r} is missing"
+            raise ExecutionError(ExecutionErrorCode.INCONSISTENT_STATE, message, node)
+
+
+async def create_recovery_run(
+    session: AsyncSession, plan: ExecutionPlan, ended: EndedRun, confirmed: Collection[str]
+) -> bool:
+    """Create a pending run that continues one that has ended. False: there is one already.
+
+    Raises RecoveryError if it needs another confirmation, before anything is saved. The run that
+    has ended isn't locked. The unique index lets only one of several requests succeed.
+    """
+    following = continue_run(
+        plan,
+        ended.record,
+        failures=ended.failures,
+        interrupted=ended.interrupted,
+        confirmed=frozenset(confirmed),
+    )
+    new, execution = uuid4(), following.execution
+    # Waits for a simultaneous request for the same run, then does nothing.
+    values = {"new": new, "ended": ended.id, "state": execution.run}
+    if await session.scalar(_RECOVERY_RUN, values) is None:
+        return False
+    states = [step.state.value for step in execution.steps.values()]
+    values = {"new": new, "ended": ended.id, "nodes": list(execution.steps), "states": states}
+    await session.execute(_RECOVERY_STEPS, values)
+    await session.execute(_new_event(new, 1, "run_created"))
+    return True
 
 
 async def lock_run(

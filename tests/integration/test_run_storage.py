@@ -426,7 +426,21 @@ async def test_an_unknown_run(run: Saved) -> None:
             "INSERT INTO runs SELECT gen_random_uuid(), workflow_id, workflow_version, state, input, idempotency_key FROM runs WHERE id = :run",
             "uq_runs_workflow_id",
         ),
-        ("UPDATE steps SET state = 'reused' WHERE run_id = :run", "ck_steps_state"),
+        ("UPDATE steps SET state = 'unknown' WHERE run_id = :run", "ck_steps_state"),
+        ("UPDATE steps SET state = 'reused' WHERE run_id = :run", "ck_steps_reused_from_run_id"),
+        (
+            "UPDATE steps SET reused_from_run_id = :run WHERE run_id = :run",
+            "ck_steps_reused_from_run_id",
+        ),
+        (
+            "UPDATE steps SET state = 'reused', reused_from_run_id = gen_random_uuid() WHERE run_id = :run",
+            "fk_steps_reused_from",
+        ),
+        ("UPDATE runs SET idempotency_key = NULL WHERE id = :run", "ck_runs_recovery"),
+        (
+            "UPDATE runs SET recovers_run_id = id, origin_run_id = id WHERE id = :run",
+            "recovery_links",
+        ),
         ("UPDATE steps SET attempt = -1 WHERE run_id = :run", "ck_steps_attempt"),
         ("UPDATE steps SET retries = 2 WHERE run_id = :run", "ck_steps_retries"),
         ("UPDATE steps SET retries = -1 WHERE run_id = :run", "ck_steps_retries"),

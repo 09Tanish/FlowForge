@@ -63,6 +63,7 @@ class Claim:
     node: str
     attempt: int
     sources: Mapping[str, tuple[Edge, ...]]  # The active connections to each input port.
+    origin: UUID  # The first run of the chain, or this run itself.
 
     @property
     def key(self) -> tuple[UUID, str, int]:
@@ -70,8 +71,11 @@ class Claim:
 
     @property
     def operation(self) -> str:
-        """The identity of what the node does, for services outside. Not that of the attempt."""
-        return f"{self.run_id}/{self.node}"
+        """The identity of what the node does, for services outside.
+
+        The same for every attempt, and also in the runs that continue this one.
+        """
+        return f"{self.origin}/{self.node}"
 
     @property
     def about(self) -> dict[str, object]:
@@ -233,7 +237,7 @@ class Worker:
                     update(Run)
                     .where(Run.id == run_id, Run.state == RunState.RUNNING, is_next)
                     .values(claimed_at=func.clock_timestamp())
-                    .returning(Run.workflow_id, Run.workflow_version)
+                    .returning(Run.workflow_id, Run.workflow_version, Run.origin_run_id)
                     .execution_options(synchronize_session=False)
                 )
             ).one_or_none()
@@ -258,7 +262,7 @@ class Worker:
                 sources = active_inputs(plan, saved.execution, node)
             self.storage.keep_when_committed(session, saved)
         # Committed. Only from here on may the step be executed.
-        claim = Claim(run_id, plan, node, attempt, sources)
+        claim = Claim(run_id, plan, node, attempt, sources, run.origin_run_id or run_id)
         self._ours_until[claim] = claimed_from + settings.engine_lease_seconds
         return claim
 
@@ -420,8 +424,11 @@ class Worker:
             )
             pairs = func.unnest(nodes, ports).table_valued("node_id", "port").render_derived()
             sent = (
-                StepOutput.run_id == claim.run_id,
-                StepOutput.node_id == pairs.c.node_id,
+                Step.run_id == claim.run_id,
+                Step.node_id == pairs.c.node_id,
+                # A reused step has its result in the run that executed it.
+                StepOutput.run_id == func.coalesce(Step.reused_from_run_id, Step.run_id),
+                StepOutput.node_id == Step.node_id,
                 StepOutput.port == pairs.c.port,
             )
             # PostgreSQL adds up the sizes, so that nothing too large is ever loaded.

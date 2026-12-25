@@ -7,7 +7,7 @@ from typing import Self
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
 from flowforge_core.issues import Issue, Severity
@@ -44,6 +44,9 @@ class ErrorDetail(BaseModel):
     request_id: str | None
     fields: list[str] | None = None
     issues: list[IssueDetail] | None = None
+    nodes: list[str] | None = Field(
+        default=None, description="Only with `confirmation_required`: the steps to be confirmed"
+    )
 
 
 class ErrorResponse(BaseModel):
@@ -54,10 +57,17 @@ class ApiError(HTTPException):
     """A failure that a client can react to by its code."""
 
     def __init__(
-        self, status: int, code: str, message: str, *, issues: Iterable[Issue] = ()
+        self,
+        status: int,
+        code: str,
+        message: str,
+        *,
+        issues: Iterable[Issue] = (),
+        nodes: Iterable[str] = (),
     ) -> None:
         super().__init__(status, message)
         self.code = code
+        self.nodes = list(nodes)
         self.issues = [IssueDetail.of(issue) for issue in issues]
 
 
@@ -68,6 +78,7 @@ def error_response(  # noqa: PLR0913 - everything after the message is optional
     code: str | None = None,
     fields: list[str] | None = None,
     issues: list[IssueDetail] | None = None,
+    nodes: list[str] | None = None,
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     detail = ErrorDetail(
@@ -76,6 +87,7 @@ def error_response(  # noqa: PLR0913 - everything after the message is optional
         request_id=request_id_var.get(),
         fields=fields,
         issues=issues,
+        nodes=nodes,
     )
     body = ErrorResponse(error=detail).model_dump(exclude_none=True)
     return JSONResponse(body, status_code=status, headers=headers)
@@ -85,7 +97,11 @@ async def _handle_http_error(_: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, HTTPException)  # noqa: S101 - narrows the handler's type
     if isinstance(error, ApiError):
         return error_response(
-            error.status_code, str(error.detail), code=error.code, issues=error.issues or None
+            error.status_code,
+            str(error.detail),
+            code=error.code,
+            issues=error.issues or None,
+            nodes=error.nodes or None,
         )
     return error_response(
         error.status_code, str(error.detail), headers=dict(error.headers or {}) or None

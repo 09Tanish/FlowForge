@@ -8,6 +8,7 @@ those in the queue in the order of their arrival, and to nobody who only looks w
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -296,7 +297,7 @@ async def test_a_newer_attempt_while_the_recovery_waits(
         ("s00000", 1, "lost", "lease_lost"),
         ("s00000", 2, None, None),
     ]
-    again = Claim(claim.run_id, claim.plan, claim.node, 2, claim.sources)
+    again = replace(claim, attempt=2)
     await parts.worker.record(again, {"main": 2}, None)
     assert await runs.finish(run_id) == "succeeded"
 

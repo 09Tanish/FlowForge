@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "9999"
-down_revision = "0006"
+down_revision = "0007"
 
 
 def upgrade() -> None:
@@ -60,7 +60,7 @@ def copy_migrations(target: Path, extra: str) -> Path:
 
 
 def test_compose_migrated_the_database(stack: Stack) -> None:
-    assert stack.query("SELECT version_num FROM alembic_version") == "0006"
+    assert stack.query("SELECT version_num FROM alembic_version") == "0007"
 
 
 @pytest.fixture
@@ -73,17 +73,16 @@ def empty_database(stack: Stack) -> Iterator[None]:
 @pytest.mark.usefixtures("empty_database")
 def test_migrations_run_up_and_down_and_match_the_models(stack: Stack) -> None:
     alembic(stack, "upgrade", "head")
-    assert "0006 (head)" in alembic(stack, "current")
+    assert "0007 (head)" in alembic(stack, "current")
     alembic(stack, "check")
     alembic(stack, "downgrade", "base")
-    assert "0006" not in alembic(stack, "current")
+    assert "(head)" not in alembic(stack, "current")  # Its log also has numbers.
     left = "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace"
     assert stack.query(f"{left} AND relname NOT LIKE 'alembic%'", DATABASE) == "0"
-    assert (
-        stack.query("SELECT count(*) FROM pg_proc WHERE proname = 'refuse_change'", DATABASE) == "0"
-    )
+    functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
+    assert stack.query(functions, DATABASE) == "0"
     alembic(stack, "upgrade", "head")
-    assert "0006 (head)" in alembic(stack, "current")
+    assert "0007 (head)" in alembic(stack, "current")
 
 
 @pytest.mark.usefixtures("empty_database")
@@ -181,7 +180,7 @@ def test_undoing_the_retries_is_refused_if_something_would_be_lost(stack: Stack,
     assert "can't be undone" in output
     assert what in output
     assert "Nothing was changed" in output
-    assert "0006 (head)" in alembic(stack, "current")
+    assert "0007 (head)" in alembic(stack, "current")
     assert stack.query(f"SELECT {contents}", DATABASE) == before
     alembic(stack, "check")
 
@@ -235,13 +234,94 @@ async def test_undoing_the_reviews_waits_and_is_refused(
     assert process.returncode != 0
     assert "can't be undone, because 1 reviews of failed runs would be lost" in output
     assert "Nothing was changed" in output
-    assert "0006 (head)" in alembic(stack, "current")
+    assert "0007 (head)" in alembic(stack, "current")
     assert stack.query("SELECT note FROM run_reviews", DATABASE) == "Kept."
     alembic(stack, "check")
     stack.query("DELETE FROM run_reviews", DATABASE)
     alembic(stack, "downgrade", "0005")
-    assert "0005" in alembic(stack, "current")
+    assert "0005\n" in alembic(stack, "current")
     alembic(stack, "upgrade", "head")
+
+
+def contents(stack: Stack) -> str:
+    """Every row of every table. A new column of a later migration changes it."""
+    names = (
+        "workflows workflow_versions runs steps step_attempts step_outputs run_events run_reviews"
+    )
+    rows = (
+        f"(SELECT coalesce(string_agg(t::text, ' ' ORDER BY t::text), '') FROM {name} t)"  # noqa: S608
+        for name in names.split()
+    )
+    return stack.query(f"SELECT {' || '.join(rows)}", DATABASE)
+
+
+ENDED = """
+    UPDATE steps SET state = 'succeeded' WHERE node_id = 'done';
+    UPDATE steps SET state = 'failed' WHERE node_id <> 'done';
+    UPDATE runs SET state = 'failed', finished_at = now();
+    INSERT INTO step_outputs SELECT id, 'done', 'main', '{"kept": true}' FROM runs;
+    INSERT INTO run_events SELECT id, 1, 'run_created', NULL, NULL, now() FROM runs;
+    INSERT INTO run_reviews SELECT id, 'resolved', 'Kept.' FROM runs;
+"""
+RECOVERY_RUN = """
+    INSERT INTO runs (id, workflow_id, workflow_version, state, input, recovers_run_id,
+        origin_run_id)
+    SELECT gen_random_uuid(), workflow_id, workflow_version, 'pending', input, id, id FROM runs
+"""
+
+
+@pytest.mark.usefixtures("empty_database")
+def test_recovery_changes_nothing_that_was_saved_before(stack: Stack) -> None:
+    """Migration 0007, and back as long as nobody has continued a run."""
+    alembic(stack, "upgrade", "0002")
+    stack.query(OLD_ATTEMPTS, DATABASE)
+    alembic(stack, "upgrade", "0006")
+    stack.query(ENDED, DATABASE)
+    before = contents(stack)
+    alembic(stack, "upgrade", "0007")
+    links = "SELECT count(*) FROM runs WHERE num_nonnulls(recovers_run_id, origin_run_id) > 0"
+    assert stack.query(links, DATABASE) == "0"
+    assert stack.query("SELECT count(reused_from_run_id) FROM steps", DATABASE) == "0"
+    alembic(stack, "downgrade", "0006")
+    assert contents(stack) == before
+    alembic(stack, "upgrade", "head")
+    # What was there before can be continued.
+    stack.query(RECOVERY_RUN, DATABASE)
+    assert stack.query(links, DATABASE) == "1"
+
+
+@pytest.mark.usefixtures("empty_database")
+async def test_undoing_the_recovery_runs_waits_and_is_refused(
+    stack: Stack, settings: ApiSettings
+) -> None:
+    """Somebody has created one, but not committed it yet. No migration ever deletes it."""
+    alembic(stack, "upgrade", "0002")
+    stack.query(OLD_ATTEMPTS, DATABASE)
+    alembic(stack, "upgrade", "head")
+    stack.query(ENDED, DATABASE)
+    engine = create_engine(settings.model_copy(update={"postgres_db": DATABASE}))
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(RECOVERY_RUN))
+            process = start_alembic(stack, "downgrade", "0006")
+            await eventually(
+                lambda: process.poll() is not None or stack.query(WAITS, DATABASE) == "1"
+            )
+    finally:
+        await engine.dispose()
+    output, _ = await asyncio.to_thread(process.communicate, timeout=60)
+    before = contents(stack)
+    assert process.returncode != 0
+    for target in ("0006", "0004", "base"):
+        process = start_alembic(stack, "downgrade", target)
+        again, _ = await asyncio.to_thread(process.communicate, timeout=60)
+        assert process.returncode != 0
+        for said in (output, again):
+            assert "Migration 0007 can't be undone" in said
+            assert "1 recovery runs. Nothing was changed" in said
+    assert "0007 (head)" in alembic(stack, "current")
+    assert contents(stack) == before
+    alembic(stack, "check")
 
 
 @pytest.mark.usefixtures("empty_database")
@@ -326,7 +406,7 @@ def test_a_failing_migration_leaves_nothing_behind(stack: Stack, tmp_path: Path)
     process = start_alembic(stack, "upgrade", "9999", folder=folder)
     process.communicate(timeout=60)
     assert process.returncode != 0
-    assert "0006 (head)" in alembic(stack, "current")
+    assert "0007 (head)" in alembic(stack, "current")
     assert stack.query("SELECT to_regclass('example') IS NULL", DATABASE) == "t"
 
 
@@ -337,4 +417,4 @@ def test_simultaneous_upgrades_wait_for_each_other(stack: Stack, tmp_path: Path)
     outputs = [upgrade.communicate(timeout=60)[0] for upgrade in upgrades]
     assert [upgrade.returncode for upgrade in upgrades] == [0, 0, 0], "\n".join(outputs)
     # Exactly one of them did the work.
-    assert sum("Running upgrade 0006 -> 9999" in output for output in outputs) == 1
+    assert sum("Running upgrade 0007 -> 9999" in output for output in outputs) == 1
