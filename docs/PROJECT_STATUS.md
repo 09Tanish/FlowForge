@@ -63,7 +63,11 @@ for the owner's review. It is switched off, so nothing changes for users yet.
 - **It is switched off.** `API_RETRIES_ENABLED` is `false`, and the API refuses format 2 as before. An older worker also keeps format 2 from being used.
 - Migration `0005`. Undoing it is refused as soon as something of format 2 exists.
 - API and web interface show waiting steps with the time of the next attempt, and why a step gave up.
-- TODO_STATUS_NUMBERS
+- 1,406 tests: 848 without services, 498 integration, 42 frontend, 18 end-to-end. Before: 1,261, which all still exist. 82 protections were broken on purpose: a test fails for 79, and three
+  can't change anything.
+- Without retries it is as fast as before. With 10,000 runs that become due at the same moment, nothing was lost or done twice, and no transaction took longer than 73 ms.
+- **For the owner to decide**, not urgent while the switch is closed: after such an outage, [new runs wait for all due
+  retries](reviews/phase-2c2-verification.md#for-the-owner-to-decide).
 
 ### Milestone 2C.1, rules for retries
 

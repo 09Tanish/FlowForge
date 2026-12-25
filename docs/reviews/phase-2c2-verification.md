@@ -16,7 +16,7 @@ have a deadline. Compared with the accepted release `513a948`, which is `main` w
 | **Without retries** | Nothing changes. As many steps per second as before: 0.3 % fewer to 5.1 % more in four loads, which is less than the scatter. |
 | **Test plan** | T-1 to T-17, T-19 to T-23 and T-28 pass with real PostgreSQL and Redis, and with real processes where the [plan](../architecture/phase-2c-readiness.md#test-plan) says so |
 | **Protections broken on purpose** | 82, one at a time. 69 were noticed at once, 10 after [a test was added or made stricter](#what-the-tests-didnt-notice-at-first), and 3 can't change anything. |
-| **Tests** | 1,405 instead of 1,261. All earlier ones still exist. |
+| **Tests** | 1,406 instead of 1,261. All earlier ones still exist. |
 | **Goals for the speed** | All reached. One of 300 passes of the dispatcher took 5.7 ms instead of 5. [Benchmark](../benchmarks/phase-2c2.md) |
 | **For the owner to decide** | After an outage of FlowForge with very many due retries, [new runs wait for all of them](#for-the-owner-to-decide). Not urgent while the switch is closed. |
 
@@ -164,20 +164,52 @@ of runs that are always in use weren't repeated on the new tables.
 | --- | --- | --- | --- |
 | Core | 660 | 660 | All pass |
 | Shared, engine and API without services | 187 | 188 | All pass |
-| Integration with PostgreSQL and Redis | 358 | 497 | All pass, in eight parts: 62, 67, 47, 195, 6, 6, 33 and 81 |
+| Integration with PostgreSQL and Redis | 358 | 498 | All pass, in eight parts: 62, 68, 47, 195, 6, 6, 33 and 81 |
 | Web | 39 | 42 | All pass |
 | End-to-end in a browser | 17 | 18 | All pass |
-| **Together** | **1,261** | **1,405** | |
+| **Together** | **1,261** | **1,406** | |
 
 **All earlier tests still exist.** Two of them have another example now, because they used `waiting` and a new code as something that the tables refuse. A few others
 expect more fields in an answer or a row: the final reason, and the numbers of parked runs and waiting steps. The list of what the tables may lag behind the core got shorter. No
 expectation was weakened.
 
-Coverage of the API, the shared package and the engine by the integration tests: TODO_COVERAGE
+**Coverage by the integration tests alone**, lines and branches separately. Processes that a test kills can't report theirs.
+
+| | Lines | Branches |
+| --- | --- | --- |
+| API | 92.6 % | 86.0 % |
+| Shared package | 97.8 % | 90.0 % |
+| of it `runs.py`, which saves every decision | 99.6 % (242 of 243) | 97.5 % (78 of 80) |
+| Engine | 95.8 % | 89.2 % |
+| of it `orchestrator.py`, which wakes and ends | 99.6 % (232 of 233) | 96.4 % (54 of 56) |
+| of it `worker.py` | 97.2 % (314 of 323) | 97.1 % (66 of 68) |
+
+The line that is missing in the orchestrator passes on an unexpected error of the database. Another one was missing at first: it refuses to repeat a node that this release can't
+execute. It exists since 2B, and has a test now. The core has tests of its own, which didn't change: 99.8 % of the lines and 99.5 % of the branches in 2C.1.
 
 ## Checks
 
-TODO_CHECKS
+The code of the product was the same in all of them. After the measurements, only one more test was added.
+
+| Check | Result |
+| --- | --- |
+| Ruff, format and mypy (strict, 131 files), from a fresh checkout | PASS |
+| 848 tests without services, from a fresh checkout | PASS |
+| 498 integration tests with PostgreSQL 17.12 and Redis 8.12.2, among them those of Redis delivery, distributed workers and F-24 | PASS |
+| ESLint, Prettier, TypeScript and 42 tests of the web interface, from a fresh checkout | PASS |
+| Compose from a fresh checkout, with four workers: all services healthy | PASS |
+| 18 end-to-end tests in a browser against that stack | PASS |
+| That stack, with its default settings, refuses format 2 with `unsupported_schema_version`, and `limits` in format 1 | PASS |
+| Seven [demonstrations](../demonstrations/phase-2c2.md) with an open switch and killed processes | PASS |
+| [Benchmark](../benchmarks/phase-2c2.md), with the accepted release for comparison | PASS, with one pass of the dispatcher of 5.7 ms |
+| 82 breakages | PASS, 79 noticed and three explained |
+| The accepted release on the new tables, and both releases together | PASS |
+| Links between the documents | PASS |
+| CI for this branch | See the pull request |
+| T-18, T-24 and T-25, the list of failures, reviews and recovery runs | NOT RUN: they belong to 2C.3 and 2C.4 |
+| The demonstrations of earlier phases on this machine | NOT RUN: CI repeats them for every change |
+| A real service outside, several machines, Windows and Docker Desktop | NOT RUN: none is available |
+| Anything BLOCKED | Nothing |
 
 ## Limits
 
