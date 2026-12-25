@@ -67,6 +67,8 @@ accepted. For 2C, retries and failed runs, the architecture is accepted. Nothing
   With 1 to 8 workers on one run, the longest delay after the end of the lease was 45 to 56 s before, and is 0.6 to 0.8 s now.
 - [Review](reviews/f24-lock-starvation.md) with the reason, the alternatives and what remains. [Benchmark](benchmarks/f24-recovery.md) before and
   after.
+- 878 tests: 464 without services, 358 integration (33 of them new), 39 frontend, 17 end-to-end. Before: 845, which all still exist. All new ones fail
+  without the correction. 11 protections were broken on purpose, and a test fails for each.
 - No migration, no new setting, no change of the API or of the workflow format. The orchestrator uses 4 connections instead of 3.
 - Nothing of 2C was built with it. The correction waits for the review of the owner.
 

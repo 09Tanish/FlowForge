@@ -9,7 +9,7 @@ flowchart LR
   client["Client"] --> api["API"]
   api -->|"runs, cancellations"| pg[("PostgreSQL<br/>the truth")]
   subgraph active["Orchestrator, active"]
-    orchestrator["Orchestrator loop"]
+    orchestrator["Orchestrator and recovery loops"]
     dispatcher["Dispatcher loop"]
     listener["Listener"]
     listener -.->|"wake up"| dispatcher

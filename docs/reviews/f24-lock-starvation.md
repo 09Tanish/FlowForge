@@ -179,7 +179,23 @@ Each protection was removed in a separate copy, and `test_engine_contention.py` 
 
 ### Everything else
 
-@REGRESSION@
+All on a fresh checkout of `3b9a846` on 2026-12-25. Later commits change only documents.
+
+| Check | Result |
+| --- | --- |
+| Ruff, formatting, mypy in strict mode | PASS |
+| Tests without services: core, shared parts, engine, API | PASS, 464. The core is covered to 98 %, including branches. |
+| Integration: API, storage, migrations, real connections, stopping | PASS, 138 |
+| Integration: delivery through Redis, and the registry | PASS, 61 |
+| Integration: execution, crashes, cancellation, limits | PASS, 67 |
+| Integration: leadership and several workers | PASS, 47 |
+| Integration: containers | PASS, 12 |
+| Integration: the 33 new tests | PASS, 33 |
+| Frontend: lint, formatting, types, tests | PASS, 39 |
+| `docker compose up --build --wait --scale worker=4`, then the browser tests | PASS, 17 |
+| 95 tests of contention, recovery and leadership, repeated two to four times. Five groups ran at once, with a load of up to 12 on 4 cores. | PASS, 275 of 275 |
+
+These are 878 tests. All 845 from before still exist.
 
 Three older tests were adapted, none was weakened: the orchestrator may have three connections for its loops instead of two, its health check needs
 one part more, and one test calls the recovery directly instead of the loop that contained it. What they check about the results is unchanged.

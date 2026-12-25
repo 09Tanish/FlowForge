@@ -7,7 +7,7 @@ nothing is executed before PostgreSQL has confirmed it. The decision is [0009](.
 flowchart LR
   api["API"] -->|"create, cancel"| pg[("PostgreSQL<br/>the truth")]
   subgraph one["Orchestrator, one active process"]
-    orchestrator["Orchestrator loop"]
+    orchestrator["Orchestrator and recovery loops"]
     dispatcher["Dispatcher loop"]
     orchestrator -.->|"wake up"| dispatcher
   end
