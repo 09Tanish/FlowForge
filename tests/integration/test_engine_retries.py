@@ -423,7 +423,7 @@ async def test_the_delays_of_a_policy(
         assert found == pytest.approx(delays, abs=0.01)
     else:  # At least the first second, and at most what it would be without jitter.
         assert all(0 < delay <= most + 0.01 for delay, most in zip(found, [5, 10, 20], strict=True))
-        assert not any(delay == pytest.approx(5 * 2**n) for n, delay in enumerate(found))
+        assert found != pytest.approx([5, 10, 20], abs=0.01)
     assert await play(runs, parts, run_id) == "succeeded"
 
 

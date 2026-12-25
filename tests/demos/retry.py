@@ -63,7 +63,7 @@ def calls(run_id: str) -> int:
 
 
 def show(run_id: str) -> list[Any]:
-    print(f"Run `{run_id}`\n")
+    print(f"\nRun `{run_id}`\n")
     timeline(run_id)
     print("| Attempt | Outcome | Code | Why no other one | Seconds since the last |")
     print("| --- | --- | --- | --- | --- |")
