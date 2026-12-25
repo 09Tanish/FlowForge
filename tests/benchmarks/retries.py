@@ -66,6 +66,11 @@ class Transactions:
         for name in ("commit", "rollback"):
             event.listen(Engine, name, self._end)
 
+    def clear(self) -> None:
+        """Forget everything, also what has begun: without a transaction, nothing ends it."""
+        self.ms.clear()
+        self._begun.clear()
+
     def _before(self, connection: Any, _: Any, statement: str, *__: Any) -> None:
         begun, kind = self._begun.get(id(connection), (time.perf_counter(), "other"))
         if "'step_retry_due'" in statement:
