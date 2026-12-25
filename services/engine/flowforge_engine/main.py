@@ -4,6 +4,7 @@ They can run in one process or in many. Either way they only meet in PostgreSQL 
 """
 
 import asyncio
+import gc
 import logging
 import signal
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
@@ -201,6 +202,9 @@ async def _close(name: str, closing: Coroutine[Any, Any, None], limit: float) ->
 
 
 async def run_until_signal(settings: EngineSettings, handlers: Handlers = BUILTIN_HANDLERS) -> None:
+    # What is loaded by now stays for good. Without this, Python looks through all of it again and
+    # again, and everything in this process stands still for about 0.1 s each time.
+    gc.freeze()
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
     for number in (signal.SIGTERM, signal.SIGINT):
