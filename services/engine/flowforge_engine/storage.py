@@ -23,7 +23,7 @@ from flowforge_core.json_values import parse_strictly
 from flowforge_core.planning import ExecutionPlan, plan_execution
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.monitoring import Happened, Monitor
-from flowforge_shared.database import is_unavailable, transaction
+from flowforge_shared.database import is_locked, is_unavailable, transaction
 from flowforge_shared.redis import is_redis_unavailable
 from flowforge_shared.runs import SavedRun
 from flowforge_shared.tables import WorkflowVersion
@@ -72,11 +72,11 @@ class UnusableRunError(Exception):
 
 @contextmanager
 def blaming(run_id: UUID) -> Iterator[None]:
-    """Say which run is the problem, unless it is the database."""
+    """Say which run is the problem, unless it is the database or somebody who uses the run."""
     try:
         yield
     except Exception as error:
-        if is_unavailable(error):
+        if is_unavailable(error) or is_locked(error):
             raise
         raise UnusableRunError(run_id) from error
 

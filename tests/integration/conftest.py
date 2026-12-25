@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator, Iterator
@@ -146,6 +147,23 @@ def engine_database(stack: Stack) -> str:
         check=True,
     )
     return "engine_test"
+
+
+@pytest.fixture
+def nothing_remains(stack: Stack, engine_database: str) -> Iterator[None]:
+    """After the test, every connection has ended, and PostgreSQL has never resolved a deadlock.
+
+    It has to come before the other fixtures, so that it is the last one to end: `usefixtures`.
+    """
+    deadlocks = f"SELECT deadlocks FROM pg_stat_database WHERE datname = '{engine_database}'"  # noqa: S608
+    connected = f"SELECT count(*) FROM pg_stat_activity WHERE datname = '{engine_database}'"  # noqa: S608
+    before = stack.query(deadlocks)
+    yield
+    latest = time.monotonic() + 15
+    while (remaining := stack.query(connected)) != "0":
+        assert time.monotonic() < latest, f"{remaining} connections are left"
+        time.sleep(0.1)
+    assert stack.query(deadlocks) == before, "a deadlock"
 
 
 @pytest.fixture

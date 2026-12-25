@@ -140,3 +140,8 @@ def is_unavailable(error: Exception) -> bool:
     # Classes of PostgreSQL's error codes: connection, too few resources, server shutting down.
     code = getattr(error.orig, "sqlstate", None) or ""
     return error.connection_invalidated or code[:2] in ("08", "53", "57")
+
+
+def is_locked(error: Exception) -> bool:
+    """Whether the wait for a lock took longer than lock_timeout. The transaction is over then."""
+    return isinstance(error, DBAPIError) and getattr(error.orig, "sqlstate", None) == "55P03"

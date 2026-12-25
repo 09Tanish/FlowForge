@@ -17,6 +17,8 @@ def test_healthy_means_that_all_loops_worked_lately(tmp_path: Path) -> None:
     assert not is_healthy(tmp_path)
     (tmp_path / "orchestrator").touch()
     assert not is_healthy(tmp_path)
+    (tmp_path / "recovery").touch()
+    assert not is_healthy(tmp_path)
     (tmp_path / "dispatcher").touch()
     assert is_healthy(tmp_path)
     old = time.time() - MAX_AGE_SECONDS - 1
@@ -29,6 +31,8 @@ def test_each_role_only_answers_for_its_own_parts(tmp_path: Path) -> None:
     assert is_healthy(tmp_path, "worker")
     assert not is_healthy(tmp_path, "orchestrator")
     (tmp_path / "orchestrator").touch()
+    assert not is_healthy(tmp_path, "orchestrator")
+    (tmp_path / "recovery").touch()
     assert not is_healthy(tmp_path, "orchestrator")
     (tmp_path / "dispatcher").touch()
     (tmp_path / "worker").unlink()

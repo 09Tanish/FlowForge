@@ -287,7 +287,7 @@ async def test_few_connections_are_enough(cluster: Cluster, runs: Runs) -> None:
     while not all([await runs.has_ended(run_id) for run_id in run_ids]):
         most |= Counter({str(name): int(n) for name, n in await runs.rows(query)})
     assert most["flowforge-worker"] == 4
-    assert most["flowforge-orchestrator"] <= 2
+    assert most["flowforge-orchestrator"] <= 3  # One for each of its loops.
     assert most["flowforge-leadership"] == 1
     for run_id in run_ids:
         assert await runs.finish(run_id) == "succeeded"

@@ -15,6 +15,7 @@ from uuid import uuid4
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.dispatcher import Dispatcher
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers
+from flowforge_engine.healthcheck import PARTS
 from flowforge_engine.leadership import Leadership, Term
 from flowforge_engine.monitoring import Monitor
 from flowforge_engine.orchestrator import Orchestrator
@@ -58,8 +59,8 @@ async def run_orchestrator(
     settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers
 ) -> None:
     """Start runs, send their steps and recover what was lost, while no other process does it."""
-    # The two loops use one connection each, and the leadership has its own.
-    few = settings.model_copy(update={"database_pool_size": 2})
+    # Three loops use one connection each, and the leadership has its own.
+    few = settings.model_copy(update={"database_pool_size": 3})
     database = create_engine(few, "flowforge-orchestrator")
     monitor = Monitor()
     stream = TaskStream(settings, uuid4())
@@ -75,6 +76,7 @@ async def run_orchestrator(
             term,
             {
                 Loop("orchestrator", storage, term.over): orchestrator.work,
+                Loop("recovery", storage, term.over): orchestrator.end_next_lost_attempt,
                 Loop("dispatcher", storage, term.over, storage.dispatch): dispatcher.work,
                 listener: lambda: listener.unless_stopping(dispatcher.listen()),
             },
@@ -86,7 +88,7 @@ async def run_orchestrator(
     async def lead_or_wait() -> bool:
         led = await leadership.work()
         if not led:  # It is ready to take over, which is all that it has to be.
-            show_health(settings, "orchestrator", "dispatcher")
+            show_health(settings, *PARTS["orchestrator"])
         return led
 
     loop = Loop("leadership", Storage(database, settings, monitor), stopping)
