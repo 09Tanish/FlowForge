@@ -163,8 +163,8 @@ Expected before anything was built. What the real code needs is [measured](../be
 
 ### Benchmarks
 
-2C.2 and 2C.4 measure these with the real processes, on the machine and with the method of [2B](../benchmarks/phase-2b.md). A missed goal is reported
-and not hidden.
+2C.2 to 2C.4 measure these with the real processes, on the machine and with the method of [2B](../benchmarks/phase-2b.md). A missed goal is reported
+and not hidden. Results so far: [2C.2](../benchmarks/phase-2c2.md), and [2C.3](../benchmarks/phase-2c3.md) for the page of failures.
 
 | Measurement | Goal |
 | --- | --- |

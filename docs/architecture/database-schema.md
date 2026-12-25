@@ -207,7 +207,7 @@ step in the [operations API](../api/operations.md), and delays in benchmarks.
 | Foreign key | `(run_id, node_id)` → `steps`, deleted with the run |
 | Unique | `open`: at most one attempt without an outcome for each step |
 | Checks | `attempt` is at least 1. `outcome` is succeeded, failed, retry_scheduled, lost or cancelled. `finished_at` is set exactly when there is an outcome. `error_code` is one of the core's codes, and is set together with a message exactly for failed and lost attempts and those with a planned retry. `final_reason` is one of the core's [reasons](retry-policy.md#the-decision-step-by-step), and only for failed attempts. |
-| Indexes | `lease`: `lease_expires_at` of open attempts. `lost`: `finished_at` of lost attempts, to count those of the last day. `failed`: failed attempts by run and node. `failed_code`: failed attempts by code. Both are for the list of failures. |
+| Indexes | `lease`: `lease_expires_at` of open attempts. `lost`: `finished_at` of lost attempts, to count those of the last day. `failed`: failed attempts by run and node. `failed_code`: failed attempts by code. Both are for the list of failures. The statistics `st_step_attempts_failure` tell PostgreSQL which codes and reasons [occur together](dead-letter-management.md#cost). |
 | Written by | `StepStarted` adds a row. Renewals change `lease_expires_at`. The end of the attempt completes it. |
 | Kept | As long as the run |
 
@@ -284,7 +284,7 @@ The [registry](worker-registry.md) of the worker processes.
 | `0003` | Leases, errors, `claimed_at`, the names of versions, four indexes and `run_recovered`. Its downgrade keeps workflows, runs and results, and removes only these additions. |
 | `0004` | `workers`, `steps.ready_at` and the index `lost`. Its downgrade removes exactly these, and changes no run. |
 | `0005` | [Retries and deadlines](retry-scheduling.md#database): new columns, values and indexes. No existing row changes its contents. **Its downgrade refuses if anything of format 2 exists**, says what, and changes nothing. Otherwise it only loses the final reasons. |
-| `0006` | `run_reviews` and three indexes for the [list of failures](../api/failures.md). No existing table gets a column. **Its downgrade refuses if there are reviews**, says how many, and changes nothing. |
+| `0006` | `run_reviews`, three indexes and statistics for the [list of failures](../api/failures.md). No existing table gets a column. **Its downgrade refuses if there are reviews**, says how many, and changes nothing. |
 
 Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
 wait for each other. An upgrade from `0001` keeps other tables and data.

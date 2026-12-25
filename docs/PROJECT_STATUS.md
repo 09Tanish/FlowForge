@@ -59,7 +59,15 @@ third part, 2C.3, lists failed runs and saves reviews. It is built and waits for
 
 ### Milestone 2C.3, list of failures
 
-@@STATUS@@
+- **In review.** @@PR@@. [Verification](reviews/phase-2c3-verification.md), [demonstration](demonstrations/phase-2c3.md), [benchmark](benchmarks/phase-2c3.md).
+- The page **Failures** lists every failed run, with filters for the review, the reason, the code and the workflow. Each has a page with its failed steps, all attempts, and a review with a
+  note. [API](api/failures.md).
+- It works for everybody, also for runs that failed before, and doesn't need the switch. A review never changes a run.
+- Migration `0006`: a table for reviews, three indexes and statistics. No existing table got a column. Undoing it is refused as soon as there are reviews.
+- The first page takes 10 ms with 100,000 failed runs. The goal was 50.
+- 1,468 tests: 848 without services, 537 integration, 61 frontend, 22 end-to-end. Before: 1,406, which all still exist. 101 protections were broken on purpose: a test fails for 99, and two
+  can't change any result.
+- **Not built:** continuing a failed run. That is 2C.4.
 
 ### Milestone 2C.2, execution of retries
 

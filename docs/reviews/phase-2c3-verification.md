@@ -14,8 +14,8 @@ the accepted release `971d3c9`, which is `main` with [PR 14](https://github.com/
 | **Built** | Migration `0006`. `GET /failures` with five filters, `GET /failures/{run_id}`, `PUT /failures/{run_id}/review`, `GET /runs/{id}/steps/{node_id}/attempts`. The page **Failures** with a page for each failure and a form for the review. |
 | **Existing behaviour** | Nothing changes. The engine and the core weren't touched, no answer of the API lost or changed a field, and no existing table got a column. |
 | **Goal for the speed** | The first page with 100,000 failed runs should take at most 50 ms. It takes **10 ms** in the middle and 15 for 99 %. One of 300 took 98, because of a pause of Python in the measuring process, which the real API doesn't have. [Benchmark](../benchmarks/phase-2c3.md) |
-| **Protections broken on purpose** | @@BREAKS@@ |
-| **Tests** | @@TESTS@@ |
+| **Protections broken on purpose** | 101, one at a time. 86 were noticed at once, 13 after [a test was added or made stricter](#what-the-tests-didnt-notice-at-first), and 2 can't change any result. |
+| **Tests** | 1,468 instead of 1,406. All pass, and all earlier ones still exist. A test from 2C.2 failed once and [was corrected](#findings-on-the-way). |
 | **For the owner to decide** | Nothing new. The [question from 2C.2](phase-2c2-verification.md#for-the-owner-to-decide) stays open until the switch is opened. |
 
 ## What was built
@@ -62,7 +62,47 @@ All of them use a real PostgreSQL, and failures that the real parts of the engin
 
 ## Broken on purpose
 
-@@BROKEN@@
+**101 protections were broken one at a time**, 65 in Python and in the migration, and 36 in the web interface. Each time, the tests of this milestone ran until one failed.
+
+| | Python | Web |
+| --- | --- | --- |
+| Noticed at once | 57 | 29 |
+| Noticed only after a test was added or made stricter | 6 | 7 |
+| Can't change any result | 2 | 0 |
+
+| Protection | Broken in these ways |
+| --- | --- |
+| List | Other runs. Runs without a review are missing. Wrong version, order or name. No order between equal times. |
+| Pages | A failure appears twice or never. Never or always another page. One too many. |
+| Failed steps | Other attempts. A wrong number. Counted or limited for the whole page instead of each run. All of them. Wrong order. |
+| Filters | Each of them ignored. A deadline is searched in the steps. Codes of other attempts count. Reason and code of different steps. |
+| Answer | Wrong number of lost attempts. Without the reason, the error of the run, or the reference. |
+| Reviews | Runs that didn't fail. A note gets lost silently. `open` is saved, or removes all reviews. The first review, its note or its time stays. Two at once collide. Unknown fields, any length, text that PostgreSQL can't store, any size. Values of the request appear in the answer. |
+| Attempts | Of all steps. Wrong order. One appears twice. Never or always another page. A missing step or run looks like something else. |
+| Migration and table | The way back deletes reviews, or doesn't wait for somebody who writes one. The statistics or an index are missing or wrong. The table accepts `open`, or a note of any length. A review keeps its run from being deleted. |
+| Web interface | Filters that aren't in the address, get lost, can't be removed or aren't sent. What the API doesn't know looks like an outage. The deadline, the reason, the error, the review or further steps aren't shown. A note is lost after an error. No warning before replacing what somebody else wrote. Saved twice. Unreadable answers are accepted. |
+
+### What the tests didn't notice at first
+
+**The code was right each time, but nothing would have shown a later mistake.** Each has a test now, and the breakage was tried again.
+
+| Breakage | Why nobody noticed |
+| --- | --- |
+| Two breakages: the names come from another version of the workflow | No test had two versions |
+| A page that is just full promises another one. The same for attempts. | The tests followed the pages to the end, and an empty last one looked right |
+| Steps that failed at the same moment have no fixed order | They never did in a test |
+| A run is found by the code of an earlier attempt that was tried again | No test asked for such a code |
+| Web: the button doesn't say whether the attempts are open, and an attempt is shown without its error | Only the first words were compared |
+| Web: a review that was saved here hides later changes by others, or can be sent twice | Only the first moment after saving was tested |
+| Web: notes of any length can be written | The API refuses them, but only after everything was typed |
+| Web: two answers that the interface can't read are accepted | Only right answers were tested |
+
+### The two that can't change any result
+
+| Breakage | Why |
+| --- | --- |
+| The names are read from all versions of the workflow | They are looked up by version afterwards, so the additional ones are never used. It only costs time. |
+| The model of a review isn't `strict` | Pydantic doesn't turn numbers into text without it either, and the status accepts only its four values. It stays, because all models of requests have it. |
 
 ## Findings on the way
 
@@ -71,19 +111,66 @@ All of them use a real PostgreSQL, and failures that the real parts of the engin
 | The filter for a frequent code with its reason took 230 ms | Statistics in the migration. A test fails without them. |
 | A page with 20 different workflows of 10,000 steps each takes half a second, because the names of the steps are only in the workflows | [Known limit](../KNOWN_ISSUES.md). Unlikely, and nothing else waits meanwhile. |
 | A browser test opened the list before its run had failed | The test was wrong and waits now. The page looks for new failures every 15 seconds. |
+| `test_a_failure_cannot_be_saved_in_time` from 2C.2 failed once, beside three other parts of the tests | The test was wrong. It cut the worker off as soon as the step was running, sometimes before the node had begun, so the node was first called by the other worker. It waits for the call now, and so does the test beside it. |
 | Single requests of 100 ms in the benchmark | [Pauses of Python](../benchmarks/phase-2c3.md#the-list) in the measuring process. The real API has none, so nothing was changed. |
 
 ## The accepted release on the new tables
 
-@@COMPAT@@
+An update never replaces everything at once, and going back must be possible.
+
+| Check | Result |
+| --- | --- |
+| The code and the tests of the accepted release `971d3c9`, with migration `0006` added: 332 of its 498 integration tests | 324 pass. The other 8 fail as they have to: they name `0005` as the latest migration, or compare the tables with those of the old release. |
+| Going back while there are reviews | Refused, says how many, and changes nothing |
+| Going back without reviews | Works, and removes only what `0006` added |
+
+The other 166 tests weren't repeated on the new tables: those of retries, containers, workflow formats and runs that are always in use. Migration `0006` changes nothing that they read or write.
+Old and new processes together weren't tried again either, because the engine is the same in both releases.
 
 ## Tests
 
-@@TESTTABLE@@
+| | Before | Now | Result |
+| --- | --- | --- | --- |
+| Core | 660 | 660 | All pass |
+| Shared, engine and API without services | 188 | 188 | All pass |
+| Integration with PostgreSQL and Redis | 498 | 537 | All pass, in eight parts: 62, 68, 47, 234, 6, 6, 33 and 81 |
+| Web | 42 | 61 | All pass |
+| End-to-end in a browser | 18 | 22 | All pass |
+| **Together** | **1,406** | **1,468** | |
+
+In the complete series, two tests failed: the one from 2C.2 [above](#findings-on-the-way), and the list of all endpoints, which didn't have the four new ones yet. Both were corrected and
+repeated. The list is the only expectation of an earlier test that grew, besides the latest migration and its table.
+
+**Coverage by the integration tests alone**, lines and branches separately. Processes that a test kills can't report theirs.
+
+| | Lines | Branches |
+| --- | --- | --- |
+| API | 95.0 %, before 92.6 | 91.5 %, before 86.0 |
+| of it `failures.py`, which is new | 100 % (123 of 123) | 100 % (26 of 26) |
+| of it `runs.py`, with the attempts | 100 % (274 of 274) | 100 % (40 of 40) |
+| Shared package | 97.9 % | 90.0 % |
+| Engine, not changed | 95.7 % | 88.9 %. Before 89.2, because killed processes report differently each time. |
 
 ## Checks
 
-@@CHECKS@@
+| Check | Result |
+| --- | --- |
+| Ruff, format and mypy (strict, 134 files), from a fresh checkout | PASS |
+| 848 tests without services, from a fresh checkout | PASS |
+| 537 integration tests with PostgreSQL 17.12 and Redis 8.12.2, among them those of Redis delivery, distributed workers and F-24 | PASS |
+| ESLint, Prettier, TypeScript and 61 tests of the web interface, from a fresh checkout | PASS |
+| Compose from a fresh checkout, with four workers: all services healthy | PASS |
+| 22 end-to-end tests in a browser against that stack | PASS |
+| [Demonstration](../demonstrations/phase-2c3.md), with a real failure through API, engine and web interface | PASS |
+| [Benchmark](../benchmarks/phase-2c3.md) with 100,000 failed runs | PASS |
+| 101 breakages | PASS, 99 noticed and two explained |
+| The accepted release on the new tables | PASS |
+| Links between the documents | PASS |
+| CI for this branch | See @@PR@@ |
+| T-18, T-24 and T-25, recovery runs | NOT RUN: they belong to 2C.4 |
+| The demonstrations of earlier phases on this machine | NOT RUN: CI repeats them for every change |
+| Screen readers, other browsers than Chromium, several machines, Windows and Docker Desktop | NOT RUN: none is available |
+| Anything BLOCKED | Nothing |
 
 ## Limits
 
