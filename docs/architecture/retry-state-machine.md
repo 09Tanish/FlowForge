@@ -1,8 +1,8 @@
 # Retries: states and counters
 
-**The rules exist in the core, but nothing uses them yet.** Milestone 2C.1 built everything on this page in `states.py` and `planning.py`. Nothing
-saves a waiting step, a time or a second counter before 2C.2, so no real run has them. What works today is in [state machines](state-machines.md) and
-[crash recovery](crash-recovery.md). The reasons and alternatives are in [decision
+**Built, and switched off**, except `reused`, which only recovery runs need (2C.4). The rules are in `states.py` and `planning.py`, and since milestone 2C.2
+the engine [saves and executes](retry-scheduling.md) them. Only a workflow in format 2 can have waiting steps, and none can be created until [the
+switch](phase-2c-readiness.md#the-switch) is opened. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-1 and R-5.
 
 ## Words
@@ -167,7 +167,7 @@ while no orchestrator was active is overdue then and starts at once. The check o
 
 ## Counters
 
-Two numbers belong to each step. `count_attempts` calculates everything else. From 2C.2 on they are saved by the same statement that saves the event:
+Two numbers belong to each step. `count_attempts` calculates everything else. They are saved by the same statement that saves the event:
 
 - `attempt`: how often it was started
 - `retries`: how many reported failures were followed by another attempt

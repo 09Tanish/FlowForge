@@ -29,12 +29,15 @@ In `step_attempts`, and shown by `GET /runs/{id}/steps` and in the web interface
 | `outcome_unknown` | The worker disappeared, and repeating could do harm | No |
 | `internal_error` | The result or the inputs couldn't be saved or loaded | No |
 
-Retrying failed steps after a delay comes with milestone 2C.2. The [rules](failure-classification.md) and four more codes for services exist in the
-core already, but no node can report these codes, and PostgreSQL doesn't accept them yet.
+Four more codes belong to services: `dependency_unavailable`, `rate_limited`, `service_failed` and `authentication_failed`. No built-in node reports them.
+
+**"Repeated" is what happens without a policy.** In a workflow of format 2, a node can have a [retry policy](retry-policy.md). Then a [temporary
+failure](failure-classification.md) is followed by another attempt after a delay. The code works since milestone 2C.2, but format 2 is still [switched
+off](phase-2c-readiness.md#the-switch).
 
 ## What follows a failure
 
-The first failed step stops the run: nothing new starts, steps in progress may finish, then the run is `failed`. See
+The first step that fails for good stops the run: nothing new starts, steps in progress may finish, then the run is `failed`. See
 [branches, joins and failures](failure-semantics.md#failure).
 
 ## Problems that aren't the fault of a step

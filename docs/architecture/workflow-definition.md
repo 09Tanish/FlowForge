@@ -110,8 +110,8 @@ Equal numbers written differently, such as `1` and `1.0`, are equal but give dif
 
 ## Format 2
 
-**Implemented in the core since milestone 2C.1, and not available anywhere else.** The API and the engine still accept format 1 only. The API answers
-`422 invalid_format` with the issue `unsupported_schema_version`, as before. Format 2 is opened at the end of 2C.4: see [the
+**Built, and switched off.** The core has it since milestone 2C.1, and the API and the engine since 2C.2. As long as `API_RETRIES_ENABLED` is `false`, the API
+answers `422 invalid_format` with the issue `unsupported_schema_version`, as before. It is opened at the end of 2C.4 at the earliest: see [the
 switch](phase-2c-readiness.md#the-switch).
 
 It is format 1 with two more fields. Everything above is valid for both.

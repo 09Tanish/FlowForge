@@ -139,6 +139,11 @@ publish them.
 | `acknowledgement_failed` | Type of the error | WARNING |
 | `claim_declined` | `unsupported_node`: [another worker](distributed-claiming.md#workers-that-differ) can execute it | INFO |
 | `attempt_lost` | `repeated`, or the code of the failure if it isn't repeated | WARNING |
+| `recovery_postponed` | | WARNING. The run was [in use for too long](transaction-boundaries.md#when-a-run-is-always-in-use). |
+| `retry_scheduled` | Code of the failure | INFO, with the delay |
+| `retry_due` | | DEBUG |
+| `run_expired` | | WARNING. The [deadline](retry-scheduling.md#deadlines) came. |
+| `due_postponed` | | WARNING. The same as `recovery_postponed`, for a retry or a deadline. |
 | `worker_silent` | | WARNING |
 | `signal_failed` | Type of the error | DEBUG |
 | `stream_created` | `stream_missing`, `group_missing` | WARNING |

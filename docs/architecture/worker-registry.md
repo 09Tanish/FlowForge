@@ -11,6 +11,7 @@ planning. It never decides whether an attempt is lost.** The code is `services/e
 | `name` | Where it runs: `ENGINE_WORKER_NAME`, or the host name, which is the ID of the container in Docker |
 | `version` | The version of FlowForge |
 | `node_types` | What it can execute, such as `core.merge@1` |
+| `schema_versions` | The workflow [formats](workflow-versioning.md) that it can read. A worker from before milestone 2C.2 doesn't report it and counts as `{1}`. As long as such a worker isn't offline, the API [refuses](phase-2c-readiness.md#the-switch) to publish or start anything in format 2. |
 | `capacity` | Steps at the same time |
 | `busy` | Places in use, also by handlers that nobody waits for any more |
 | `state` | See below |

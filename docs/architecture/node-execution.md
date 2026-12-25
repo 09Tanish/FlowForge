@@ -9,7 +9,10 @@ flowchart LR
   inputs --> run["Handler<br/>in a thread, time limit"] --> outputs["Check outputs<br/>port, type, JSON, size"] --> save["Save all<br/>or nothing"]
 ```
 
-Any problem ends the step with a [stable code](error-handling.md). No part of an output is saved then.
+Any problem ends the attempt with a [stable code](error-handling.md). No part of an output is saved then. What follows is [decided by the
+core](retry-policy.md#the-decision-step-by-step): the step fails for good, or waits for another attempt.
+
+A handler gets the settings, the inputs, the input of the run and its [`operation`](retry-policy.md#four-identities), a name that is the same for every attempt.
 
 ## What the built-in nodes do
 

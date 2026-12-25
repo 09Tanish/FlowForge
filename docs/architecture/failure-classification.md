@@ -1,8 +1,8 @@
 # Kinds of failures
 
 What each failure means for another attempt. The rules exist since milestone 2C.1, in `failures.py` and `retries.py` in
-`packages/core/flowforge_core`. **The engine doesn't use them for retries yet**: that is milestone 2C.2. Until then every reported failure is final, as
-described in [error handling](error-handling.md). The reasons are in [decision 0011](../decisions/0011-retries-and-terminal-failures.md), R-2, R-3 and
+`packages/core/flowforge_core`, and the engine follows them since 2C.2. **Without a policy every reported failure is final**, and only workflows in format 2
+can have one, which are still [switched off](phase-2c-readiness.md#the-switch). See also [error handling](error-handling.md). The reasons are in [decision 0011](../decisions/0011-retries-and-terminal-failures.md), R-2, R-3 and
 R-8.
 
 ## The matrix
@@ -35,8 +35,9 @@ R-8.
 | `recovery_limit_exceeded` | `lost` | `never` | Perhaps | Fails | Investigate | Lost for the last time that is allowed |
 | `outcome_unknown` | `unknown_outcome` | `never` | Perhaps | Investigate | Investigate | The node itself can't tell |
 
-New are `dependency_unavailable`, `rate_limited`, `service_failed` and `authentication_failed`. No node of today can report them, and PostgreSQL would
-refuse them until migration 0005 of 2C.2. A run has a code of its own, `deadline_exceeded`, because no step causes it. It can't be saved yet, either.
+New are `dependency_unavailable`, `rate_limited`, `service_failed` and `authentication_failed`. No built-in node reports
+them, because none calls a service. PostgreSQL accepts them since migration `0005`. A run has a code of its own, `deadline_exceeded`, because no step
+causes it. It is in `runs.error_code`.
 
 ## Which questions are asked
 

@@ -32,6 +32,14 @@
 - **Workflows and inputs are stored as readable text.** FlowForge can't recognise a password in them. A
   published version can't be changed or deleted, so a secret in it stays there.
 - **Nothing deletes runs**, and an archived workflow can't be reactivated through the API.
+- **Automatic retries and deadlines are built, but switched off.** `API_RETRIES_ENABLED` stays `false` until milestone 2C is accepted. **Don't open it for
+  data that you need**: from the first draft in format 2 on, there is no way back to an older release except a backup. See [the
+  switch](architecture/phase-2c-readiness.md#the-switch).
+- **Undoing migration `0005` refuses if anything of format 2 exists.** Otherwise it removes the reasons why steps failed for good, and nothing else.
+- **After an outage of FlowForge, all retries that became due start together, and new runs wait for them.** See the
+  [measurement](benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment). It can only happen with the switch open.
+- **A retry can repeat an effect outside FlowForge** if a node wrongly says that nothing has happened. A stable
+  [operation](architecture/retry-policy.md#four-identities) is given to each node, but only the service can recognise a repetition.
 - **Undoing migration `0002` deletes all workflows and runs.** Make a backup first.
 - **Stop the orchestrator and all workers before you restore a backup.** They remember runs by the number of the last event. If one stays alive, it can't
   tell that the restored run has the same numbers but another history.

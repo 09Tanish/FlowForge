@@ -1,8 +1,8 @@
 # Retry policy, kinds of failures and outside effects
 
-**The rules exist, but nothing uses them yet.** Milestone 2C.1 built the policy, its checks and the decision in the core: `retries.py`,
-`failures.py` and `decide_failure` in `planning.py`. Until 2C.2 the engine tries no failed step again: see [error handling](error-handling.md). Not
-built at all: the [identity of an operation](#four-identities), and saving a retry or a deadline. The reasons and alternatives are in [decision
+**Built, and switched off.** The policy, its checks and the decision are in the core: `retries.py`, `failures.py` and `decide_failure` in `planning.py`.
+Since milestone 2C.2 the engine acts on them, for workflows in format 2. Those can't be created until [the switch](phase-2c-readiness.md#the-switch) is
+opened, at the end of 2C.4 at the earliest. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-2, R-3, R-4 and R-8.
 
 ## Example
@@ -254,12 +254,13 @@ exactly once.
 
 | Identity | Made of | The same for | Used for |
 | --- | --- | --- | --- |
-| Attempt | Run, node, number | One start | Which result counts, as today |
+| Attempt | Run, node, number | One start | Which result counts |
 | Step | Run, node | All attempts in one run: P2-7 | Everything inside FlowForge |
 | **Operation**, new | **First run of the chain**, node | All attempts, and all [recovery runs](dead-letter-management.md#recovery-runs) | The key for a service that recognises repetitions |
 | Business key | The data, such as the number of an order | Also a separate run for the same order | What only the business can know, such as "one invoice for each order" |
 
-The third one is given to each handler in 2C, although no node uses it yet. The fourth can only come from the workflow, as a setting of a connector in
+The third one is given to each handler as `task.operation`, such as `599bafdd-…/charge`, although no built-in node uses it. **It proves nothing**: a service
+has to recognise it. The fourth can only come from the workflow, as a setting of a connector in
 Phase 4. Example: a run fails after a payment with an unknown outcome, and a person continues it. The second payment has the same operation, so the
 provider recognises it. If someone starts a *new* run for the same order instead, only the business key helps.
 
@@ -284,7 +285,7 @@ What people can do today about an unknown outcome is in [dead letters](dead-lett
 | Errors are remembered, too | Stripe's first API saves the answer to the first request with a key, **also an error 500**, and returns it again. [Such an error has an unknown outcome](https://docs.stripe.com/error-low-level). Its [second API](https://docs.stripe.com/api-v2-overview) executes failed requests again. So each connector has to know its service. |
 | There is no common standard yet | The header [`Idempotency-Key`](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) is a draft of the IETF |
 | Some methods are repeatable by definition | [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2): `GET`, `PUT` and `DELETE` are, `POST` isn't |
-| Services say when to come back | `Retry-After` has a [time or a number of seconds](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3), and may come with [429](https://www.rfc-editor.org/rfc/rfc6585.html#section-4). The rule for the delay already accepts "not before": the random time is added to it, and if it is later than the time that is left, the step fails. |
+| Services say when to come back | `Retry-After` has a [time or a number of seconds](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3), and may come with [429](https://www.rfc-editor.org/rfc/rfc6585.html#section-4). The rule for the delay already accepts "not before", but a handler can't pass it yet. That comes with the first connector: the random time is added to it, and if it is later than the time that is left, the step fails. |
 
 | Later integration | What can protect it | When the outcome is unknown |
 | --- | --- | --- |

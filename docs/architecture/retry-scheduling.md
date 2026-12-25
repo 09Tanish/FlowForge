@@ -1,10 +1,16 @@
 # Retries: scheduling and storage
 
-**Decided for milestone 2C.2, but nothing on this page is implemented yet**, except the decisions of the core that it uses (2C.1). What works today is in [dispatch and
-reconciliation](dispatch-reconciliation.md) and [transaction boundaries](transaction-boundaries.md). The reasons and alternatives are in [decision
+**Built in milestone 2C.2, and switched off**: only a workflow in format 2 uses it, and none can be created until [the switch](phase-2c-readiness.md#the-switch)
+is opened. Everything about recovery runs, failures and reviews on this page is still planned, for 2C.3 and 2C.4. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-3, R-6 and R-7.
 
-All numbers come from a [throwaway prototype](phase-2c-readiness.md#evidence), if nothing else is said.
+Numbers from the [throwaway prototype](phase-2c-readiness.md#evidence) are marked. All others were [measured](../benchmarks/phase-2c2.md) with the real code.
+
+| Part | Code |
+| --- | --- |
+| Saving a failure and what follows, waking, ending at the deadline | `save_failure`, `wake_runs` and `expire_run` in `packages/shared/flowforge_shared/runs.py` |
+| Looking for what is due | `wake_due_steps`, `expire_next_run` and `continue_next_overdue_run` in `orchestrator.py` |
+| Tables | Migration `0005` |
 
 ## The way of a retry
 
@@ -34,7 +40,8 @@ sequenceDiagram
   W->>P: Claim, with the next attempt number
 ```
 
-From "ready" on, everything is as today. **Dispatcher, stream, claim and sweep don't change**, because they only look at steps that are `ready`.
+From "ready" on, a retry is like every other step. **Stream, claim and sweep didn't change**, because they only look at steps that are `ready`. The dispatcher
+leaves out [parked runs](#parked-runs).
 
 ## Requirements and options
 
@@ -55,11 +62,15 @@ Whatever is faster needs the first option anyway, as the way back after a loss.
 
 ```sql
 SELECT run_id FROM steps
-WHERE state = 'waiting' AND retry_at <= now()
+WHERE state = 'waiting' AND retry_at <= now() AND run_id <> ALL(:others)
+    AND (SELECT deadline_at IS NULL OR deadline_at > now() FROM runs WHERE id = run_id)
 ORDER BY retry_at LIMIT 100;
 ```
 
-It uses `ix_steps_retry_at`, which contains only waiting steps:
+`:others` are the runs that [somebody else uses](#runs-that-are-always-locked) and those that [can't be read](execution-engine.md#a-run-that-cant-continue). A run
+whose deadline has come isn't woken, because it is about to end.
+
+It uses `ix_steps_retry_at`, which contains only waiting steps. From the prototype:
 
 | Waiting steps | Time | Size of the index |
 | --- | --- | --- |
@@ -77,7 +88,7 @@ If someone sets the clock of the server, retries come earlier or later by as muc
 
 ## Making steps ready
 
-The active orchestrator does one piece of each kind of work in every round, as today, and two are new:
+The active orchestrator does one piece of each kind of work in every round: a deadline, waking, the check after a start, and starting a run. Waking:
 
 1. Find up to 100 due steps, and lock their runs with `SKIP LOCKED`.
 2. Read again which steps of these runs are waiting and due.
@@ -85,7 +96,7 @@ The active orchestrator does one piece of each kind of work in every round, as t
 4. Save everything with one statement: steps `ready`, `retry_at` and `dispatched_at` emptied, `parked` off, one event for each step.
 5. Commit, and wake the dispatcher.
 
-If it found 100, it looks again at once.
+If it found 100, it looks again at once. The prototype showed why 100:
 
 | 10,000 due steps | Transactions of | Speed | One transaction |
 | --- | --- | --- | --- |
@@ -96,10 +107,11 @@ If it found 100, it looks again at once.
 | | 1,000 steps | 19,130 steps/s | 52 ms |
 | | All | – | 626 ms, during which nobody else can change that run |
 
-100 is much faster than 1, and still short enough for a cancellation that has to wait for it.
+100 is much faster than 1, and still short enough for a cancellation that has to wait for it. The real code makes 10,000 steps ready in 1.1 to 1.8 seconds, with
+9 to 14 ms for the median transaction.
 
-**This is the first transaction that locks several runs.** [So far](transaction-boundaries.md#when-several-transactions-lock) each one locks a single
-run, so that nothing can deadlock. The new one never *waits* for a run: it takes those that are free. Whoever doesn't wait can't be part of a
+**This is the only transaction that locks several runs.** [Every other one](transaction-boundaries.md#when-several-transactions-lock) locks a single
+run, so that nothing can deadlock. This one never *waits* for a run: it takes those that are free. Whoever doesn't wait can't be part of a
 deadlock.
 
 ### Runs that are always locked
@@ -110,15 +122,17 @@ deadlock.
 
 So if something is due but its run is locked, the orchestrator waits for that **one** run, for a second at most, and holds nothing else meanwhile.
 PostgreSQL puts it into the queue for the lock, so it gets its turn. If a second wasn't enough, the next wait may take 2.5 seconds. Lost attempts, due
-retries and deadlines all use this rule. For lost attempts it exists: see [the rules](transaction-boundaries.md#when-a-run-is-always-in-use). Retries
-and deadlines follow in 2C.2.
+retries and deadlines all follow [these rules](transaction-boundaries.md#when-a-run-is-always-in-use).
+
+The waiting happens in the loop of the recovery, so that new runs and other retries never wait for it, and no further connection is needed. The list of these
+runs is only in memory, as a hint: after a restart, the next search finds them again. The log says `Due postponed` each time a wait was too long.
 
 ## Parked runs
 
 A run is **parked** if at least one of its steps is waiting, and none is ready or running. Nobody can do anything for it before the next time has
 come. The core works that out, and `runs.parked` is saved by the same statement as the event that changes it.
 
-| | Without the flag | With the flag |
+| From the prototype | Without the flag | With the flag |
 | --- | --- | --- |
 | `ENGINE_MAX_ACTIVE_RUNS` (1,000) | 1,000 waiting runs would keep **every** new run from starting | They don't count |
 | Dispatcher, with 100,000 waiting runs | 0.3 ms, but 137 ms while the statistics of PostgreSQL are out of date | 0.3 ms in both cases |
@@ -126,9 +140,9 @@ come. The core works that out, and `runs.parked` is saved by the same statement 
 - When its step is woken, a run counts again. **So after an outage more runs than the limit can be in progress for a while**, and new ones wait until
   fewer are.
 - Parked runs can be cancelled, and their deadline counts.
-- An orchestrator that becomes active checks the flag of all runs with two queries: 0.2 s each with 100,000 waiting runs. The check by the core, one
-  run after another, leaves parked runs out. It costs 8 ms for each run in today's code, so it would take 14 minutes for 100,000. The core checks them
-  when they are woken.
+- An orchestrator that becomes active checks the flag of all runs with two queries, which take 0.1 s together with 100,000 waiting runs. The check by the core, one
+  run after another, leaves parked runs out. It costs 8 ms for each run, so it would take 14 minutes for 100,000. A wrong flag is corrected and
+  written to the log as an error.
 
 ## Storms and fairness
 
@@ -141,15 +155,15 @@ Three things keep many retries from hurting a service or other workflows:
 
 | What becomes due at once | What others notice |
 | --- | --- |
-| 10,000 steps of one run | Hardly anything. That run gets one place at a time, as today. |
-| One step each in 10,000 runs | **They wait for one turn of all these runs.** 2B executes up to about 230 steps in a second on the test machine, so at least 43 seconds. New runs start when fewer than 1,000 are in progress. |
+| 10,000 steps of one run | Hardly anything. That run gets one place at a time. |
+| One step each in 10,000 runs | **They wait for one turn of all these runs.** With four workers, all of them had ended after 61 to 66 seconds. **Small runs that were created meanwhile took 32 seconds in the middle, and up to 64**, because new ones start when fewer than 1,000 are in progress. |
 
 The second case needs more than one failing service, because jitter spreads those. It happens **after an outage of FlowForge itself**: whatever became
 due in the meantime is due at once then.
 
-This is the fairness that FlowForge has today: between runs, not between workflows. If that isn't enough, the orchestrator could wake only as many
-runs as the limit allows, and the dispatcher could prefer runs by workflow. Neither is proposed now. The benchmark in 2C.2 measures how long others
-wait, before anyone builds against it.
+This is the fairness that FlowForge has: between runs, not between workflows. If that isn't enough, the orchestrator could wake only as many
+runs as the limit allows, and the dispatcher could prefer runs by workflow. Neither is built. The [measurement](../benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment)
+is there for the owner to decide.
 
 **There is no limit for each service.** Ten workflows that call the same service each have their own policies, and together they may still be too
 much. That belongs to the connectors, which know the service.
@@ -158,12 +172,12 @@ much. That belongs to the connectors, which know the service.
 
 ```sql
 SELECT id FROM runs
-WHERE state = 'running' AND deadline_at <= now()
-ORDER BY deadline_at LIMIT 1
-FOR UPDATE SKIP LOCKED;
+WHERE state = 'running' AND deadline_at <= now() AND id <> ALL(:others)
+ORDER BY deadline_at LIMIT 1;
 ```
 
-Then, in the same transaction and without the definition: the run is `failed` with `deadline_exceeded`, all steps and attempts that haven't ended are
+Then the run is locked, if nobody else uses it. Otherwise it gets [its turn](#runs-that-are-always-locked) like a due retry. In the same transaction, and
+without the definition: the run is `failed` with `deadline_exceeded`, all steps and attempts that haven't ended are
 `cancelled`, and the event `run_expired` is saved. This is the code of cancelling with another ending. It is one run for each transaction, and one in
 each round.
 
@@ -231,6 +245,7 @@ erDiagram
 | `ix_steps_retry_at` | `retry_at, run_id, node_id`, waiting steps | Due retries | 2C.2 |
 | `ix_runs_deadline` | `deadline_at`, running runs with a deadline | Deadlines | 2C.2 |
 | `ix_runs_claim`, changed | As today, running runs that aren't parked | Dispatcher, and the limit of active runs | 2C.2 |
+| `ix_steps_ready`, changed. Not in the design. | `dispatched_at`, ready steps that were sent | Dispatcher: [see there](dispatch-reconciliation.md#cost) | 2C.2 |
 | `ix_runs_failed` | `finished_at, id`, failed runs | List of failures | 2C.3 |
 | `ix_step_attempts_failed` | `run_id, node_id`, failed attempts | Which steps of a run failed | 2C.3 |
 | `ix_step_attempts_failed_code` | `error_code, run_id`, failed attempts | Filter by code | 2C.3 |

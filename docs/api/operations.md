@@ -16,8 +16,8 @@ This is the answer of a test system with two workers, after a third one was kill
 ```json
 {
   "orchestrator_active": true,
-  "runs": {"pending": 0, "running": 2},
-  "steps": {"waiting": 58, "oldest_waiting_seconds": 0.788778, "active_leases": 8, "expired_leases": 0, "recovered_last_day": 4},
+  "runs": {"pending": 0, "running": 2, "parked": 0},
+  "steps": {"waiting": 58, "oldest_waiting_seconds": 0.788778, "waiting_for_retry": 0, "active_leases": 8, "expired_leases": 0, "recovered_last_day": 4},
   "workers": {"starting": 0, "healthy": 2, "draining": 0, "offline": 1, "capacity": 8, "busy": 4},
   "claims": {"accepted": 43, "refused": 0, "duplicates": 0, "declined": 0},
   "worker_list": [
@@ -59,8 +59,10 @@ The other worker had begun its steps after its last report, so `busy` is 4 and `
 | --- | --- | --- |
 | `orchestrator_active` | A process holds the [leadership](../architecture/dispatcher-ownership.md). Asked from PostgreSQL itself. | `false` for more than 10 seconds: no run starts and nothing is sent |
 | `runs` | Runs that haven't ended | `pending` grows: no orchestrator, or `ENGINE_MAX_ACTIVE_RUNS` is reached |
+| `runs.parked` | Those of the running runs that only [wait for a retry](../architecture/retry-scheduling.md#parked-runs). They don't count for `ENGINE_MAX_ACTIVE_RUNS`. | |
 | `steps.waiting` | Ready, but not claimed yet. They wait in PostgreSQL, and at most a few of them in Redis. | It grows: there are too few workers |
 | `steps.oldest_waiting_seconds` | Since when the oldest of them has been ready, or `null` | Long, while workers have free places: see [below](#waiting-steps-and-free-places) |
+| `steps.waiting_for_retry` | Failed, and tried again later. They aren't part of `steps.waiting`. Always 0 while [retries are switched off](../architecture/phase-2c-readiness.md#the-switch). | Growing: a service that many workflows use is away |
 | `steps.active_leases` | Attempts that a worker is executing | |
 | `steps.expired_leases` | Attempts whose worker is gone | More than 0 for longer than a few seconds: no orchestrator recovers them |
 | `steps.recovered_last_day` | Attempts of the last day that were lost, and whose steps became ready again. A step that [must not be repeated](../architecture/distributed-recovery.md#the-rule) fails instead and isn't counted. | Growing: workers crash, or lose their connection |

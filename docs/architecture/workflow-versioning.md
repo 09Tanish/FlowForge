@@ -58,15 +58,15 @@ sequenceDiagram
 
 ## Migration
 
-**Version 2 exists in the core only.** It adds [retries and a deadline](workflow-definition.md#format-2). Nothing is saved or executed in it before
-the end of milestone 2C.
+**Version 2 is built, but switched off.** It adds [retries and a deadline](workflow-definition.md#format-2). The API saves and starts nothing in it until [the
+switch](phase-2c-readiness.md#the-switch) is opened.
 
 | Rule | How |
 | --- | --- |
 | Version 1 keeps its own classes, schema and examples | Its [schema](workflow-definition.schema.json) is the same text as before. A test compares it with the accepted release. |
 | A saved version is never rewritten, because its text is evidence of what ran | `to_latest` changes only the object in memory. It adds "no retries" and "no deadline". |
 | The engine knows one model | `plan_execution` accepts both versions, and the plan always has the latest |
-| Nobody gets version 2 by accident | `validate_document` and `validate_text` accept version 1 only, unless `formats` says otherwise. The API and the engine read `WorkflowDefinition`, which is version 1. |
+| Nobody gets version 2 by accident | `validate_document` and `validate_text` accept version 1 only, unless `formats` says otherwise. The API passes version 2 only while the switch is open. The engine reads both with `read_definition`. |
 | Version 1 can't have features of version 2 | `retry` and `limits` are unknown fields there, even if they are `null` |
 | Both stay writable | A request without `schema_version` will keep meaning version 1: see [the plan](phase-2c-readiness.md#format-2) |
 

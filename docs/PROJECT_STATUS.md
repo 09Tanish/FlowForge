@@ -1,14 +1,14 @@
 # Project status
 
 **Phases 0 and 1 are accepted. Phase 2 is in progress**: milestones 2A, reliable delivery through Redis, and 2B, distributed workers, are
-accepted. For 2C, retries and failed runs, the architecture is accepted. Its first part, 2C.1, is built and waits for the owner's review. It contains
-rules only, so nothing changes for users yet.
+accepted. For 2C, retries and failed runs, the architecture and the first part, 2C.1, are accepted. The second part, 2C.2, executes retries. It is built and waits
+for the owner's review. It is switched off, so nothing changes for users yet.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestones 2A and 2B accepted. 2C.1 in review, 2C.2 to 2C.4, 2D and 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 2 | Milestones 2A, 2B and 2C.1 accepted. 2C.2 in review. 2C.3, 2C.4, 2D and 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
 | 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
@@ -26,16 +26,21 @@ rules only, so nothing changes for users yet.
 - **Several processes:** [any number of workers](architecture/distributed-workers.md) and one active orchestrator. Each of them may be stopped, killed,
   frozen or cut off. See the [demonstrations](demonstrations/phase-2b.md).
 - **Operations:** the state of the workers and of the queue at this moment, through the [API](api/operations.md).
-- Workflow rules as a library: format, node contracts, validation, state machines and planning. Also the rules for retries, deadlines and recovery
-  runs, which nothing uses yet.
+- Workflow rules as a library: format, node contracts, validation, state machines and planning. Also the rules for recovery runs, which nothing uses yet.
 - Data: PostgreSQL with eight tables, and Alembic migrations.
 - Web, read only: workflows, executions with steps, data, errors and timeline, live system status, light and dark
   themes.
 - Development: Docker Compose stack, automated tests of every part, GitHub Actions.
 
+## Built, but switched off
+
+- **Automatic retries of failed steps, and deadlines for runs**, for workflows in format 2. See the [demonstrations](demonstrations/phase-2c2.md). They stay off
+  [until milestone 2C is accepted as a whole](architecture/phase-2c-readiness.md#the-switch). No built-in node has temporary failures, so they become
+  useful with the connectors of Phase 4.
+
 ## Doesn't exist yet
 
-- Automatic retries of failed steps, deadlines, recovery runs, and the scheduler. For the first three, only the rules exist.
+- The list of failures, reviews, recovery runs, and the scheduler. For recovery runs, only the rules exist.
 - An editor. Creating, starting and cancelling happen through the API.
 - Nodes that reach other services or execute code.
 - Sign-in and access control.
@@ -47,19 +52,31 @@ rules only, so nothing changes for users yet.
 | --- | --- | --- |
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
-| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). **2C.1 in review**, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). 2C.2 to 2C.4 not started. |
+| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). **2C.2 in review**. 2C.3 and 2C.4 not started. |
 | 2D and 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
+
+### Milestone 2C.2, execution of retries
+
+- **In review.** [Verification](reviews/phase-2c2-verification.md), [demonstrations](demonstrations/phase-2c2.md), [benchmark](benchmarks/phase-2c2.md). TODO_PR
+- A failed step waits and is tried again, if the policy of its node allows it. A run can have a deadline. Waiting survives crashes, restarts and the loss of everything in
+  Redis, because its time is in PostgreSQL. One attempt is never counted twice.
+- **It is switched off.** `API_RETRIES_ENABLED` is `false`, and the API refuses format 2 as before. An older worker also keeps format 2 from being used.
+- Migration `0005`. Undoing it is refused as soon as something of format 2 exists.
+- API and web interface show waiting steps with the time of the next attempt, and why a step gave up.
+- TODO_STATUS_NUMBERS
 
 ### Milestone 2C.1, rules for retries
 
-- **Built and in review.** The owner approved this part on 2026-12-25, and only this one. [PR 13](https://github.com/09Tanish/FlowForge/pull/13), [verification](reviews/phase-2c1-verification.md),
+- **Accepted on 2026-12-25.** Merged as `513a948`, from `140f146`. All eight CI jobs passed
+  [before](https://github.com/09Tanish/FlowForge/actions/runs/51743555247) and [after](https://github.com/09Tanish/FlowForge/actions/runs/51745614745) the
+  merge. [PR 13](https://github.com/09Tanish/FlowForge/pull/13), [verification](reviews/phase-2c1-verification.md),
   [benchmark](benchmarks/phase-2c1.md).
 - In the core: [format 2](architecture/workflow-definition.md#format-2), [kinds of failures](architecture/failure-classification.md), [retry
   policy](architecture/retry-policy.md), the states `waiting` and `reused` with [counters and deadlines](architecture/retry-state-machine.md), and the
   rules of [recovery runs](architecture/dead-letter-management.md#recovery-runs).
 - Whether a node may be repeated is part of its [contract](architecture/node-contracts.md#repeatable) now, not of its handler. The engine asks the core
   what follows a lost attempt. It behaves as before.
-- **Not available to anyone:** the API refuses format 2, no table changed, and no failed step is tried again.
+- It changed nothing for users: the API refused format 2, no table changed, and no failed step was tried again.
 - 1,261 tests: 847 without services, 358 integration, 39 frontend, 17 end-to-end. Before: 878, which all still exist.
 - 1,513,896 answers of the old and the new core were the same for format 1. In 100,012 random runs with retries, crashes, deadlines and recoveries, no rule was
   broken. 58 protections were broken on purpose, and a test fails for each.

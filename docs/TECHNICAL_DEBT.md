@@ -76,19 +76,24 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **One worker executes at most about 120 steps per second**, because Python uses one processor for each process. More workers help.
 - **A worker waits for a locked run with everything it has received.** If somebody keeps a run locked, the claim of one of its steps waits up to 10 seconds, and up to three
   other steps that this worker has received wait too: up to 8.5 seconds [in the measurements](benchmarks/f24-recovery.md#beside-a-run-that-stays-locked), and 8.4 in 2B. The
-  rules of F-24 would fit here.
+  rules of F-24 would fit here. [Measured again](benchmarks/phase-2c2.md#beside-a-run-that-stays-locked) in 2C.2, which didn't change it: up to 8.7.
 - **All types of nodes share one stream.** A worker that doesn't know a type leaves the step to others, which takes 10 seconds each time. Enough for updates,
   not for groups of workers that differ for good. See [decision 0010](decisions/0010-distributed-workers.md#alternatives).
 - **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A
   shared pool in front of PostgreSQL would need a direct connection for the leadership.
 - **The registry and the operations API have no history.** Metrics over time are milestone 2D.
-- **The rules of 2C.1 have no user yet**: format 2, retries, waiting, deadlines and recovery runs exist in the core only. The engine uses two parts, the
-  contract that says whether a step may be repeated, and the rule for lost attempts. The rest is proven by tests of the core, not by real runs. What 2C.2
-  has to add is in the [verification](reviews/phase-2c1-verification.md#what-is-missing-for-2c2).
-- **The tables keep their own lists of states and failure codes** in `tables.py`, shorter than those of the core. Migration 0005 of 2C.2 has to allow the
-  rest, and then the lists go away. `test_the_tables_accept_only_what_a_migration_has_allowed` fails if somebody extends one before.
-- **The API document (`/openapi.json`) already lists the states `waiting` and `reused` and four more failure codes**, because it is generated from the
-  lists of the core. No answer can contain them before 2C.2.
+- **After many retries became due at once, new work waits for all of them.** With 10,000 runs that were woken together, a small new run took 32 seconds in the
+  middle, and up to 64: see the [measurement](benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment). It needs an outage of FlowForge itself. The orchestrator
+  could wake only as many runs as its limit allows and keep some places for new ones. That is a change of the [accepted
+  design](architecture/retry-scheduling.md#storms-and-fairness), so **the owner decides**, at the latest before the switch is opened in 2C.4.
+- **A handler can't say when a service wants to be asked again** (`Retry-After`). The rule in the core accepts such a time, but nothing passes it on. The
+  first connector in Phase 4 needs it.
+- **The rules of recovery runs have no user yet.** They exist in the core only, until 2C.4.
+- **The tables keep their own list of step states** in `tables.py`, without `reused`. The migration of 2C.4 has to allow it, and then the list goes away.
+  `test_the_tables_accept_only_what_a_migration_has_allowed` fails if somebody extends it before.
+- **The API document (`/openapi.json`) already lists the state `reused`**, because it is generated from the core. No answer can contain it before 2C.4.
+- **`GET /operations` takes about 50 ms beside 100,000 waiting steps**, 4 ms without any, because it counts them. Enough for a person who looks. Metrics that ask
+  every few seconds are milestone 2D.
 - **`"schema_version": true` counts as 1**, since Phase 1. It is saved as 1 and does no harm: see [versions](architecture/workflow-versioning.md#migration).
 - **Nothing limits simultaneous large requests.** Several bodies of 10 MiB at once need a lot of memory.
   Phase 5, before anyone else can reach the API.
