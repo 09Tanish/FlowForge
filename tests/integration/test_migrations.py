@@ -1,3 +1,4 @@
+import asyncio
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -5,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from conftest import ROOT, Stack
+from processes import eventually
 from sqlalchemy import text
 
 import flowforge_shared.tables  # noqa: F401 - registers the tables
@@ -137,6 +139,10 @@ def test_attempts_from_before_leases_are_kept_both_ways(stack: Stack) -> None:
     assert stack.query(old, DATABASE) == before
 
 
+WAITS = """
+    SELECT count(*) FROM pg_stat_activity
+    WHERE datname = current_database() AND wait_event_type = 'Lock'
+"""
 NEW_DATA = {
     "1 drafts in format 2": 'UPDATE workflows SET draft = \'{"name": "Old", "schema_version": 2}\'',
     "1 published versions in format 2": """
@@ -178,6 +184,32 @@ def test_undoing_the_retries_is_refused_if_something_would_be_lost(stack: Stack,
     assert "0005 (head)" in alembic(stack, "current")
     assert stack.query(f"SELECT {contents}", DATABASE) == before
     alembic(stack, "check")
+
+
+@pytest.mark.usefixtures("empty_database")
+async def test_undoing_the_retries_waits_for_those_who_save(
+    stack: Stack, settings: ApiSettings
+) -> None:
+    """Somebody has written format 2, but not committed it yet, so that nobody else can see it."""
+    alembic(stack, "upgrade", "0002")
+    stack.query(OLD_ATTEMPTS, DATABASE)
+    alembic(stack, "upgrade", "head")
+    what = "1 drafts in format 2"
+
+    def waits() -> bool:
+        return stack.query(WAITS, DATABASE) == "1"
+
+    engine = create_engine(settings.model_copy(update={"postgres_db": DATABASE}))
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(NEW_DATA[what]))
+            process = start_alembic(stack, "downgrade", "0004")
+            await eventually(lambda: process.poll() is not None or waits())
+    finally:
+        await engine.dispose()
+    output, _ = await asyncio.to_thread(process.communicate, timeout=60)
+    assert process.returncode != 0
+    assert what in output
 
 
 @pytest.mark.usefixtures("empty_database")
