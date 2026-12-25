@@ -285,6 +285,9 @@ def test_a_policy_can_not_be_changed_after_reading() -> None:
     for target, name in changes:
         with pytest.raises(FormatError):
             setattr(target, name, 1)
+    metadata: Any = definition.metadata  # It wasn't in the document.
+    with pytest.raises((AttributeError, TypeError)):
+        metadata["x"] = 1
 
 
 @pytest.mark.parametrize("seconds", [1, 2_592_000, None])

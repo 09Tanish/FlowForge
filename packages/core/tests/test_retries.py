@@ -118,6 +118,7 @@ def test_what_a_policy_can_not_say(fields: dict[str, Any], field: str) -> None:
     with pytest.raises(ValidationError) as caught:
         policy(**fields)
     assert {error["loc"][0] for error in caught.value.errors()} == {field}
+    assert "input_value" not in str(caught.value)  # The text may get into a log.
 
 
 def test_a_policy_needs_the_number_of_retries_and_can_not_be_changed() -> None:
