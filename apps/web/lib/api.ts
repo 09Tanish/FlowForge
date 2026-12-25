@@ -94,7 +94,7 @@ export const getReadiness = () => get("/ready", isReadiness, [200, 503]);
 
 export type Page<T> = { items: T[]; next_cursor: string | null };
 export type RunState = "pending" | "running" | "succeeded" | "failed" | "cancelled";
-export type StepState = RunState | "ready" | "skipped";
+export type StepState = RunState | "ready" | "waiting" | "skipped";
 
 export type WorkflowItem = {
   id: string;
@@ -112,15 +112,20 @@ export type Run = {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  deadline_at: string | null;
+  /** Why it failed, if that wasn't because of a step. */
+  error_code: string | null;
   step_counts: Partial<Record<StepState, number>>;
 };
 export type RunWithInput = Run & { input: Record<string, unknown> };
 export type Attempt = {
   attempt: number;
-  outcome: "succeeded" | "failed" | "lost" | "cancelled" | null;
+  outcome: "succeeded" | "failed" | "retry_scheduled" | "lost" | "cancelled" | null;
   started_at: string;
   finished_at: string | null;
   error: { code: string; message: string; reference: string | null } | null;
+  /** Why no other attempt followed a failure. */
+  reason: string | null;
 };
 export type Step = {
   node_id: string;
@@ -128,6 +133,8 @@ export type Step = {
   type: string;
   state: StepState;
   attempt: number;
+  /** When the next attempt is due. Only while the step waits for it. */
+  retry_at: string | null;
   last_attempt: Attempt | null;
 };
 export type Preview = { port: string; size_bytes: number; text: string; is_complete: boolean };
@@ -147,7 +154,7 @@ export type RunEvent = {
 
 const RUN_STATES = ["pending", "running", "succeeded", "failed", "cancelled"] as const;
 const isRunState = oneOf<RunState>(...RUN_STATES);
-const isStepState = oneOf<StepState>(...RUN_STATES, "ready", "skipped");
+const isStepState = oneOf<StepState>(...RUN_STATES, "ready", "waiting", "skipped");
 const isCounts = (value: unknown): value is Run["step_counts"] =>
   isObject(value) &&
   Object.entries(value).every(([state, count]) => isStepState(state) && isNumber(count));
@@ -168,14 +175,17 @@ const RUN = {
   created_at: isString,
   started_at: orNull(isString),
   finished_at: orNull(isString),
+  deadline_at: orNull(isString),
+  error_code: orNull(isString),
   step_counts: isCounts,
 };
 const isAttempt = shape<Attempt>({
   attempt: isNumber,
-  outcome: orNull(oneOf("succeeded", "failed", "lost", "cancelled")),
+  outcome: orNull(oneOf("succeeded", "failed", "retry_scheduled", "lost", "cancelled")),
   started_at: isString,
   finished_at: orNull(isString),
   error: orNull(shape({ code: isString, message: isString, reference: orNull(isString) })),
+  reason: orNull(isString),
 });
 const STEP = {
   node_id: isString,
@@ -183,6 +193,7 @@ const STEP = {
   type: isString,
   state: isStepState,
   attempt: isNumber,
+  retry_at: orNull(isString),
   last_attempt: orNull(isAttempt),
 };
 const PREVIEW = { port: isString, size_bytes: isNumber, text: isString, is_complete: isBoolean };

@@ -53,6 +53,8 @@ export const RUN = {
   created_at: AT(0),
   started_at: AT(1),
   finished_at: AT(3),
+  deadline_at: null,
+  error_code: null,
   step_counts: { succeeded: 4, skipped: 1 },
   input: { total: 80 },
 };
@@ -62,12 +64,15 @@ export const STEP = {
   type: "core.condition",
   state: "succeeded",
   attempt: 1,
+  retries: 0,
+  retry_at: null,
   last_attempt: {
     attempt: 1,
     outcome: "succeeded",
     started_at: AT(1),
     finished_at: AT(2),
     error: null,
+    reason: null,
   },
 };
 export const EVENT = {
