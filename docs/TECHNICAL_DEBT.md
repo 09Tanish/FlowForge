@@ -85,9 +85,8 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   shared pool in front of PostgreSQL would need a direct connection for the leadership.
 - **The registry and the operations API have no history.** Metrics over time are milestone 2D.
 - **After many retries became due at once, new work waits for all of them.** With 10,000 runs that were woken together, a small new run took 32 seconds in the
-  middle, and up to 64: see the [measurement](benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment). It needs an outage of FlowForge itself. The orchestrator
-  could wake only as many runs as its limit allows and keep some places for new ones. That is a change of the [accepted
-  design](architecture/retry-scheduling.md#storms-and-fairness), so **the owner decides**, at the latest before the switch is opened in 2C.4.
+  middle, and up to 64: see the [measurement](benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment). It needs an outage of FlowForge itself. [Decision
+  0012](decisions/0012-fairness-after-an-outage.md) is proposed: in a prototype, new runs took 0.4 seconds instead of 29. **The owner decides**, at the latest before the switch is opened.
 - **A handler can't say when a service wants to be asked again** (`Retry-After`). The rule in the core accepts such a time, but nothing passes it on. The
   first connector in Phase 4 needs it.
 - **A recovery needs what a step sent, and nobody can enter it by hand.** If something outside did happen but its result was lost, the run can't be continued. That

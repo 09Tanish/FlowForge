@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chain, Recovery } from "@/components/recovery";
@@ -75,6 +75,8 @@ describe("continuing an execution", () => {
     await userEvent.click(startButton());
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/executions/${NEXT}`));
     expect(posts(stub)).toEqual(['{"confirm":[]}']);
+    // Until the new page is there, nobody can ask again.
+    expect(screen.getByRole("button", { name: "Starting" })).toBeDisabled();
   });
 
   it("asks about each step whose outcome nobody knows", async () => {
@@ -148,6 +150,36 @@ describe("continuing an execution", () => {
     expect(startButton()).toBeDisabled();
   });
 
+  it("can't start any more once it has become impossible", async () => {
+    const stub = await show();
+    const dialog = await open();
+    const error = { code: "workers_outdated" };
+    answerPosts(stub, async () => Response.json({ error }, { status: 409 }));
+    stub.replies[PATH] = { body: { ...PLAN, possible: false, obstacle: "workers_outdated" } };
+    await userEvent.click(startButton());
+    await waitFor(() => expect(dialog).toHaveTextContent("Not possible at the moment"));
+    expect(startButton()).toBeDisabled();
+  });
+
+  it("confirms only what is still in doubt, and forgets an old answer", async () => {
+    const stub = await show({ doubtful_steps: [PAY] });
+    const dialog = await open();
+    await userEvent.click(screen.getByRole("checkbox"));
+    const error = { code: "confirmation_not_needed" };
+    answerPosts(stub, async () => Response.json({ error }, { status: 409 }));
+    stub.replies[PATH] = { body: PLAN };
+    await userEvent.click(startButton());
+    await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
+    await userEvent.click(startButton());
+    await waitFor(() => expect(posts(stub)).toHaveLength(2));
+    expect(posts(stub).at(-1)).toBe('{"confirm":[]}');
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await open();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it.each([
     ["retries_not_enabled", "switched off"],
     ["workers_outdated", "Update them first"],
@@ -177,6 +209,7 @@ describe("continuing an execution", () => {
   it("says how many steps it doesn't list", async () => {
     await show({ reused_step_count: 9999 });
     expect(screen.getAllByText(/Start, Check the total and 9,997 more/)[0]).toBeVisible();
+    expect(screen.getAllByText("9,999 steps")[0]).toBeVisible();
   });
 });
 
@@ -220,6 +253,12 @@ describe("an execution", () => {
     const summary = screen.getByRole("region", { name: "Summary" });
     expect(summary).toHaveTextContent(`Continues ${NEXT}`);
     expect(summary).not.toHaveTextContent("Continued in");
+    cleanup();
+    stubPaths(paths({ recovered_by_run_id: NEXT }));
+    render(<RunDetail id={RUN.id} />);
+    const following = await screen.findByRole("region", { name: "Summary" });
+    expect(following).toHaveTextContent(`Continued in ${NEXT}`);
+    expect(following).not.toHaveTextContent("Continues");
   });
 
   it("can be continued if it was cancelled, and not if it goes on", async () => {

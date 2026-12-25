@@ -2,7 +2,7 @@
 
 - **No sign-in.** Anyone who can reach the ports can use the API. Compose publishes them on `127.0.0.1`
   only. Don't expose FlowForge to a network before Phase 5.
-- **Workflows are created and started through the API only.** The interface shows them, and the only thing that it can change is the [review of a failed run](api/failures.md#reviews).
+- **Workflows are created and started through the API only.** The interface shows them. All it can do is [review a failed run](api/failures.md#reviews), and continue it once the switch is open.
 - **One run executes at most about 120 steps per second**, however many workers there are, because its steps wait for each other while they are
   saved. Many runs together get faster with more workers. See the [measurements](benchmarks/phase-2b.md).
 - **PostgreSQL's default of 100 connections is enough for 11 workers** with the default settings: see

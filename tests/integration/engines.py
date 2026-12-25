@@ -396,9 +396,10 @@ class Parts:
 
 async def play(runs: Runs, parts: Parts, run_id: str) -> str:
     """Execute everything that becomes ready, and don't wait for the delays before retries."""
-    while not await runs.has_ended(run_id):
-        await runs.rows(ALL_DUE)
-        await parts.orchestrator.work()
-        while claim := await parts.next_claim():
-            await parts.worker._handle(claim)
+    async with asyncio.timeout(60):  # A run that can't go on fails its test, instead of hanging.
+        while not await runs.has_ended(run_id):
+            await runs.rows(ALL_DUE)
+            await parts.orchestrator.work()
+            while claim := await parts.next_claim():
+                await parts.worker._handle(claim)
     return await runs.finish(run_id)

@@ -582,6 +582,16 @@ async def test_a_result_of_a_run_further_back_is_missing(runs: Runs, parts: Part
     assert code(await ask(runs, second)) == (409, "run_not_recoverable")
 
 
+async def test_a_lost_result_before_a_step_that_was_cancelled(runs: Runs, parts: Parts) -> None:
+    """The state alone looks possible. The step would be skipped, and the run would succeed."""
+    first = await interrupted(runs, parts, "call", expired=False)
+    await runs.rows("DELETE FROM step_outputs WHERE node_id = 'start'")
+    assert code(await nothing_happens(runs, lambda: ask(runs, first))) == (
+        409,
+        "run_not_recoverable",
+    )
+
+
 # Failures
 
 

@@ -161,9 +161,8 @@ Three things keep many retries from hurting a service or other workflows:
 The second case needs more than one failing service, because jitter spreads those. It happens **after an outage of FlowForge itself**: whatever became
 due in the meantime is due at once then.
 
-This is the fairness that FlowForge has: between runs, not between workflows. If that isn't enough, the orchestrator could wake only as many
-runs as the limit allows, and the dispatcher could prefer runs by workflow. Neither is built. The [measurement](../benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment)
-is there for the owner to decide.
+This is the fairness that FlowForge has: between runs, not between workflows. [Decision 0012](../decisions/0012-fairness-after-an-outage.md) proposes a change that lets new
+runs pass, with prototypes and measurements. It isn't accepted, and nothing of it is built.
 
 **There is no limit for each service.** Ten workflows that call the same service each have their own policies, and together they may still be too
 much. That belongs to the connectors, which know the service.

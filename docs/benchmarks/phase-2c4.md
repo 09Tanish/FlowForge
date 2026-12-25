@@ -115,3 +115,53 @@ No request failed, there was no deadlock, and each run was continued exactly onc
 
 One series. The difference is within what [other measurements](phase-2c2.md#without-retries) scatter, but the direction makes sense: each worker loads a run with
 about 220 steps instead of 21.
+
+## The benchmarks of 2C, once more
+
+All goals of the [plan](../architecture/phase-2c-readiness.md#benchmarks), measured again with this release. Before: [2C.2](phase-2c2.md) and [2C.3](phase-2c3.md).
+
+| Measurement | Goal | Now | Before |
+| --- | --- | --- | --- |
+| Looking for due steps, with 100,000 waiting: in PostgreSQL | ≤ 1 ms | **PASS**: 0.04 / 0.06 / 0.07 / 0.07 | 0.04 / 0.07 / 0.08 / 0.09 |
+| 10,000 due steps are ready, in three shapes | ≤ 5 s | **PASS**: 1.48, 1.10, 0.99 s | 1.59, 1.27, 1.20 s |
+| The longest transaction of it | ≤ 100 ms | **PASS**: 41 | 46 |
+| A pass of the dispatcher beside 100,000 parked runs | ≤ 5 ms | **PASS**: 1.4 / 2.2 / 2.5 / 2.8 | 1.7 / 2.6 / 3.2 / 5.7 |
+| From due to ready, 50 in a second | ≤ 1 s for 99 % | **PASS**: 272 / 497 / 521 / 532 | 273 / 501 / 524 / 537 |
+| Cancelling a run with 9,999 waiting steps, 5 times | ≤ 1 s | **PASS**: 255 at most | 270 at most |
+| First page of 100,000 failures | ≤ 50 ms | **PASS** for 99 %: [above](#many-failures). One of 300 took 95. | 10 in the middle, one of 300 took 98 |
+| Transactions per second while nothing happens | ≤ 12 | **PASS**: 10.9 | 11.2 |
+| 10,000 runs due at once: messages that wait, transactions over 100 ms, attempts twice | ≤ 20, none, none | **PASS**: 17, none, none | The same |
+| A small new run beside them | None | **29.5 s in the middle, 59 at most** | 30 to 32, up to 64 |
+| Steps per second without retries, compared with 2B | At most 5 % fewer | **PASS over all rounds**: 1.6 to 4.2 % fewer. **FAIL in the first of three series**: 5 to 13 % fewer. [Below](#compared-with-2b) | 0.3 % fewer to 5.1 % more, compared with 2C.1 |
+
+### Compared with 2B
+
+One orchestrator and four workers, workflows without retries. Three series of four rounds, in which both releases took turns. Steps per second, the median:
+
+| Load | 2B | Now | All rounds | Each series |
+| --- | --- | --- | --- | --- |
+| One chain of 100 steps | 53 | 51 | −4.2 % | −5.4, –, −5.7 |
+| One fan-out of 1,000 steps | 128 | 126 | −1.6 % | **−11.7**, −1.2, −4.0 |
+| 40 fan-outs of 25 steps | 256 | 247 | −3.5 % | **−13.3**, −3.5, −3.3 |
+| 100 chains of 10 steps | 216 | 210 | −2.4 % | **−10.8**, −5.5, +7.5 |
+
+- **This release is a little slower than 2B, and close to the limit of 5 %.** The first series was clearly outside, and no reason for it was found. So it is part of the numbers here.
+- Rounds of the same release differ by up to 40 %, more than the releases do.
+- The second series also had 2C.1 and 2C.3. 2C.4 was 1 to 5 % slower than 2C.3 there. New since then: a worker asks where the results of the steps before are, and PostgreSQL checks the trigger
+  for old engines when a run changes. A step needs 0.1 to 0.6 more statements than in 2B, of 15 to 23.
+
+What could be done about the waiting new runs was tried with prototypes: [decision 0012](../decisions/0012-fairness-after-an-outage.md).
+
+## The web interface
+
+In Chromium, with the complete stack in containers on the same machine. A cancelled run of which a few steps had succeeded, 5 times each. Milliseconds: the median, and in brackets the range.
+
+| Steps | 10 | 100 | 1,000 | 10,000 |
+| --- | --- | --- | --- | --- |
+| Opening the page of the run | 165 (157 to 202) | 163 (156 to 179) | 151 (147 to 186) | 164 (158 to 222) |
+| Until it shows what would be reused | 205 (193 to 300) | 226 (210 to 264) | 253 (247 to 294) | **997 (980 to 1,055)** |
+| Opening the dialog | 35 (29 to 55) | 39 (35 to 55) | 54 (37 to 64) | 45 (38 to 61) |
+| From the click to the page of the new run | 77 (72 to 90) | 73 (72 to 79) | 136 (135 to 180) | **847 (831 to 929)** |
+| Until it shows the reused steps | 109 (102 to 119) | 110 (102 to 112) | 171 (168 to 215) | 880 (867 to 962) |
+
+The page itself is there at once in every size. Meanwhile the preview says that it is loading, and the button says "Starting".

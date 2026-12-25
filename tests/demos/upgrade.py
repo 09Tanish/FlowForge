@@ -70,7 +70,8 @@ def use(**releases: str) -> None:
         compose("rm", "--stop", "--force", *stopped)
     if started := [name for name, release in releases.items() if release != "-"]:
         compose("up", "-d", "--wait", "--no-build", "--no-deps", *started)
-    print(f"\nRunning: {', '.join(f'{name} {of}' for name, of in running.items() if of != '-')}\n")
+    now = ", ".join(f"{name} {of}" for name, of in running.items() if of != "-")
+    print(f"\nRunning: {now or 'nothing'}\n")
 
 
 def migrate(release: str, target: str, how: str = "upgrade") -> str:
@@ -84,7 +85,7 @@ def migrate(release: str, target: str, how: str = "upgrade") -> str:
         command, cwd=ROOT, env=ENVIRONMENT, capture_output=True, text=True, check=False
     )
     OWN_FILE.write_text(before)
-    return done.stderr if done.returncode else ""
+    return done.stdout + done.stderr if done.returncode else ""
 
 
 def sql(query: str, database: str = "flowforge") -> str:
@@ -155,7 +156,7 @@ def cancelled_halfway(length: int = 60) -> str:
 
 
 def old_data() -> list[str]:
-    print("## 1. A database of milestone 2B\n")
+    print("\n## 1. A database of milestone 2B\n")
     compose("up", "-d", "--wait", "postgres", "redis")
     check("the migrations of 2B work", migrate("2B", "head") == "")
     use(api="2B", orchestrator="2B", worker="2B", web="2B")
@@ -172,7 +173,7 @@ def old_data() -> list[str]:
 
 
 def migrations(ids: list[str]) -> None:
-    print("## 2. Backup, then migrations 0005, 0006 and 0007 while the API of 2B runs\n")
+    print("\n## 2. Backup, then migrations 0005, 0006 and 0007 while the API of 2B runs\n")
     compose("exec", "-T", "postgres", "pg_dump", "-U", "flowforge", "-Fc", "-f", "2b.dump",
             "flowforge")  # fmt: skip
     before = fingerprint()
@@ -201,7 +202,7 @@ def migrations(ids: list[str]) -> None:
 
 
 def in_order(ids: list[str]) -> None:
-    print("## 3. Replacing one part after the other, with a run in progress each time\n")
+    print("\n## 3. Replacing one part after the other, with a run in progress each time\n")
     steps = (
         ("new workers", {"worker": "2C.4"}),
         ("new orchestrator", {"orchestrator": "2C.4"}),
@@ -231,7 +232,7 @@ def in_order(ids: list[str]) -> None:
 
 
 def closed(ids: list[str]) -> None:
-    print("## 4. The new release with the closed switch\n")
+    print("\n## 4. The new release with the closed switch\n")
     use(api="2C.4", orchestrator="2C.4", worker="2C.4", web="2C.4")
     failed, half = ids[-3], ids[-2]
     draft = answer("POST", "/workflows", {**ORDER, "schema_version": 2})
@@ -254,7 +255,7 @@ def unused() -> bool:
 
 
 def back_and_forth(ids: list[str]) -> None:
-    print("## 5. Back to 2B, as long as the switch was never open\n")
+    print("\n## 5. Back to 2B, as long as the switch was never open\n")
     use(api="-", orchestrator="-", worker="-", web="-")
     before = fingerprint()
     refused = migrate("2C.4", "0004", "downgrade")
@@ -267,7 +268,7 @@ def back_and_forth(ids: list[str]) -> None:
 
 
 def opened(ids: list[str]) -> str:
-    print("## 6. The switch is opened, only in this throwaway stack\n")
+    print("\n## 6. The switch is opened, only in this throwaway stack\n")
     ENVIRONMENT["API_RETRIES_ENABLED"] = "true"
     half = ids[-2]
     for old in ("2B", "2C.3"):
@@ -297,20 +298,24 @@ def opened(ids: list[str]) -> str:
 
 
 def old_readers(new: str) -> None:
-    print("## 7. Old API and old web interface, once a recovery run exists\n")
+    print("\n## 7. Old API and old web interface, once a recovery run exists\n")
     paths = ("/runs", f"/runs/{new}", f"/runs/{new}/steps", f"/runs/{new}/events", "/operations")
-    print("| API |", *(f"`{path.replace(new, '{id}')}` |" for path in paths))
-    print("| --- |", *("--- |" for _ in paths))
+    rows = []
     for release in ("2B", "2C.3", "2C.4"):
         use(api=release)
-        print(f"| {release} |", *(f"{answer('GET', path)[0]} |" for path in paths))
+        rows.append(f"| {release} | {' | '.join(str(answer('GET', path)[0]) for path in paths)} |")
+    print("| API |", *(f"`{path.replace(new, '{id}')}` |" for path in paths))
+    print("| --- |", *("--- |" for _ in paths))
+    print("\n".join(rows))
     print()
 
 
 def no_way_back(new: str) -> None:
-    print("## 8. The way back after that\n")
+    print("\n## 8. The way back after that\n")
     before = fingerprint()
-    refused = migrate("2C.4", "0004", "downgrade").strip().splitlines()[-1]
+    # Compose writes lines of its own in between, in any order.
+    output = migrate("2C.4", "0004", "downgrade").splitlines()
+    refused = next((line for line in output if line.startswith("FAILED")), "It wasn't refused.")
     print(f"```text\n{refused}\n```\n")
     check("undoing the migrations is refused", "1 recovery runs" in refused)
     check("nothing was changed", fingerprint() == before)
@@ -319,7 +324,7 @@ def no_way_back(new: str) -> None:
 
 
 def backups(new: str, ids: list[str]) -> None:
-    print("## 9. Backup and restoration\n")
+    print("\n## 9. Backup and restoration\n")
     postgres = ("exec", "-T", "postgres")
     login = ("-U", "flowforge")
     use(orchestrator="-", worker="-", api="-", web="-")

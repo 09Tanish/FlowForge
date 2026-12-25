@@ -2,13 +2,13 @@
 
 **Phases 0 and 1 are accepted. Phase 2 is in progress**: milestones 2A, reliable delivery through Redis, and 2B, distributed workers, are
 accepted. For 2C, retries and failed runs, the architecture and the first three parts are accepted: 2C.1, the rules, 2C.2, their execution, which is switched off, and
-2C.3, the list of failures with reviews. The last part, 2C.4, continues failed runs. The owner approved its implementation on 2026-12-25.
+2C.3, the list of failures with reviews. The last part, 2C.4, continues failed runs. It is built and **waits for the owner**, together with [2C as a whole](acceptance/phase-2c-acceptance.md).
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestones 2A, 2B, 2C.1, 2C.2 and 2C.3 accepted. 2C.4 approved. 2D and 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 2 | Milestones 2A, 2B, 2C.1, 2C.2 and 2C.3 accepted. 2C.4 built, waits for its acceptance. 2D and 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
 | 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
@@ -28,10 +28,10 @@ accepted. For 2C, retries and failed runs, the architecture and the first three 
 - **Failed runs:** a list with filters, every attempt of a step, and [reviews](api/failures.md#reviews) that say what people did about it. See the
   [demonstration](demonstrations/phase-2c3.md).
 - **Operations:** the state of the workers and of the queue at this moment, through the [API](api/operations.md).
-- Workflow rules as a library: format, node contracts, validation, state machines and planning. Also the rules for recovery runs, which nothing uses yet.
+- Workflow rules as a library: format, node contracts, validation, state machines and planning.
 - Data: PostgreSQL with nine tables, and Alembic migrations.
 - Web: workflows, executions with steps, data, errors and timeline, failures, live system status, light and dark
-  themes. Reviews are the only thing that can be changed there.
+  themes. Reviews are the only thing that can be changed there, while the switch is closed.
 - Development: Docker Compose stack, automated tests of every part, GitHub Actions.
 
 ## Built, but switched off
@@ -39,10 +39,12 @@ accepted. For 2C, retries and failed runs, the architecture and the first three 
 - **Automatic retries of failed steps, and deadlines for runs**, for workflows in format 2. See the [demonstrations](demonstrations/phase-2c2.md). They stay off
   [until milestone 2C is accepted as a whole](architecture/phase-2c-readiness.md#the-switch). No built-in node has temporary failures, so they become
   useful with the connectors of Phase 4.
+- **[Recovery runs](architecture/linked-recovery.md)**, which continue a failed or cancelled run without repeating what succeeded. See the [demonstrations](demonstrations/phase-2c4.md). The
+  interface shows what would happen, and says that it is switched off.
 
 ## Doesn't exist yet
 
-- Recovery runs, which continue a failed run, and the scheduler. For recovery runs, only the rules exist.
+- The scheduler.
 - An editor. Creating, starting and cancelling happen through the API.
 - Nodes that reach other services or execute code.
 - Sign-in and access control.
@@ -54,12 +56,24 @@ accepted. For 2C, retries and failed runs, the architecture and the first three 
 | --- | --- | --- |
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
-| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). 2C.2 accepted, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). 2C.3 accepted, [PR 15](https://github.com/09Tanish/FlowForge/pull/15). 2C.4 approved, not built yet. |
+| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). 2C.2 accepted, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). 2C.3 accepted, [PR 15](https://github.com/09Tanish/FlowForge/pull/15). 2C.4 [built](reviews/phase-2c4-verification.md), waits for its acceptance. |
 | 2D and 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
+
+### Milestone 2C.4, recovery runs
+
+- **Built, waits for the owner.** [Verification](reviews/phase-2c4-verification.md), [demonstrations](demonstrations/phase-2c4.md), [benchmark](benchmarks/phase-2c4.md), and the [acceptance of 2C as a
+  whole](acceptance/phase-2c-acceptance.md).
+- A failed or cancelled run is continued by a new one, once. What succeeded is reused, skipped paths stay skipped, the rest is executed. If a step may already have had an effect, a person has to confirm
+  exactly this step. The old run never changes.
+- **It is switched off** with the same switch as retries. An older worker also keeps it from being used, and PostgreSQL refuses older engines.
+- Migration `0007`. Undoing it is refused as soon as there is a recovery run.
+- @@STATUSTESTS@@
+- **For the owner to decide:** [decision 0012](decisions/0012-fairness-after-an-outage.md) about new runs after a large outage, and when the switch is opened.
 
 ### Milestone 2C.3, list of failures
 
-- **Accepted on 2026-12-25.** [PR 15](https://github.com/09Tanish/FlowForge/pull/15). [Verification](reviews/phase-2c3-verification.md), [demonstration](demonstrations/phase-2c3.md), [benchmark](benchmarks/phase-2c3.md).
+- **Accepted on 2026-12-25.** Merged as `a94df09`. All eight CI jobs passed [before](https://github.com/09Tanish/FlowForge/actions/runs/51846852643) and
+  [after](https://github.com/09Tanish/FlowForge/actions/runs/51848610496) the merge. [PR 15](https://github.com/09Tanish/FlowForge/pull/15). [Verification](reviews/phase-2c3-verification.md), [demonstration](demonstrations/phase-2c3.md), [benchmark](benchmarks/phase-2c3.md).
 - The page **Failures** lists every failed run, with filters for the review, the reason, the code and the workflow. Each has a page with its failed steps, all attempts, and a review with a
   note. [API](api/failures.md).
 - It works for everybody, also for runs that failed before, and doesn't need the switch. A review never changes a run.
@@ -67,7 +81,6 @@ accepted. For 2C, retries and failed runs, the architecture and the first three 
 - The first page takes 10 ms with 100,000 failed runs. The goal was 50.
 - 1,468 tests: 848 without services, 537 integration, 61 frontend, 22 end-to-end. Before: 1,406, which all still exist. 101 protections were broken on purpose: a test fails for 99, and two
   can't change any result.
-- **Not built:** continuing a failed run. That is 2C.4.
 
 ### Milestone 2C.2, execution of retries
 

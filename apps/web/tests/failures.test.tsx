@@ -114,6 +114,21 @@ describe("failure list", () => {
     await choose("Review", "All", "reason=deadline_exceeded&code=timeout");
   });
 
+  it("shows which failures were continued, and finds them", async () => {
+    const next = "99999999-2222-3333-4444-555555555555";
+    const continued = { ...FAILURE, run_id: "r2", recovered_by_run_id: next };
+    address.query = "recovered=true";
+    const { fetchStub } = stubPaths({ "/failures": page([continued, FAILURE]) });
+    render(<FailuresPage />);
+    const link = await screen.findByRole("link", { name: "Continued in 99999999" });
+    expect(link).toHaveAttribute("href", `/executions/${next}`);
+    expect(requests(fetchStub)).toEqual(["/failures?limit=20&recovered=true"]);
+    expect(screen.getByLabelText("Continued")).toHaveDisplayValue("In a new execution");
+    const replace = vi.spyOn(window.history, "replaceState");
+    await userEvent.selectOptions(screen.getByLabelText("Continued"), "Not continued");
+    expect(replace).toHaveBeenLastCalledWith(null, "", "/failures?recovered=false");
+  });
+
   it("shows one workflow until someone wants all of them", async () => {
     address.query = "workflow_id=w1&other=x";
     const { fetchStub } = stubPaths({ "/failures": page([]) });
