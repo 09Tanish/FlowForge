@@ -74,9 +74,9 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   could say so.
 - **A late result of the last allowed attempt is logged as an error**, although it is ignored correctly.
 - **One worker executes at most about 120 steps per second**, because Python uses one processor for each process. More workers help.
-- **A worker waits for a locked run with everything it has received.** If somebody keeps a run locked, the claim of one of its steps waits up to 10
-  seconds, and up to three other steps that this worker has received wait too. [Measured](benchmarks/f24-recovery.md#beside-a-run-that-stays-locked)
-  in 2B as well. The rules of F-24 would fit here.
+- **A worker waits for a locked run with everything it has received.** If somebody keeps a run locked, the claim of one of its steps waits up to 10 seconds, and up to three
+  other steps that this worker has received wait too: up to 8.5 seconds [in the measurements](benchmarks/f24-recovery.md#beside-a-run-that-stays-locked), and 8.4 in 2B. The
+  rules of F-24 would fit here.
 - **All types of nodes share one stream.** A worker that doesn't know a type leaves the step to others, which takes 10 seconds each time. Enough for updates,
   not for groups of workers that differ for good. See [decision 0010](decisions/0010-distributed-workers.md#alternatives).
 - **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A
