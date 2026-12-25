@@ -843,10 +843,10 @@ async def test_parked_runs_are_not_checked_one_by_one_after_a_start(
 
 async def test_nothing_is_woken_too_early(runs: Runs, parts: Parts) -> None:
     await until_waiting(runs, parts, one("service_failed", max_retries=3, jitter="none"))
-    await runs.rows("UPDATE steps SET retry_at = now() + interval '0.3 s' WHERE state = 'waiting'")
+    await runs.rows("UPDATE steps SET dispatched_at = now()")  # As if Redis was in use.
     assert not await parts.orchestrator.wake_due_steps()
     assert await runs.rows("SELECT count(*) FROM steps WHERE state = 'ready'") == [(0,)]
-    await asyncio.sleep(0.35)
+    await runs.rows(ALL_DUE)
     await parts.orchestrator.wake_due_steps()
     (state,) = await runs.rows(
         "SELECT state, retry_at, dispatched_at, ready_at > now() - interval '5 s' FROM steps "

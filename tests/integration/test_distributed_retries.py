@@ -35,6 +35,8 @@ WOKEN = (
 )
 FAILED, DONE, LOST = ("retry_scheduled", None), ("succeeded", None), ("lost", None)
 SOON: dict[str, Any] = {"max_retries": 3, "jitter": "none", "initial_delay_seconds": 1}
+# For tests that say themselves when the delay is over, so that a slow machine changes nothing.
+LATER: dict[str, Any] = {"max_retries": 1, "jitter": "none", "initial_delay_seconds": 60}
 
 
 def one(*starts: str, kind: str = "call", **retry: Any) -> dict[str, Any]:
@@ -190,10 +192,11 @@ async def test_the_orchestrator_is_killed_during_the_delay(
 ) -> None:
     first = await cluster.orchestrator("first")
     await cluster.worker("worker")
-    run_id = await runs.submit(one("service_failed"))
+    run_id = await runs.submit(one("service_failed", **LATER))
     await runs.wait_for_step(run_id, "call", "waiting")
     await first.kill()
-    await asyncio.sleep(1.2)  # It becomes due, and nobody is there.
+    await runs.rows(ALL_DUE)
+    await asyncio.sleep(1)  # Nobody is there.
     assert (await runs.steps(run_id))["call"] == ("waiting", 1)
     await cluster.orchestrator("second")
     assert await runs.finish(run_id) == "succeeded"
@@ -241,10 +244,10 @@ async def test_redis_loses_everything_while_steps_wait(
     shared = {"REDIS_PORT": str(own_redis.port)}
     await cluster.orchestrator(**shared)
     await cluster.worker("worker", **shared)
-    run_id = await runs.submit(many(5, "service_failed", max_retries=1, initial_delay_seconds=1))
+    run_id = await runs.submit(many(5, "service_failed", **LATER))
     await all_wait(runs, 5)
     await asyncio.to_thread(own_redis.stop)
-    await asyncio.sleep(1.1)
+    await runs.rows(ALL_DUE)
 
     async def are_ready() -> bool:
         return await runs.rows("SELECT count(*) FROM steps WHERE state = 'ready'") == [(5,)]
@@ -300,7 +303,7 @@ async def test_the_orchestrator_loses_postgresql_while_steps_wait(
 ) -> None:
     orchestrator = await cluster.orchestrator(POSTGRES_PORT=str(postgres_gate.port))
     await cluster.worker("worker")
-    run_id = await runs.submit(many(5, "service_failed", max_retries=1))
+    run_id = await runs.submit(many(5, "service_failed", **LATER))
     await all_wait(runs, 5)
     postgres_gate.close()
     await runs.rows(ALL_DUE)
@@ -321,8 +324,7 @@ async def test_many_steps_become_due_at_the_same_moment(
     """1,000 retries and four workers. Each is woken and executed once, and Redis stays small."""
     await cluster.orchestrator()
     await cluster.workers(4)
-    slow = {"max_retries": 1, "jitter": "none", "initial_delay_seconds": 60}
-    ids = [await runs.submit(many(100, "service_failed", **slow)) for _ in range(10)]
+    ids = [await runs.submit(many(100, "service_failed", **LATER)) for _ in range(10)]
     await all_wait(runs, 1000)
     assert await runs.rows("SELECT DISTINCT parked FROM runs") == [(True,)]
     most = 0
@@ -466,12 +468,13 @@ async def test_a_waiting_run_is_cancelled_beside_a_working_engine(
 ) -> None:
     await cluster.orchestrator()
     await cluster.workers(2)
-    ids = [await runs.submit(many(10, "service_failed")) for _ in range(4)]
+    ids = [await runs.submit(many(10, "service_failed", **LATER)) for _ in range(4)]
     await all_wait(runs, 40)
     states = Counter[int]()
     for run_id in ids[:2]:
         states[(await runs.api.post(f"/runs/{run_id}/cancel")).status_code] += 1
     assert states == {200: 2}
+    await runs.rows(ALL_DUE)
     for run_id, state in zip(
         ids, ["cancelled", "cancelled", "succeeded", "succeeded"], strict=True
     ):
