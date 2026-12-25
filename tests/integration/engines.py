@@ -1,7 +1,7 @@
 """What the tests of the engine have in common."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any
@@ -11,7 +11,7 @@ from helpers import START, edge, pages, published, start
 from httpx import AsyncClient
 from pytest import MonkeyPatch
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from flowforge_core.builtin import BUILTIN_TYPES
 from flowforge_core.contracts import NodeRegistry
@@ -267,6 +267,33 @@ async def copy_run(runs: Runs, run_id: str, number: int) -> None:
                 ),
                 {"id": UUID(run_id)},
             )
+
+
+LOCK = text("SELECT 1 FROM runs WHERE id = :id FOR UPDATE")
+QUEUE = """
+    SELECT count(*) FROM pg_stat_activity
+    WHERE datname = current_database() AND wait_event_type = 'Lock'
+"""
+
+
+@asynccontextmanager
+async def using(runs: Runs, run_id: str) -> AsyncIterator[AsyncConnection]:
+    """Hold the lock on a run, as a worker does that saves something."""
+    async with runs.database.begin() as connection:
+        await connection.execute(LOCK, {"id": UUID(run_id)})
+        yield connection
+
+
+async def queued[T](runs: Runs, action: Coroutine[Any, Any, T], place: int = 1) -> asyncio.Task[T]:
+    """Begin something, and return when PostgreSQL has put it into the queue for the lock."""
+    task = asyncio.create_task(action)
+
+    async def is_waiting() -> bool:
+        return task.done() or await runs.rows(QUEUE) == [(place,)]
+
+    await runs.wait(is_waiting, 9)
+    assert not task.done(), "it didn't wait for its turn"
+    return task
 
 
 async def expire(runs: Runs) -> None:

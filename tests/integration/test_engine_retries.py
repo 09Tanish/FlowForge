@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 import pytest
 from engines import (
     ALL_DUE,
+    QUEUE,
     Parts,
     Runs,
     chain,
@@ -24,7 +25,9 @@ from engines import (
     hide_type,
     node,
     play,
+    queued,
     running,
+    using,
     workflow,
 )
 from nodes import Outside, call
@@ -590,6 +593,121 @@ async def test_a_run_that_cannot_even_be_ended_does_not_stop_the_others(
     assert not await parts.orchestrator.expire_next_run()
     assert (await runs.read(other))["error_code"] == "deadline_exceeded"
     assert (await runs.read(broken))["state"] == "running"
+
+
+# T-21, with processes in test_distributed_retries.py. Lost attempts have the same rules, which
+# test_engine_contention.py explains.
+
+
+@pytest.fixture
+def patient(runs: Runs, engine_settings: EngineSettings, handlers: Handlers) -> Parts:
+    """It queues for 6 seconds, which is long enough on any machine."""
+    settings = engine_settings.model_copy(update={"database_timeout_seconds": 60})
+    return Parts(runs.database, settings, handlers)
+
+
+@pytest.fixture
+def impatient(runs: Runs, engine_settings: EngineSettings, handlers: Handlers) -> Parts:
+    """It queues for 0.2 seconds, and then for 0.5."""
+    settings = engine_settings.model_copy(update={"database_timeout_seconds": 2})
+    return Parts(runs.database, settings, handlers)
+
+
+async def find_due_work(runs: Runs, parts: Parts, what: str) -> tuple[str, tuple[Any, ...]]:
+    """Something is due in a run that others use, and the search has just skipped it."""
+    run_id, _ = await until_waiting(runs, parts, one("service_failed", max_retries=1) | HOUR)
+    before = await step(runs, run_id)
+    if what == "a retry":
+        await runs.rows(ALL_DUE)
+    else:
+        await runs.rows("UPDATE runs SET deadline_at = now()")
+    async with using(runs, run_id):
+        await asyncio.wait_for(parts.orchestrator.work(), 5)  # Nobody waits here.
+    assert (await step(runs, run_id))[:3] == before[:3]
+    return run_id, ("ready", 1, 1, None) if what == "a retry" else ("cancelled", 1, 1, None)
+
+
+@pytest.mark.parametrize("what", ["a retry", "a deadline"])
+async def test_due_work_queues_for_a_run_that_others_use(
+    runs: Runs, patient: Parts, what: str
+) -> None:
+    run_id, expected = await find_due_work(runs, patient, what)
+    assert not await patient.orchestrator.work()  # It isn't found again, although nobody uses it.
+    async with using(runs, run_id):
+        waiting = await queued(runs, patient.orchestrator.recover())
+    assert await waiting
+    assert await step(runs, run_id) == expected
+    assert not await patient.orchestrator.recover()
+    end = "succeeded" if what == "a retry" else "failed"
+    assert await play(runs, patient, run_id) == end
+
+
+@pytest.mark.parametrize("what", ["a retry", "a deadline"])
+async def test_the_queue_for_due_work_has_a_limit(runs: Runs, impatient: Parts, what: str) -> None:
+    """Afterwards it is somebody else's turn, and nothing is forgotten."""
+    run_id, expected = await find_due_work(runs, impatient, what)
+    async with using(runs, run_id):
+        for number in (1, 2, 3):
+            assert await (await queued(runs, impatient.orchestrator.recover()))
+            assert await runs.rows(QUEUE) == [(0,)]
+            assert impatient.storage.monitor.total(Happened.DUE_POSTPONED) == number
+    assert impatient.storage.aside == []
+    assert await impatient.orchestrator.recover()
+    assert await step(runs, run_id) == expected
+
+
+async def test_a_longer_queue_for_due_work_the_second_time(runs: Runs, impatient: Parts) -> None:
+    """Whoever begins to wait gets the run after 0.35 seconds, which is between both limits."""
+    run_id, expected = await find_due_work(runs, impatient, "a retry")
+
+    async def try_for_a_while() -> None:
+        async with using(runs, run_id):
+            waiting = await queued(runs, impatient.orchestrator.recover())
+            await asyncio.wait([waiting], timeout=0.35)
+        await waiting
+
+    await try_for_a_while()
+    assert (await step(runs, run_id))[0] == "waiting"
+    await try_for_a_while()
+    assert await step(runs, run_id) == expected
+
+
+async def test_a_run_that_stays_locked_does_not_hold_up_other_retries(
+    runs: Runs, impatient: Parts
+) -> None:
+    (stuck, _), (other, _) = [
+        await until_waiting(runs, impatient, one("service_failed", max_retries=1)) for _ in "ab"
+    ]
+    await runs.rows(ALL_DUE)
+    async with using(runs, stuck):
+        async with using(runs, other):
+            await impatient.orchestrator.wake_due_steps()
+        turns = 0
+        while (await step(runs, other))[0] == "waiting":
+            assert await impatient.orchestrator.recover()
+            turns += 1
+        assert turns <= 2
+    assert await impatient.orchestrator.recover()
+    assert (await step(runs, stuck))[0] == "ready"
+
+
+async def test_very_many_due_steps_of_a_run_that_others_use(runs: Runs, patient: Parts) -> None:
+    """A hundred at a time, so that others get the run in between."""
+    names = [f"c{number:03}" for number in range(250)]
+    nodes = [call(name, "service_failed", max_retries=1) for name in names]
+    run_id = await runs.submit(workflow(*nodes, edges=[f"start {name}" for name in names]))
+    await patient.orchestrator.start_next_run()
+    for _ in range(251):
+        await patient.worker._handle(await patient.claim())
+    await runs.rows(ALL_DUE)
+    async with using(runs, run_id):
+        await patient.orchestrator.wake_due_steps()
+    ready = "SELECT count(*) FROM steps WHERE state = 'ready'"
+    woken = [
+        (await runs.rows(ready))[0][0] for _ in range(3) if await patient.orchestrator.recover()
+    ]
+    assert woken == [100, 200, 250]
+    assert not await patient.orchestrator.recover()
 
 
 # T-20 and parked runs
