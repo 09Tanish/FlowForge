@@ -1,6 +1,6 @@
 # Retries: states and counters
 
-**Proposed for milestone 2C. Nothing on this page is implemented.** What works today is in [state machines](state-machines.md) and [crash
+**Decided for milestone 2C, but nothing on this page is implemented yet.** What works today is in [state machines](state-machines.md) and [crash
 recovery](crash-recovery.md). The reasons and alternatives are in [decision 0011](../decisions/0011-retries-and-terminal-failures.md), R-1 and R-5.
 
 ## Words

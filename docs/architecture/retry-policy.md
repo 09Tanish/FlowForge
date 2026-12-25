@@ -1,11 +1,12 @@
 # Retry policy, kinds of failures and outside effects
 
-**Proposed for milestone 2C. Nothing on this page is implemented.** Today no failed step is tried again: see [error handling](error-handling.md). The
-reasons and alternatives are in [decision 0011](../decisions/0011-retries-and-terminal-failures.md), R-2, R-3, R-4 and R-8.
+**Decided for milestone 2C, but nothing on this page is implemented yet.** Today no failed step is tried again: see [error
+handling](error-handling.md). The reasons and alternatives are in [decision 0011](../decisions/0011-retries-and-terminal-failures.md), R-2, R-3, R-4
+and R-8.
 
 ## Example
 
-A workflow in the proposed format 2. `crm.update_contact` doesn't exist. It stands for a connector of Phase 4.
+A workflow in format 2. `crm.update_contact` doesn't exist. It stands for a connector of Phase 4.
 
 ```json
 {

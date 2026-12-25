@@ -14,7 +14,7 @@ on the audit branch.
 | ID | Severity | Finding | Correct before |
 | --- | --- | --- | --- |
 | – | Owner's requirement | No approved policy for retention, sensitive data and credentials | **Several people use FlowForge** |
-| F-24 | P2 | In a busy run, a lost attempt is noticed late | **Milestone 2C.1** (recommended) or 2C.2 (at the latest). The owner decides with [0011](decisions/0011-retries-and-terminal-failures.md#r-12-in-which-order-is-it-built). |
+| F-24 | P2 | In a busy run, a lost attempt is noticed late | **Milestone 2C.1**, decided with [0011](decisions/0011-retries-and-terminal-failures.md#r-12-in-which-order-is-it-built). |
 
 ### F-24 (P2) In a busy run, a lost attempt is noticed late
 

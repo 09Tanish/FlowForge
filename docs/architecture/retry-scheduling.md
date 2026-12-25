@@ -1,7 +1,7 @@
 # Retries: scheduling and storage
 
-**Proposed for milestone 2C. Nothing on this page is implemented.** What works today is in [dispatch and reconciliation](dispatch-reconciliation.md)
-and [transaction boundaries](transaction-boundaries.md). The reasons and alternatives are in [decision
+**Decided for milestone 2C, but nothing on this page is implemented yet.** What works today is in [dispatch and
+reconciliation](dispatch-reconciliation.md) and [transaction boundaries](transaction-boundaries.md). The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-3, R-6 and R-7.
 
 All numbers come from a [throwaway prototype](phase-2c-readiness.md#evidence), if nothing else is said.

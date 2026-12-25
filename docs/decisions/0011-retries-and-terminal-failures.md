@@ -1,7 +1,17 @@
 # 0011: Retries, lost attempts and failures for good
 
-Status: **proposed on 2026-12-24 for milestone 2C. Nothing of it is implemented, and no code is written before the owner has decided.** It carries out
-P2-3, P2-4 and P2-7 of [0009](0009-redis-delivery.md), which stay as they are.
+Status: **accepted by the owner on 2026-12-25, with all twelve recommendations R-1 to R-12 and the [clarifications](#clarifications-of-the-owner) below.
+Nothing of it is implemented yet.** Each of the four milestones still needs its own approval. It carries out P2-3, P2-4 and P2-7 of
+[0009](0009-redis-delivery.md), which stay as they are.
+
+## Clarifications of the owner
+
+- **13 starts** are the most only with the default of 3 lost attempts (`ENGINE_MAX_ATTEMPTS`) and 10 retries. Another setting gives another number.
+- **A stable identity of an operation proves nothing.** It helps a service to recognise a repetition. It must never be treated as proof that something
+  outside happened exactly once.
+- **Format 2 stays disabled** until compatibility, migration, backup and the way back were verified.
+- Published workflows never change, and workflows of format 1 behave as before.
+- F-24 is corrected as a piece of work of its own, before 2C.1 and not mixed with it.
 
 ## Context
 
@@ -39,7 +49,7 @@ flowchart LR
   takes over.
 - **Off by default**, twice: a node without a policy has no retries, and format 2 can't be used before a switch is opened.
 
-## Decisions for the owner
+## Decisions of the owner
 
 Each question below has its alternatives, advantages, disadvantages, failures, compatibility and effort.
 

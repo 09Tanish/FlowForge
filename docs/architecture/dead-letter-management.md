@@ -1,8 +1,8 @@
 # Failed runs, reviews and recovery
 
-**Proposed for milestone 2C. Nothing on this page is implemented.** Today a failed run can be read like any other, and nothing continues it: see
-[failure semantics](failure-semantics.md). The reasons and alternatives are in [decision 0011](../decisions/0011-retries-and-terminal-failures.md),
-R-9 and R-10.
+**Decided for milestone 2C, but nothing on this page is implemented yet.** Today a failed run can be read like any other, and nothing continues it:
+see [failure semantics](failure-semantics.md). The reasons and alternatives are in [decision
+0011](../decisions/0011-retries-and-terminal-failures.md), R-9 and R-10.
 
 A **dead letter** is work that nobody will try again automatically, so a person has to look at it. In FlowForge that is a **failed run**.
 

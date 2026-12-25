@@ -13,4 +13,4 @@ rewrite an accepted record. Add a new one that replaces it.
 - [0008: How the engine reserves, recovers and fails steps](0008-leases-and-recovery.md)
 - [0009: How Redis delivers steps, and the rules for Phase 2](0009-redis-delivery.md)
 - [0010: One active orchestrator, many workers, and how they stay quick](0010-distributed-workers.md)
-- [0011: Retries, lost attempts and failures for good](0011-retries-and-terminal-failures.md). **Proposed, not accepted yet.**
+- [0011: Retries, lost attempts and failures for good](0011-retries-and-terminal-failures.md). Not built yet.

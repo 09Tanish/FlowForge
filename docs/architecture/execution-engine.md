@@ -186,4 +186,4 @@ have the same values, except for the role, the name and the number of places.
 - Without Redis no new step starts: see [0009](../decisions/0009-redis-delivery.md).
 - One run executes at most about 120 steps per second on the [measured](../benchmarks/phase-2b.md) machine, however many workers there are, because each step changes the run twice under its lock. Several runs
   are faster together: see the [benchmark](../benchmarks/phase-2b.md).
-- A failed step isn't retried. Only lost attempts are repeated. Retries are [proposed](retry-policy.md) for milestone 2C.
+- A failed step isn't retried. Only lost attempts are repeated. Retries are [planned](retry-policy.md) for milestone 2C.

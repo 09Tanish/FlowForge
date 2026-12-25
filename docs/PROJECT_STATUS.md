@@ -1,13 +1,13 @@
 # Project status
 
 **Phases 0 and 1 are accepted. Phase 2 is in progress**: milestones 2A, reliable delivery through Redis, and 2B, distributed workers, are
-accepted. For 2C, retries and failed runs, the architecture is proposed and waits for the owner's decisions. Nothing of it is implemented.
+accepted. For 2C, retries and failed runs, the architecture is accepted. Nothing of it is implemented.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestones 2A and 2B accepted. 2C proposed. 2D and 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 2 | Milestones 2A and 2B accepted. The architecture of 2C is accepted. 2D and 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
 | 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
@@ -45,12 +45,14 @@ accepted. For 2C, retries and failed runs, the architecture is proposed and wait
 | --- | --- | --- |
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
-| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | **Proposed**: [decision 0011](decisions/0011-retries-and-terminal-failures.md). No code. |
+| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). **No code yet.** |
 | 2D and 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
 
-### Milestone 2C, proposal
+### Milestone 2C, architecture
 
-- Only documents: [decision 0011](decisions/0011-retries-and-terminal-failures.md) with twelve questions for the owner, [states and counters](architecture/retry-state-machine.md),
+- The owner accepted decision 0011 with all twelve recommendations on 2026-12-25, with five [clarifications](decisions/0011-retries-and-terminal-failures.md#clarifications-of-the-owner).
+  Next comes the correction of F-24. 2C.1 needs an approval of its own.
+- Only documents: [decision 0011](decisions/0011-retries-and-terminal-failures.md) with twelve questions and their answers, [states and counters](architecture/retry-state-machine.md),
   [policy and failures](architecture/retry-policy.md), [scheduling and storage](architecture/retry-scheduling.md), [failed runs and recovery](architecture/dead-letter-management.md),
   [compatibility, tests and plan](architecture/phase-2c-readiness.md). No application code, no migration and no test was changed.
 - The design was tried with a [throwaway prototype](architecture/phase-2c-readiness.md#evidence) outside the repository. That proves nothing about code that doesn't exist yet.

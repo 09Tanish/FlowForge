@@ -1,8 +1,8 @@
 # Milestone 2C: compatibility, tests and plan
 
-**Proposed. Nothing on this page is implemented.** It says how retries, failures and recovery can be added to what exists, how that is tested and in
-which steps it is built. The decisions are in [0011](../decisions/0011-retries-and-terminal-failures.md), and the design is in four pages: [states and
-counters](retry-state-machine.md), [policy and failures](retry-policy.md), [scheduling and storage](retry-scheduling.md), [failed runs and
+**Decided, but nothing on this page is implemented yet.** It says how retries, failures and recovery can be added to what exists, how that is tested
+and in which steps it is built. The decisions are in [0011](../decisions/0011-retries-and-terminal-failures.md), and the design is in four pages:
+[states and counters](retry-state-machine.md), [policy and failures](retry-policy.md), [scheduling and storage](retry-scheduling.md), [failed runs and
 recovery](dead-letter-management.md).
 
 ## What exists, and what is missing

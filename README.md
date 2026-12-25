@@ -86,4 +86,4 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 - [Setup](docs/development/setup.md), [testing](docs/development/testing.md) and
   [contributing](docs/development/contributing.md)
 - [Known issues](docs/KNOWN_ISSUES.md)
-- Proposed, not built yet: [retries and recovery of failed runs](docs/decisions/0011-retries-and-terminal-failures.md)
+- Decided, not built yet: [retries and recovery of failed runs](docs/decisions/0011-retries-and-terminal-failures.md)

@@ -9,9 +9,9 @@ orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
-For 2C only the architecture is written: `docs/decisions/0011-retries-and-terminal-failures.md` is **proposed, not accepted**, and its pages describe nothing
-that exists. **Don't write code for 2C before the owner has decided about 0011, and don't start 2D or 2E.** So no automatic retries of failed
-steps, retry policies, failure list, recovery runs, metrics endpoint, dashboard or scheduler yet.
+The architecture of 2C is accepted, but nothing of it exists: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages describe what will be
+built, in four milestones. **Don't start 2C.1, 2C.2, 2C.3, 2C.4, 2D or 2E before the owner approves that milestone.** So no automatic retries of failed
+steps, retry policies, failure list, recovery runs, metrics endpoint, dashboard or scheduler yet. F-24 comes first, on a branch of its own.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 
 **Phase approval policy**
@@ -50,7 +50,7 @@ Don't change these silently. A change needs the owner's agreement and a record i
 Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 
 - A policy for retention, sensitive data and credentials, approved by the owner: before several people use FlowForge.
-- F-24, lost attempts in busy runs are noticed late: before 2C.2 at the latest.
+- F-24, lost attempts in busy runs are noticed late: before 2C.1.
 
 ## Layout
 
