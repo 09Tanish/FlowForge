@@ -1,13 +1,13 @@
 # Project status
 
 **Phases 0 and 1 are accepted. Phase 2 is in progress**: milestones 2A, reliable delivery through Redis, and 2B, distributed workers, are
-accepted. The others need the owner's approval first.
+accepted. For 2C, retries and failed runs, the architecture is accepted. Nothing of it is implemented.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestones 2A and 2B accepted. 2C to 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 2 | Milestones 2A and 2B accepted. The architecture of 2C is accepted. 2D and 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
 | 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
@@ -45,11 +45,24 @@ accepted. The others need the owner's approval first.
 | --- | --- | --- |
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
-| 2C to 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
+| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). **No code yet.** |
+| 2D and 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
+
+### Milestone 2C, architecture
+
+- The owner accepted decision 0011 with all twelve recommendations on 2026-12-25, with five [clarifications](decisions/0011-retries-and-terminal-failures.md#clarifications-of-the-owner).
+  Next comes the correction of F-24. 2C.1 needs an approval of its own.
+- Only documents: [decision 0011](decisions/0011-retries-and-terminal-failures.md) with twelve questions and their answers, [states and counters](architecture/retry-state-machine.md),
+  [policy and failures](architecture/retry-policy.md), [scheduling and storage](architecture/retry-scheduling.md), [failed runs and recovery](architecture/dead-letter-management.md),
+  [compatibility, tests and plan](architecture/phase-2c-readiness.md). No application code, no migration and no test was changed.
+- The design was tried with a [throwaway prototype](architecture/phase-2c-readiness.md#evidence) outside the repository. That proves nothing about code that doesn't exist yet.
+- One finding about the accepted code of 2B came out of it: [F-24](TECHNICAL_DEBT.md#f-24-p2-in-a-busy-run-a-lost-attempt-is-noticed-late).
 
 ### Milestone 2B
 
 - The owner accepted the milestone on 2026-12-24, with [decision 0010](decisions/0010-distributed-workers.md), which says how it is built.
+- Merged on 2026-12-24 as `b0cdf9b`, from `9b815db`. All eight CI jobs passed [before](https://github.com/09Tanish/FlowForge/actions/runs/51639428829) and
+  [after](https://github.com/09Tanish/FlowForge/actions/runs/51642040463) the merge.
 - **The regression of 2A is corrected.** One run with 1,000 parallel steps reached 66, 42, 32 and 30 steps per second with 1, 2, 4 and 8 engines. Now it reaches
   118, 122, 112 and 104. Each engine had loaded all steps again under the lock on the run, and all engines had sent the same steps.
 - **Changed behaviour**, all in 0010: the service `engine` became `orchestrator` and `worker`. A step of an unknown type waits if a worker of the last day
@@ -113,5 +126,5 @@ The architecture is recorded in [decisions](decisions/README.md) 0002 to 0008.
 
 ## Open findings
 
-5 findings are open: F-10 to F-12, F-14 and F-16. F-17 was corrected in milestone 2A. See
+6 findings are open: F-10 to F-12, F-14, F-16 and F-24. F-17 was corrected in milestone 2A. See
 [technical debt](TECHNICAL_DEBT.md).

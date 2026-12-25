@@ -14,6 +14,26 @@ on the audit branch.
 | ID | Severity | Finding | Correct before |
 | --- | --- | --- | --- |
 | – | Owner's requirement | No approved policy for retention, sensitive data and credentials | **Several people use FlowForge** |
+| F-24 | P2 | In a busy run, a lost attempt is noticed late | **Milestone 2C.1**, decided with [0011](decisions/0011-retries-and-terminal-failures.md#r-12-in-which-order-is-it-built). |
+
+### F-24 (P2) In a busy run, a lost attempt is noticed late
+
+Found on 2026-12-24 while preparing milestone 2C, in the accepted code of 2B. **Nothing gets lost or is executed wrongly.** Only the repetition comes later than it should.
+
+- **What happens:** the lease of an attempt has ended, but the orchestrator doesn't give the attempt up as long as other workers keep using the same run.
+- **Measured** with the real processes and one run with 4,000 parallel steps. Seconds from the end of the lease to the notice:
+
+| Workers | Each measurement |
+| --- | --- |
+| 1 | 2.3, 0.5, 0.5, 13.7 |
+| 4 | 4.4, 11.2, 10.3 |
+| 8 | Not within 26 seconds, when the measurement ended |
+
+- **Reason:** `end_next_lost_attempt` in `orchestrator.py` looks twice a second for such an attempt, and skips it if its run is locked at that moment (`SKIP LOCKED`). Workers lock a busy run nearly all the time.
+  They wait in a queue for the lock, but the orchestrator never joins it.
+- **Not affected:** runs in which little happens at the same time, and all other runs. When the work of the busy run becomes less, the attempt is noticed.
+- **Possible correction:** if the only runs with such attempts are locked, wait for one of them, for a second at most. In a throwaway copy with this change, all 69 lost attempts were noticed within 0.6 seconds.
+- **Proof that is missing:** a test with real processes that fails without the correction.
 
 ### Retention, sensitive data and credentials
 

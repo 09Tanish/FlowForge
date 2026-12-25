@@ -29,7 +29,7 @@ In `step_attempts`, and shown by `GET /runs/{id}/steps` and in the web interface
 | `outcome_unknown` | The worker disappeared, and repeating could do harm | No |
 | `internal_error` | The result or the inputs couldn't be saved or loaded | No |
 
-Retrying failed steps after a delay is milestone 2C.
+Retrying failed steps after a delay is [planned](retry-policy.md) for milestone 2C.
 
 ## What follows a failure
 
