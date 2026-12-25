@@ -5,12 +5,12 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 2, distributed execution. Milestone 2C.3, the list of failures, is in review
+## Current phase: 2, distributed execution. Milestone 2C.4, recovery runs, is approved
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
 The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1, the rules
-in the core, and 2C.2, their execution, are accepted. 2C.3 lists failed runs and saves reviews: `docs/reviews/phase-2c3-verification.md`. **Don't start 2C.4, 2D or 2E
+in the core, 2C.2, their execution, and 2C.3, the list of failures with reviews, are accepted. 2C.4, recovery runs, is approved and not built yet. **Don't start 2D or 2E
 before the owner approves that milestone.** So there are no recovery runs, metrics endpoint, dashboard or scheduler yet. **`API_RETRIES_ENABLED` stays `false` by
 default** until the owner accepts 2C as a whole. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.

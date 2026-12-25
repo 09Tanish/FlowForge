@@ -3,6 +3,9 @@
 Date: 2026-12-25. Milestone 2C.3 of [decision 0011](../decisions/0011-retries-and-terminal-failures.md): a list of failed runs, all attempts of a step, and reviews. Compared with
 the accepted release `971d3c9`, which is `main` with [PR 14](https://github.com/09Tanish/FlowForge/pull/14).
 
+> **Accepted by the owner on 2026-12-25**, together with the [six details](#what-was-built) that are more exact than the design. They are recorded in
+> [decision 0011](../decisions/0011-retries-and-terminal-failures.md#clarifications-of-the-owner).
+
 > **Limit on independence.** The same AI session designed this, wrote the code and tested it. No other person or separate session has reviewed it.
 
 > **It works for everybody who uses FlowForge**, also for runs that failed before. It doesn't need the [switch](../architecture/phase-2c-readiness.md#the-switch) for retries, which stays closed.
@@ -120,12 +123,22 @@ An update never replaces everything at once, and going back must be possible.
 
 | Check | Result |
 | --- | --- |
-| The code and the tests of the accepted release `971d3c9`, with migration `0006` added: 332 of its 498 integration tests | 324 pass. The other 8 fail as they have to: they name `0005` as the latest migration, or compare the tables with those of the old release. |
+| The code and the tests of the accepted release `971d3c9`, with migration `0006` added: 332 of its 498 integration tests | 324 pass. The other 8 fail as they have to: [see below](#the-eight-expected-failures). |
+| The other 166, repeated before the acceptance: workflow formats and the container (46), several containers (6), runs that are always in use (33), retries (81) | All pass |
+| Every row of eight tables, before and after `0006`, and after undoing it. Compared by the checksum of its text. | The same |
 | Going back while there are reviews | Refused, says how many, and changes nothing |
 | Going back without reviews | Works, and removes only what `0006` added |
 
-The other 166 tests weren't repeated on the new tables: those of retries, containers, workflow formats and runs that are always in use. Migration `0006` changes nothing that they read or write.
-Old and new processes together weren't tried again either, because the engine is the same in both releases.
+Old and new processes together weren't tried again, because the engine is the same in both releases.
+
+### The eight expected failures
+
+All are in `test_migrations.py` and know only the tables of their own release. To show that there is no other reason, they were repeated in a throwaway copy with exactly two changes: the latest
+migration is called `0006`, and the comparison of the tables lists each difference by name instead of failing. Then **all 13 tests of the file pass**, and the differences are only what `0006` adds:
+the table `run_reviews`, `ix_runs_failed`, `ix_step_attempts_failed` and `ix_step_attempts_failed_code`. Every table, column, constraint and index of the old release is still there.
+
+One of them failed once in that copy too, for a reason of its own: it looks for the text `0006` in an output that also has the time, and the time was `20:49:31.000699`. The test of this
+repository has the same weakness. It is corrected with 2C.4.
 
 ## Tests
 
