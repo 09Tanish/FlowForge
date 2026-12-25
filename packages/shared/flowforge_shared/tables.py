@@ -18,6 +18,8 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
+    SmallInteger,
     Text,
     UniqueConstraint,
     func,
@@ -25,7 +27,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from flowforge_core.failures import FailureCode
+from flowforge_core.failures import FailureCode, RunFailureCode
+from flowforge_core.retries import FinalReason
 from flowforge_core.states import RunState, StepState
 from flowforge_shared.database import Base
 
@@ -34,27 +37,18 @@ EVENT_TYPES = (
     "run_started",
     "run_recovered",
     "run_cancelled",
+    "run_expired",
     "step_started",
     "step_succeeded",
     "step_failed",
+    "step_retry_scheduled",
+    "step_retry_due",
     "step_lost",
 )
-ATTEMPT_OUTCOMES = ("succeeded", "failed", "lost", "cancelled")
-# The core already knows more. Only format 2 uses the rest, and a migration has to allow it first.
-STEP_STATES = tuple(
-    state for state in StepState if state not in (StepState.WAITING, StepState.REUSED)
-)
-ERROR_CODES = tuple(
-    code
-    for code in FailureCode
-    if code
-    not in (
-        FailureCode.DEPENDENCY_UNAVAILABLE,
-        FailureCode.RATE_LIMITED,
-        FailureCode.SERVICE_FAILED,
-        FailureCode.AUTHENTICATION_FAILED,
-    )
-)
+ATTEMPT_OUTCOMES = ("succeeded", "failed", "retry_scheduled", "lost", "cancelled")
+# The core already knows one more, for recovery runs. A migration has to allow it first.
+STEP_STATES = tuple(state for state in StepState if state is not StepState.REUSED)
+ERROR_CODES = tuple(FailureCode)
 
 Timestamp = DateTime(timezone=True)
 # Sorted by bytes, so that the order never depends on the language settings of the server.
@@ -135,6 +129,11 @@ class Run(Base):
             "(state IN ('succeeded', 'failed', 'cancelled')) = (finished_at IS NOT NULL)",
             "finished_at",
         ),
+        CheckConstraint("NOT parked OR state = 'running'", "parked"),
+        CheckConstraint(
+            f"error_code IS NULL OR ({_one_of('error_code', RunFailureCode)} AND state = 'failed')",
+            "error_code",
+        ),
         Index("ix_runs_created_at_id", "created_at", "id"),
         Index("ix_runs_workflow_id_created_at_id", "workflow_id", "created_at", "id"),
         Index("ix_runs_state_created_at_id", "state", "created_at", "id"),
@@ -143,7 +142,12 @@ class Run(Base):
             text("claimed_at NULLS FIRST"),
             "created_at",
             "id",
-            postgresql_where=text("state = 'running'"),
+            postgresql_where=text("state = 'running' AND NOT parked"),
+        ),
+        Index(
+            "ix_runs_deadline",
+            "deadline_at",
+            postgresql_where=text("state = 'running' AND deadline_at IS NOT NULL"),
         ),
     )
 
@@ -158,6 +162,12 @@ class Run(Base):
     finished_at: Mapped[datetime | None] = mapped_column(Timestamp)
     # When a step of this run was last claimed. The run that waited longest goes next.
     claimed_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    # It only waits for the next attempt of a step, so nobody has to look at it before that time.
+    parked: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Until when it has to end, if its workflow has a limit. By the clock of PostgreSQL.
+    deadline_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    # Why it failed, if that wasn't because of a step.
+    error_code: Mapped[str | None] = mapped_column(Text)
 
 
 class Step(Base):
@@ -167,8 +177,17 @@ class Step(Base):
     __table_args__ = (
         CheckConstraint(_one_of("state", STEP_STATES), "state"),
         CheckConstraint("attempt >= 0", "attempt"),
+        CheckConstraint("retries >= 0 AND retries <= attempt", "retries"),
+        CheckConstraint("(state = 'waiting') = (retry_at IS NOT NULL)", "retry_at"),
         Index("ix_steps_ready", "dispatched_at", postgresql_where=text("state = 'ready'")),
         Index("ix_steps_claim", "run_id", "node_id", postgresql_where=text("state = 'ready'")),
+        Index(
+            "ix_steps_retry_at",
+            "retry_at",
+            "run_id",
+            "node_id",
+            postgresql_where=text("state = 'waiting'"),
+        ),
     )
 
     run_id: Mapped[UUID] = mapped_column(
@@ -181,6 +200,10 @@ class Step(Base):
     dispatched_at: Mapped[datetime | None] = mapped_column(Timestamp)
     # When it became ready for its current or next attempt. Only for people.
     ready_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    # How many reported failures were followed by another attempt. The other attempts got lost.
+    retries: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    # When the next attempt may start, by the clock of PostgreSQL. Only while the step waits.
+    retry_at: Mapped[datetime | None] = mapped_column(Timestamp)
 
 
 class StepAttempt(Base):
@@ -196,9 +219,15 @@ class StepAttempt(Base):
         CheckConstraint("(outcome IS NULL) = (finished_at IS NULL)", "finished_at"),
         CheckConstraint(_one_of("error_code", ERROR_CODES), "error_code"),
         CheckConstraint(
-            "(error_code IS NOT NULL) = coalesce(outcome IN ('failed', 'lost'), false) "
+            "(error_code IS NOT NULL) "
+            "= coalesce(outcome IN ('failed', 'retry_scheduled', 'lost'), false) "
             "AND (error_code IS NULL) = (error_message IS NULL)",
             "error",
+        ),
+        CheckConstraint(
+            f"final_reason IS NULL OR ({_one_of('final_reason', FinalReason)} "
+            "AND coalesce(outcome = 'failed', false))",
+            "final_reason",
         ),
         Index(
             "ix_step_attempts_lease", "lease_expires_at", postgresql_where=text("outcome IS NULL")
@@ -228,6 +257,8 @@ class StepAttempt(Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     # Also in the log entry with the technical details, if there is one.
     error_reference: Mapped[UUID | None]
+    # Why there is no further attempt. Missing for failures from before milestone 2C.2.
+    final_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class StepOutput(Base):
@@ -295,6 +326,8 @@ class Worker(Base):
     name: Mapped[str] = mapped_column(Text)
     version: Mapped[str] = mapped_column(Text)
     node_types: Mapped[list[str]] = mapped_column(ARRAY(Text))  # Such as core.merge@1.
+    # The versions of the workflow format that it can read. Older workers don't say it.
+    schema_versions: Mapped[list[int]] = mapped_column(ARRAY(Integer), server_default=text("'{1}'"))
     capacity: Mapped[int]  # Steps that it executes at the same time.
     busy: Mapped[int]  # Places in use, also by handlers that nobody waits for any more.
     state: Mapped[str] = mapped_column(Text)

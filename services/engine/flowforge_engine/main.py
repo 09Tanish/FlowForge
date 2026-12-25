@@ -76,7 +76,7 @@ async def run_orchestrator(
             term,
             {
                 Loop("orchestrator", storage, term.over): orchestrator.work,
-                Loop("recovery", storage, term.over): orchestrator.end_next_lost_attempt,
+                Loop("recovery", storage, term.over): orchestrator.recover,
                 Loop("dispatcher", storage, term.over, storage.dispatch): dispatcher.work,
                 listener: lambda: listener.unless_stopping(dispatcher.listen()),
             },

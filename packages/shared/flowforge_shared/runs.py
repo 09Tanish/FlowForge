@@ -4,7 +4,7 @@ The caller owns the transaction, so what one event changes is saved together or 
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from types import MappingProxyType
@@ -27,41 +27,52 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from flowforge_core.failures import FailureCode
+from flowforge_core.failures import FailureCode, RunFailureCode
 from flowforge_core.planning import (
     CancelRun,
     Decision,
+    Event,
     Execution,
     ExecutionPlan,
+    RunExpired,
     StartRun,
     StepFailed,
     StepLost,
+    StepRetryDue,
+    StepRetryScheduled,
     StepStarted,
     StepSucceeded,
     apply_event,
     cancel,
+    deadline_of,
+    decide_failure,
+    expire,
     initial_execution,
+    is_over,
+    is_parked,
     recover,
+    wake,
 )
 from flowforge_core.planning import Step as StepStatus
+from flowforge_core.retries import FinalReason, Retry
 from flowforge_core.states import RunState, StepState
 from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput
-
-# What the tables can store. The core has more events for retries and deadlines, which only
-# format 2 has. They need a migration first.
-Event = StartRun | CancelRun | StepStarted | StepSucceeded | StepFailed | StepLost
 
 _EVENT_TYPES: Mapping[type[Event], str] = {
     StartRun: "run_started",
     CancelRun: "run_cancelled",
+    RunExpired: "run_expired",
     StepStarted: "step_started",
     StepSucceeded: "step_succeeded",
     StepFailed: "step_failed",
+    StepRetryScheduled: "step_retry_scheduled",
+    StepRetryDue: "step_retry_due",
     StepLost: "step_lost",
 }
 _OUTCOMES: Mapping[type[Event], str] = {
     StepSucceeded: "succeeded",
     StepFailed: "failed",
+    StepRetryScheduled: "retry_scheduled",
     StepLost: "lost",
 }
 
@@ -75,6 +86,35 @@ _SINCE = text("""
     ) AS ports
     FROM run_events WHERE run_id = :run_id AND sequence >= :known
     ORDER BY sequence LIMIT :limit
+""")
+# now() is the same in every statement of a transaction, so nothing becomes due in between.
+_DUE = text("""
+    SELECT run_id, node_id, attempt, retries, retry_at, deadline_at, now() AS now
+    FROM steps JOIN runs ON runs.id = run_id
+    WHERE steps.state = 'waiting' AND retry_at <= now() AND run_id = ANY(CAST(:runs AS uuid[]))
+    ORDER BY retry_at, run_id, node_id LIMIT :limit
+""")
+# One event for each step, numbered from the last one of its run.
+_WAKE = text("""
+    WITH due AS (
+        SELECT run_id, node_id, attempt,
+            row_number() OVER (PARTITION BY run_id ORDER BY node_id) AS place
+        FROM unnest(CAST(:runs AS uuid[]), CAST(:nodes AS text[]), CAST(:attempts AS integer[]))
+            AS steps (run_id, node_id, attempt)
+    ),
+    woken AS (
+        UPDATE steps SET state = 'ready', retry_at = NULL, dispatched_at = NULL,
+            ready_at = clock_timestamp()
+        FROM due WHERE steps.run_id = due.run_id AND steps.node_id = due.node_id
+    ),
+    continued AS (
+        UPDATE runs SET parked = false WHERE parked AND id IN (SELECT run_id FROM due)
+    )
+    INSERT INTO run_events (run_id, sequence, type, node_id, attempt, occurred_at)
+    SELECT run_id, place + (
+            SELECT max(sequence) FROM run_events WHERE run_events.run_id = due.run_id
+        ), 'step_retry_due', node_id, attempt, clock_timestamp()
+    FROM due
 """)
 
 
@@ -151,10 +191,11 @@ async def load_execution(session: AsyncSession, run_id: UUID) -> Execution:
     outputs = select(StepOutput.node_id, StepOutput.port).where(StepOutput.run_id == run_id)
     for node, port in await session.execute(outputs):
         ports[node].add(port)
-    steps = select(Step.node_id, Step.state, Step.attempt).where(Step.run_id == run_id)
+    columns = (Step.node_id, Step.state, Step.attempt, Step.retries)
+    steps = select(*columns).where(Step.run_id == run_id)
     loaded = {
-        node: StepStatus(StepState(state), attempt, frozenset(ports[node]))
-        for node, state, attempt in await session.execute(steps)
+        node: StepStatus(StepState(state), attempt, frozenset(ports[node]), retries)
+        for node, state, attempt, retries in await session.execute(steps)
     }
     return Execution(RunState(run), MappingProxyType(loaded))
 
@@ -224,16 +265,22 @@ def _event_again(
 ) -> Event | None:
     """What the core was told when this event was saved. None: this release doesn't know it."""
     if node is None or attempt is None:
-        if kind == "run_started":
-            return StartRun()
-        return CancelRun() if kind == "run_cancelled" else None
+        of_run: Mapping[str, Event] = {
+            "run_started": StartRun(),
+            "run_cancelled": CancelRun(),
+            "run_expired": RunExpired(),
+        }
+        return of_run.get(kind)
     if kind == "step_succeeded":
         return StepSucceeded(node, attempt, frozenset(ports))
-    if kind == "step_started":
-        return StepStarted(node, attempt)
-    if kind == "step_failed":
-        return StepFailed(node, attempt)
-    return StepLost(node, attempt) if kind == "step_lost" else None
+    of_step: Mapping[str, Event] = {
+        "step_started": StepStarted(node, attempt),
+        "step_failed": StepFailed(node, attempt),
+        "step_retry_scheduled": StepRetryScheduled(node, attempt),
+        "step_retry_due": StepRetryDue(node, attempt),
+        "step_lost": StepLost(node, attempt),
+    }
+    return of_step.get(kind)
 
 
 async def cancel_run(session: AsyncSession, run_id: UUID) -> Decision:
@@ -241,8 +288,102 @@ async def cancel_run(session: AsyncSession, run_id: UUID) -> Decision:
     saved = await lock_run(session, run_id)
     decision = cancel(saved.execution)
     if not decision.ignored:
-        await _save_cancellation(session, saved, decision)
+        await _save_end(session, saved, decision, CancelRun)
     return decision
+
+
+async def expire_run(session: AsyncSession, run_id: UUID) -> bool:
+    """End a locked run if its deadline has come, and return whether it did.
+
+    Like a cancellation, it needs no definition.
+    """
+    query = select(Run.state, Run.deadline_at, func.clock_timestamp()).where(Run.id == run_id)
+    state, deadline, now = (await session.execute(query)).one()
+    if state != RunState.RUNNING or not is_over(deadline, now):
+        return False
+    saved = await load_locked_run(session, run_id)
+    await _save_end(session, saved, expire(saved.execution, deadline, now), RunExpired)
+    return True
+
+
+async def correct_parked(session: AsyncSession, run_id: UUID) -> bool:
+    """Compare the saved flag of a run with its steps, and return whether it was wrong."""
+    saved = await lock_run(session, run_id)
+    parked = is_parked(saved.execution) and saved.execution.run is RunState.RUNNING
+    wrong = update(Run).where(Run.id == run_id, Run.parked != parked).values(parked=parked)
+    return (await session.execute(wrong.returning(Run.id))).first() is not None
+
+
+async def wake_runs(
+    session: AsyncSession, run_ids: Collection[UUID], limit: int
+) -> list[tuple[UUID, StepRetryDue]]:
+    """Make steps ready whose next attempt is due, in runs that this transaction has locked.
+
+    The core decides, and needs only the waiting steps for that. So neither the definition nor the
+    other steps are loaded.
+    """
+    due = defaultdict(list)
+    for row in await session.execute(_DUE, {"runs": list(run_ids), "limit": limit}):
+        due[row.run_id].append(row)
+    woken = []
+    for run_id, rows in due.items():
+        steps = {
+            row.node_id: StepStatus(StepState.WAITING, row.attempt, retries=row.retries)
+            for row in rows
+        }
+        times = {row.node_id: row.retry_at for row in rows}
+        execution = Execution(RunState.RUNNING, MappingProxyType(steps))
+        decision = wake(execution, times, rows[0].now, rows[0].deadline_at)
+        woken += [(run_id, StepRetryDue(node, steps[node].attempt)) for node in decision.ready]
+    if woken:
+        values = {
+            "runs": [run_id for run_id, _ in woken],
+            "nodes": [event.node for _, event in woken],
+            "attempts": [event.attempt for _, event in woken],
+        }
+        await session.execute(_WAKE, values)
+    return woken
+
+
+async def save_failure(  # noqa: PLR0913 - what failed, and what only the caller can know
+    session: AsyncSession,
+    plan: ExecutionPlan,
+    saved: SavedRun,
+    step: tuple[str, int],
+    failure: Failure,
+    *,
+    chance: float,
+) -> tuple[Decision, SavedRun, Retry | FinalReason | None]:
+    """Save what a worker reported about an attempt, together with what follows from it.
+
+    The core decides whether there is another attempt. The chance is a random number from 0 to 1,
+    for the delay. Nothing follows if the report is late or a repetition.
+    """
+    node, attempt = step
+    current = saved.execution.steps[node]
+    if (current.state, current.attempt) == (StepState.RUNNING, attempt):
+        since_the_start = func.clock_timestamp() - StepAttempt.started_at
+        first = (StepAttempt.run_id == saved.id, StepAttempt.node_id == node)
+        elapsed = select(func.extract("epoch", since_the_start)).where(
+            *first, StepAttempt.attempt == 1
+        )
+        follows = decide_failure(
+            plan,
+            saved.execution,
+            node,
+            failure.code,
+            elapsed=float((await session.execute(elapsed)).scalar_one()),
+            chance=chance,
+        )
+        event = (StepRetryScheduled if isinstance(follows, Retry) else StepFailed)(node, attempt)
+        return (
+            *await save_event(session, plan, saved, event, failure=failure, follows=follows),
+            follows,
+        )
+    # Decided already. What was saved first counts, so nothing is drawn or decided again. The core
+    # only says whether this is the same report once more, a late one or a contradiction.
+    again = StepRetryScheduled if current.state is StepState.WAITING else StepFailed
+    return apply_event(plan, saved.execution, again(node, attempt)), saved, None
 
 
 async def record_event(
@@ -253,7 +394,7 @@ async def record_event(
     return decision
 
 
-async def save_event(  # noqa: PLR0913 - the last three belong to one kind of event each
+async def save_event(  # noqa: PLR0913 - the last four belong to one kind of event each
     session: AsyncSession,
     plan: ExecutionPlan,
     saved: SavedRun,
@@ -261,6 +402,7 @@ async def save_event(  # noqa: PLR0913 - the last three belong to one kind of ev
     *,
     outputs: Mapping[str, Any] | None = None,
     failure: Failure | None = None,
+    follows: Retry | FinalReason | None = None,
     lease: Lease | None = None,
 ) -> tuple[Decision, SavedRun]:
     """Decide what an event changes in a locked run, and save only that.
@@ -271,21 +413,38 @@ async def save_event(  # noqa: PLR0913 - the last three belong to one kind of ev
     outputs = outputs or {}
     if outputs.keys() != (event.outputs if isinstance(event, StepSucceeded) else set()):
         raise ValueError("the data doesn't match the output ports of the event")
-    if isinstance(event, StepFailed) != (failure is not None):
-        raise ValueError("a failed step needs a failure, and nothing else has one")
-    if isinstance(event, StepStarted) != (lease is not None):
-        raise ValueError("a started step needs a lease, and nothing else has one")
+    for kinds, data, what in (
+        ((StepFailed, StepRetryScheduled), failure is not None, "a failed attempt has a failure"),
+        ((StepFailed,), isinstance(follows, FinalReason), "a failure for good has a reason"),
+        ((StepRetryScheduled,), isinstance(follows, Retry), "a planned retry has a delay"),
+        ((StepStarted,), lease is not None, "a started step has a lease"),
+    ):
+        if isinstance(event, kinds) != data:
+            raise ValueError(f"{what}, and nothing else has one")
     decision = apply_event(plan, saved.execution, event)
     if decision.ignored:
         return decision, saved
 
-    if isinstance(event, CancelRun):
-        return decision, await _save_cancellation(session, saved, decision)
-    run_id = saved.id
-    attempt = event.attempt if isinstance(event, StepStarted) else None
-    changes = _step_changes(run_id, decision, attempt)
-    now = func.clock_timestamp()
-    if isinstance(event, StepStarted) and lease:
+    if isinstance(event, CancelRun | RunExpired):
+        return decision, await _save_end(session, saved, decision, type(event))
+    run_id, now = saved.id, func.clock_timestamp()
+    of_run = _parking(plan, saved.execution, decision.execution)
+    kind = _EVENT_TYPES[type(event)]
+    if isinstance(event, StartRun):
+        if plan.definition.limits.deadline_seconds:
+            # The same moment for both, so that the core works out the one from the other.
+            started_at = (await session.execute(select(now))).scalar_one()
+            of_run |= {"started_at": started_at, "deadline_at": deadline_of(plan, started_at)}
+        changes = _step_changes(run_id, decision)
+        return decision, await _save_together(session, saved, decision, changes, kind, **of_run)
+    of_step: dict[str, Any] = {}
+    if isinstance(event, StepStarted):
+        of_step = {"attempt": event.attempt}
+    elif isinstance(follows, Retry):
+        retries = decision.execution.steps[event.node].retries
+        of_step = {"retries": retries, "retry_at": now + timedelta(seconds=follows.delay_seconds)}
+    changes = _step_changes(run_id, decision, **of_step)
+    if lease:
         changes.append(
             insert(StepAttempt).values(
                 run_id=run_id,
@@ -296,28 +455,34 @@ async def save_event(  # noqa: PLR0913 - the last three belong to one kind of ev
                 lease_expires_at=lease_end(lease.seconds),
             )
         )
-    elif isinstance(event, StepSucceeded | StepFailed | StepLost):
+    elif type(event) in _OUTCOMES:
         lost = LEASE_LOST if isinstance(event, StepLost) else None
+        reason = follows if isinstance(follows, FinalReason) else None
         outcome = _OUTCOMES[type(event)]
-        changes.append(_attempts_closed(run_id, [event.node], outcome, failure or lost))
+        changes.append(_attempts_closed(run_id, [event.node], outcome, failure or lost, reason))
     changes += [
         insert(StepOutput).values(run_id=run_id, node_id=event.node, port=port, data=data)
         for port, data in outputs.items()
-        if isinstance(event, StepSucceeded)
     ]
-    step = None if isinstance(event, StartRun) else (event.node, event.attempt)
-    kind = _EVENT_TYPES[type(event)]
-    return decision, await _save_together(session, saved, decision, changes, kind, step)
+    step = (event.node, event.attempt)
+    return decision, await _save_together(session, saved, decision, changes, kind, step, **of_run)
 
 
-async def _save_cancellation(
-    session: AsyncSession, saved: SavedRun, decision: Decision
+async def _save_end(
+    session: AsyncSession,
+    saved: SavedRun,
+    decision: Decision,
+    event: type[CancelRun | RunExpired],
 ) -> SavedRun:
+    """Save that a run was ended before its steps could finish."""
     changes = _step_changes(saved.id, decision)
     running = [c.node for c in decision.transitions if c.before is StepState.RUNNING]
     if running:
         changes.append(_attempts_closed(saved.id, running, "cancelled"))
-    return await _save_together(session, saved, decision, changes, _EVENT_TYPES[CancelRun])
+    of_run: dict[str, Any] = {"parked": False}
+    if event is RunExpired:
+        of_run["error_code"] = RunFailureCode.DEADLINE_EXCEEDED
+    return await _save_together(session, saved, decision, changes, _EVENT_TYPES[event], **of_run)
 
 
 async def recover_run(
@@ -328,7 +493,9 @@ async def recover_run(
     if decision.execution == saved.execution:
         return decision, saved
     changes = _step_changes(saved.id, decision)
-    return decision, await _save_together(session, saved, decision, changes, "run_recovered")
+    of_run = _parking(plan, saved.execution, decision.execution)
+    saved = await _save_together(session, saved, decision, changes, "run_recovered", **of_run)
+    return decision, saved
 
 
 def lease_end(seconds: float) -> ColumnElement[datetime]:
@@ -336,18 +503,23 @@ def lease_end(seconds: float) -> ColumnElement[datetime]:
     return func.clock_timestamp() + timedelta(seconds=seconds)
 
 
-def _step_changes(
-    run_id: UUID, decision: Decision, attempt: int | None = None
-) -> list[Insert | Update]:
+def _parking(plan: ExecutionPlan, before: Execution, after: Execution) -> dict[str, Any]:
+    """Whether the run begins or ends to wait only. In most runs no step can ever wait."""
+    if not plan.policies:
+        return {}
+    parked = is_parked(after)
+    return {} if parked == is_parked(before) else {"parked": parked}
+
+
+def _step_changes(run_id: UUID, decision: Decision, **of_step: Any) -> list[Insert | Update]:
+    """One statement for each new state. An event that changes more of its step has only one."""
     after = decision.execution
     changed = defaultdict(list)
     for node in dict.fromkeys(change.node for change in decision.transitions):
         changed[after.steps[node].state].append(node)
     statements: list[Insert | Update] = []
     for state, nodes in changed.items():
-        values: dict[str, Any] = {"state": state}
-        if attempt is not None:
-            values["attempt"] = attempt
+        values: dict[str, Any] = {"state": state, "retry_at": None, **of_step}
         if state is StepState.READY:
             # It has to be sent, also if this happened before.
             values |= {"dispatched_at": None, "ready_at": func.clock_timestamp()}
@@ -363,6 +535,7 @@ async def _save_together(  # noqa: PLR0913, PLR0917 - what happened, and what fo
     changes: list[Insert | Update],
     kind: str,
     step: tuple[str, int] | None = None,
+    **of_run: Any,
 ) -> SavedRun:
     """Save all changes and the event with one statement.
 
@@ -372,8 +545,9 @@ async def _save_together(  # noqa: PLR0913, PLR0917 - what happened, and what fo
     state = decision.execution.run
     if state is not saved.execution.run:
         column = "started_at" if state is RunState.RUNNING else "finished_at"
-        values = {"state": state, column: func.clock_timestamp()}
-        changes = [*changes, update(Run).where(Run.id == saved.id).values(values)]
+        of_run = {"state": state, column: func.clock_timestamp(), **of_run}
+    if of_run:
+        changes = [*changes, update(Run).where(Run.id == saved.id).values(of_run)]
     sequence = saved.sequence + 1
     others = (change.cte(f"change_{number}") for number, change in enumerate(changes))
     await session.execute(_new_event(saved.id, sequence, kind, step).add_cte(*others))
@@ -381,7 +555,11 @@ async def _save_together(  # noqa: PLR0913, PLR0917 - what happened, and what fo
 
 
 def _attempts_closed(
-    run_id: UUID, nodes: list[str], outcome: str, failure: Failure | None = None
+    run_id: UUID,
+    nodes: list[str],
+    outcome: str,
+    failure: Failure | None = None,
+    reason: FinalReason | None = None,
 ) -> Update:
     error = {}
     if failure:
@@ -389,6 +567,7 @@ def _attempts_closed(
             "error_code": failure.code,
             "error_message": failure.message,
             "error_reference": failure.reference,
+            "final_reason": reason,
         }
     return (
         update(StepAttempt)

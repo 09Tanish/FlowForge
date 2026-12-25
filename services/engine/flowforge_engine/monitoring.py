@@ -23,7 +23,12 @@ class Happened(StrEnum):
     ACKNOWLEDGEMENT_FAILED = "acknowledgement_failed"
     CLAIM_DECLINED = "claim_declined"  # Left for another worker, which knows the type of node.
     ATTEMPT_LOST = "attempt_lost"
-    RECOVERY_POSTPONED = "recovery_postponed"  # Somebody else used the run for too long.
+    RETRY_SCHEDULED = "retry_scheduled"
+    RETRY_DUE = "retry_due"
+    RUN_EXPIRED = "run_expired"
+    # Somebody else used the run for too long.
+    RECOVERY_POSTPONED = "recovery_postponed"
+    DUE_POSTPONED = "due_postponed"  # The same with a retry or a deadline.
     WORKER_SILENT = "worker_silent"  # It stopped reporting without having said goodbye.
     SIGNAL_FAILED = "signal_failed"
     STREAM_CREATED = "stream_created"
@@ -39,7 +44,10 @@ LEVELS = {
     Happened.ACKNOWLEDGEMENT_FAILED: logging.WARNING,
     Happened.CLAIM_DECLINED: logging.INFO,
     Happened.ATTEMPT_LOST: logging.WARNING,
+    Happened.RETRY_SCHEDULED: logging.INFO,
+    Happened.RUN_EXPIRED: logging.WARNING,
     Happened.RECOVERY_POSTPONED: logging.WARNING,
+    Happened.DUE_POSTPONED: logging.WARNING,
     Happened.WORKER_SILENT: logging.WARNING,
     Happened.STREAM_CREATED: logging.WARNING,
     Happened.REDIS_RECOVERED: logging.INFO,

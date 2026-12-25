@@ -35,7 +35,7 @@ WAITING = text("""
     ),
     candidates AS (
         SELECT id, claimed_at, created_at FROM runs
-        WHERE state = 'running' AND id <> ALL(CAST(:aside AS uuid[])) AND EXISTS (
+        WHERE state = 'running' AND NOT parked AND id <> ALL(CAST(:aside AS uuid[])) AND EXISTS (
             SELECT 1 FROM steps WHERE run_id = runs.id AND state = 'ready' AND (
                 dispatched_at IS NULL
                 OR dispatched_at < now() - make_interval(secs => :interval)

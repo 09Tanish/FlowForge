@@ -18,8 +18,7 @@ from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from flowforge_core.builtin import BUILTIN_TYPES
-from flowforge_core.definition import WorkflowDefinition
-from flowforge_core.json_values import parse_strictly
+from flowforge_core.definition import read_definition
 from flowforge_core.planning import ExecutionPlan, plan_execution
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.monitoring import Happened, Monitor
@@ -109,7 +108,7 @@ class Storage:
         )
 
         def prepare() -> ExecutionPlan:
-            return plan_execution(parse_strictly(WorkflowDefinition, document), BUILTIN_TYPES)
+            return plan_execution(read_definition(document), BUILTIN_TYPES)
 
         plan = await asyncio.to_thread(prepare)
         self._plans.put((workflow_id, version), plan, len(plan.order))

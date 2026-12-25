@@ -28,7 +28,8 @@ class EngineSettings(RedisSettings):
     engine_poll_seconds: float = Field(default=0.5, ge=0.01, le=10)
     # How long a step stays reserved after its engine disappeared. Renewed three times as often.
     engine_lease_seconds: float = Field(default=30.0, ge=1, le=3600)
-    # How often a step is started before the engine gives up, if attempts keep getting lost.
+    # After how many lost attempts the engine gives a step up. Reported failures don't count here,
+    # because the workflow says how often they are retried.
     engine_max_attempts: int = Field(default=3, ge=1, le=100)
     engine_step_timeout_seconds: float = Field(default=30.0, gt=0, le=3600)
     # The largest output of one port, and the largest total input of one step.

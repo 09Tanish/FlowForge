@@ -29,6 +29,7 @@ def execute(
         BUILTIN_HANDLERS,
         received,
         run_input=run_input,
+        operation="run/x",
         max_bytes=max_bytes,
     )
     assert (received, run_input) == before

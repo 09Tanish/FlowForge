@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from flowforge_core.definition import SCHEMA_VERSIONS
 from flowforge_engine.handlers import Handlers
 from flowforge_engine.monitoring import Happened
 from flowforge_engine.storage import Storage
@@ -96,6 +97,7 @@ class Registration:
             "name": settings.engine_worker_name,
             "version": version("flowforge-engine"),
             "node_types": self._node_types,
+            "schema_versions": list(SCHEMA_VERSIONS),
             "capacity": settings.engine_concurrency,
             "started_at": now - timedelta(seconds=monotonic() - self._started),
         }
