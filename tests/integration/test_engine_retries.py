@@ -847,6 +847,7 @@ async def test_nothing_is_woken_too_early(runs: Runs, parts: Parts) -> None:
     assert not await parts.orchestrator.wake_due_steps()
     assert await runs.rows("SELECT count(*) FROM steps WHERE state = 'ready'") == [(0,)]
     await runs.rows(ALL_DUE)
+    parts.storage.dispatch.clear()
     await parts.orchestrator.wake_due_steps()
     (state,) = await runs.rows(
         "SELECT state, retry_at, dispatched_at, ready_at > now() - interval '5 s' FROM steps "
