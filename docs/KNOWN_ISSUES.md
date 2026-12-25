@@ -2,7 +2,7 @@
 
 - **No sign-in.** Anyone who can reach the ports can use the API. Compose publishes them on `127.0.0.1`
   only. Don't expose FlowForge to a network before Phase 5.
-- **Workflows are created and started through the API only.** The interface shows them and can't change anything.
+- **Workflows are created and started through the API only.** The interface shows them, and the only thing that it can change is the [review of a failed run](api/failures.md#reviews).
 - **One run executes at most about 120 steps per second**, however many workers there are, because its steps wait for each other while they are
   saved. Many runs together get faster with more workers. See the [measurements](benchmarks/phase-2b.md).
 - **PostgreSQL's default of 100 connections is enough for 11 workers** with the default settings: see
@@ -36,6 +36,12 @@
   data that you need**: from the first draft in format 2 on, there is no way back to an older release except a backup. See [the
   switch](architecture/phase-2c-readiness.md#the-switch).
 - **Undoing migration `0005` refuses if anything of format 2 exists.** Otherwise it removes the reasons why steps failed for good, and nothing else.
+- **A failed run can't be continued yet.** That is milestone 2C.4. Until then a new run has to do everything again, also [effects outside
+  FlowForge](architecture/execution-engine.md).
+- **Nobody knows who wrote a review**, and the last change replaces the one before without a trace. The interface warns if somebody else has changed it meanwhile, the API doesn't.
+- **A page of failures is slow if it has many different, very large workflows**, because the names of the steps are only in the workflow: half a second with 20 different ones of 10,000
+  steps each. See the [measurement](benchmarks/phase-2c3.md#names-of-steps).
+- **Undoing migration `0006` refuses if there are reviews**, because it would delete them. The release before it works with these tables as they are.
 - **After an outage of FlowForge, all retries that became due start together, and new runs wait for them.** See the
   [measurement](benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment). It can only happen with the switch open.
 - **A retry can repeat an effect outside FlowForge** if a node wrongly says that nothing has happened. A stable

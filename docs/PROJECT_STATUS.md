@@ -1,14 +1,14 @@
 # Project status
 
 **Phases 0 and 1 are accepted. Phase 2 is in progress**: milestones 2A, reliable delivery through Redis, and 2B, distributed workers, are
-accepted. For 2C, retries and failed runs, the architecture and the first part, 2C.1, are accepted. The second part, 2C.2, executes retries. It is built and waits
-for the owner's review. It is switched off, so nothing changes for users yet.
+accepted. For 2C, retries and failed runs, the architecture and the first two parts are accepted: 2C.1, the rules, and 2C.2, their execution, which is switched off. The
+third part, 2C.3, lists failed runs and saves reviews. It is built and waits for the owner's review.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestones 2A, 2B and 2C.1 accepted. 2C.2 in review. 2C.3, 2C.4, 2D and 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 2 | Milestones 2A, 2B, 2C.1 and 2C.2 accepted. 2C.3 in review. 2C.4, 2D and 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
 | 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
 
 ## Works today
@@ -25,11 +25,13 @@ for the owner's review. It is switched off, so nothing changes for users yet.
   everything. See the [demonstrations](demonstrations/phase-2a.md).
 - **Several processes:** [any number of workers](architecture/distributed-workers.md) and one active orchestrator. Each of them may be stopped, killed,
   frozen or cut off. See the [demonstrations](demonstrations/phase-2b.md).
+- **Failed runs:** a list with filters, every attempt of a step, and [reviews](api/failures.md#reviews) that say what people did about it. See the
+  [demonstration](demonstrations/phase-2c3.md).
 - **Operations:** the state of the workers and of the queue at this moment, through the [API](api/operations.md).
 - Workflow rules as a library: format, node contracts, validation, state machines and planning. Also the rules for recovery runs, which nothing uses yet.
-- Data: PostgreSQL with eight tables, and Alembic migrations.
-- Web, read only: workflows, executions with steps, data, errors and timeline, live system status, light and dark
-  themes.
+- Data: PostgreSQL with nine tables, and Alembic migrations.
+- Web: workflows, executions with steps, data, errors and timeline, failures, live system status, light and dark
+  themes. Reviews are the only thing that can be changed there.
 - Development: Docker Compose stack, automated tests of every part, GitHub Actions.
 
 ## Built, but switched off
@@ -40,7 +42,7 @@ for the owner's review. It is switched off, so nothing changes for users yet.
 
 ## Doesn't exist yet
 
-- The list of failures, reviews, recovery runs, and the scheduler. For recovery runs, only the rules exist.
+- Recovery runs, which continue a failed run, and the scheduler. For recovery runs, only the rules exist.
 - An editor. Creating, starting and cancelling happen through the API.
 - Nodes that reach other services or execute code.
 - Sign-in and access control.
@@ -52,12 +54,18 @@ for the owner's review. It is switched off, so nothing changes for users yet.
 | --- | --- | --- |
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
-| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). **2C.2 in review**, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). 2C.3 and 2C.4 not started. |
+| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). 2C.2 accepted, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). **2C.3 in review**, @@PR@@. 2C.4 not started. |
 | 2D and 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
+
+### Milestone 2C.3, list of failures
+
+@@STATUS@@
 
 ### Milestone 2C.2, execution of retries
 
-- **In review.** [Verification](reviews/phase-2c2-verification.md), [demonstrations](demonstrations/phase-2c2.md), [benchmark](benchmarks/phase-2c2.md). [PR 14](https://github.com/09Tanish/FlowForge/pull/14).
+- **Accepted on 2026-12-25.** Merged as `971d3c9`, from `5f780b9`. All eight CI jobs passed [before](https://github.com/09Tanish/FlowForge/actions/runs/51775852257) and
+  [after](https://github.com/09Tanish/FlowForge/actions/runs/51804162784) the merge. [Verification](reviews/phase-2c2-verification.md),
+  [demonstrations](demonstrations/phase-2c2.md), [benchmark](benchmarks/phase-2c2.md). [PR 14](https://github.com/09Tanish/FlowForge/pull/14).
 - A failed step waits and is tried again, if the policy of its node allows it. A run can have a deadline. Waiting survives crashes, restarts and the loss of everything in
   Redis, because its time is in PostgreSQL. One attempt is never counted twice.
 - **It is switched off.** `API_RETRIES_ENABLED` is `false`, and the API refuses format 2 as before. An older worker also keeps format 2 from being used.

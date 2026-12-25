@@ -16,10 +16,46 @@ recovery](../architecture/dead-letter-management.md).
 ## List failures
 
 ```bash
-curl 'http://localhost:8000/api/v1/failures?review=open&limit=1'
+curl 'http://localhost:8000/api/v1/failures?review=open&reason=permanent&limit=1'
 ```
 
-@@LIST@@
+```json
+{
+  "items": [
+    {
+      "run_id": "b70ea969-3ab6-47ae-bd89-da0cd99b1940",
+      "workflow_id": "8bca72a7-180f-485f-9725-e766958bf251",
+      "workflow_version": 1,
+      "workflow_name": "Review large orders",
+      "failed_at": "2026-12-25T19:43:34.327019Z",
+      "error_code": null,
+      "failed_step_count": 1,
+      "failed_steps": [
+        {
+          "node_id": "is_high",
+          "name": "Above 1000?",
+          "type": "core.condition",
+          "attempts": 1,
+          "retries": 0,
+          "lost_attempts": 0,
+          "reason": "permanent",
+          "error": {
+            "code": "invalid_input_type",
+            "message": "The field 'total' isn't a number, so it can't be compared.",
+            "reference": "ff17b1a3-2e7e-4e3e-8e00-a2a778048ad7"
+          }
+        }
+      ],
+      "review": {
+        "status": "open",
+        "note": "",
+        "updated_at": null
+      }
+    }
+  ],
+  "next_cursor": null
+}
+```
 
 | Field | Meaning |
 | --- | --- |
@@ -58,12 +94,16 @@ Data of the workflow isn't here: read [the run and its steps](runs.md#look-at-a-
 ## Reviews
 
 ```bash
-curl -X PUT http://localhost:8000/api/v1/failures/@@RUN@@/review \
-  -H 'Content-Type: application/json' -d '{"status": "investigating", "note": "Asked the provider."}'
+curl -X PUT http://localhost:8000/api/v1/failures/c46e4ce5-d24c-4d2d-9f33-026930172c2f/review \
+  -H 'Content-Type: application/json' -d '{"status": "investigating", "note": "The shop has a new limit. Asked them to raise it."}'
 ```
 
 ```json
-@@REVIEW@@
+{
+  "status": "investigating",
+  "note": "The shop has a new limit. Asked them to raise it.",
+  "updated_at": "2026-12-25T19:43:41.002240Z"
+}
 ```
 
 | Status | Meaning |

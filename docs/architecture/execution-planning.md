@@ -97,7 +97,7 @@ Attempts match the numbered attempts of [decision 0002](../decisions/0002-postgr
 | Visual debugging | Issues and transitions name nodes and edges. `summarize` explains waiting steps. | The editor. The API shows steps, data and events. |
 | Metrics and costs per node | Every attempt has a number to attach them to | A usage field in `step_attempts` |
 | AI-generated workflows | JSON Schema, and structured errors to correct them with | The generator |
-| Failure recovery | Categories, [retries](retry-scheduling.md), and recovery runs as rules | The list of failures in 2C.3, and recovery runs in 2C.4 |
+| Failure recovery | Categories, [retries](retry-scheduling.md), and recovery runs as rules | Saving and continuing recovery runs in 2C.4. The [list of failures](dead-letter-management.md) needs no rule of the core. |
 | Comparing versions | Stable IDs and one canonical text | A comparison |
 | Integrations and credentials | Versioned contracts | Execution, and a store for credentials |
 | Subworkflows | A node type can hold the ID and version of a workflow | Nested runs |

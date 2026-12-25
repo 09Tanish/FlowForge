@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from engines import Parts, Runs, copy_run, expire, hide_type, node, play, workflow
-from helpers import pages
+from helpers import create, match, pages, publish, start
 from httpx import AsyncClient
 from nodes import Outside, call
 
@@ -126,6 +126,8 @@ async def test_every_kind_of_failure(runs: Runs, parts: Parts) -> None:
     # The latest first, on however many pages.
     assert await ids(runs) == list(reversed(made.values()))
     assert await ids(runs, limit=3) == list(reversed(made.values()))
+    full = await runs.api.get("/failures", params={"limit": len(made)})
+    assert full.json()["next_cursor"] is None, "there is nothing after a page that is just full"
 
     found = {name: await failure(runs, run_id) for name, run_id in made.items()}
     assert await failures(runs) == list(reversed(found.values()))
@@ -216,6 +218,12 @@ async def test_a_reason_and_a_code_belong_to_the_same_step(runs: Runs, parts: Pa
     assert await ids(runs, code="timeout") == [other, run_id]
 
 
+async def test_only_the_last_attempt_has_the_code_of_the_failure(runs: Runs, parts: Parts) -> None:
+    run_id = await failed(runs, parts, BUSY, "rate_limited", **RETRIED)
+    assert await ids(runs, code="rate_limited") == [run_id]
+    assert await ids(runs, code=BUSY) == []
+
+
 async def test_a_deadline_and_a_failed_step(runs: Runs, parts: Parts) -> None:
     """The step failed first, and the other one took too long to end."""
     nodes = (call("bad", "authentication_failed"), call("slow"))
@@ -244,6 +252,29 @@ async def test_failures_of_one_workflow(runs: Runs, parts: Parts) -> None:
     assert await ids(runs, workflow_id=str(uuid4())) == []
 
 
+async def test_failures_of_two_versions(runs: Runs, parts: Parts) -> None:
+    """Each has the names of the version that ran."""
+    made = []
+    saved = await create(runs.api, workflow(call("send", BUSY), edges=["start send"]))
+    path = f"/workflows/{saved['id']}"
+    for version, name in enumerate(("Old", "New"), 1):
+        body = workflow(call("send", BUSY) | {"name": f"{name} step"}, edges=["start send"])
+        changed = await runs.api.patch(
+            path, json=body | {"name": name}, headers=match(saved["revision"])
+        )
+        assert changed.status_code == 200, changed.text
+        await publish(runs.api, changed.json())
+        saved = (await runs.api.get(path)).json()
+        run_id = (await start(runs.api, saved["id"]))["id"]
+        assert await play(runs, parts, run_id) == "failed"
+        made.append((run_id, version, name, f"{name} step"))
+    found = [
+        (f["run_id"], f["workflow_version"], f["workflow_name"], f["failed_steps"][0]["name"])
+        for f in await failures(runs)
+    ]
+    assert found == made[::-1]
+
+
 async def test_runs_that_failed_at_the_same_moment(runs: Runs, parts: Parts) -> None:
     """No page repeats one or leaves one out."""
     made = {await failed(runs, parts, BUSY) for _ in range(5)}
@@ -269,6 +300,9 @@ async def test_very_many_failed_steps(runs: Runs, parts: Parts) -> None:
     assert (many["run_id"], one["run_id"]) == (run_id, small)
     assert (many["failed_step_count"], one["failed_step_count"]) == (25, 1)
     assert [step["node_id"] for step in many["failed_steps"]] == names[:4:-1]
+    await runs.rows("UPDATE step_attempts SET finished_at = '2026-12-01T10:00:00Z'")
+    same_moment = (await failure(runs, run_id))["failed_steps"]
+    assert [step["node_id"] for step in same_moment] == names[:20]
 
 
 async def test_failures_from_before_the_reasons_were_saved(runs: Runs, parts: Parts) -> None:
@@ -497,6 +531,8 @@ async def test_all_attempts_of_a_step(runs: Runs, parts: Parts) -> None:
     for limit in (7, 30, 100):
         found = await pages(runs.api, f"{path}/attempts", limit=limit)
         assert [a["attempt"] for a in found] == list(range(30, 0, -1))
+    full = await runs.api.get(f"{path}/attempts", params={"limit": 30})
+    assert full.json()["next_cursor"] is None
     assert len((await runs.step(run_id, "send"))["attempts"]) == 20
 
 

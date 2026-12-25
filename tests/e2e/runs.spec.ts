@@ -40,6 +40,14 @@ async function submit(request: APIRequestContext, definition: object, input: obj
   return { name, id: String((await run.json()).id) };
 }
 
+/** A run that has already failed: the pages of failures look for new ones only every 15 seconds. */
+async function submitFailing(request: APIRequestContext, number = "A-1") {
+  const run = await submit(request, ORDER, { number, total: "a lot" });
+  const failure = async () => (await request.get(`${API}/failures/${run.id}`)).status();
+  await expect.poll(failure).toBe(200);
+  return run;
+}
+
 const summary = (page: Page) => page.getByRole("region", { name: "Summary" });
 
 test("shows a real run from the list to the data of a step", async ({ page, request }) => {
@@ -182,7 +190,7 @@ test("reviews a failed run, only with the keyboard", async ({ page, request }) =
 });
 
 test("finds a failure with filters that stay in the address", async ({ page, request }) => {
-  const run = await submit(request, ORDER, { number: "A-1", total: "a lot" });
+  const run = await submitFailing(request);
   const good = await submit(request, ORDER, { number: "A-1", total: 80 });
   await page.goto("/failures");
   const row = page.getByRole("row", { name: new RegExp(run.name) });
@@ -190,10 +198,10 @@ test("finds a failure with filters that stay in the address", async ({ page, req
   await expect(row).toContainText("Open");
   await expect(page.getByText(good.name)).toHaveCount(0);
 
-  await page.getByLabel("Error code").selectOption("invalid_input_type");
-  await page.getByLabel("Not tried again because").selectOption("permanent");
   await page.getByLabel("Review").selectOption("Open");
-  await expect(page).toHaveURL("/failures?code=invalid_input_type&reason=permanent&review=open");
+  await page.getByLabel("Not tried again because").selectOption("permanent");
+  await page.getByLabel("Error code").selectOption("invalid_input_type");
+  await expect(page).toHaveURL("/failures?review=open&reason=permanent&code=invalid_input_type");
   await expect(row).toBeVisible();
   await page.getByLabel("Error code").selectOption("timeout");
   await expect(page.getByText("No failure fits these filters")).toBeVisible();
@@ -212,7 +220,7 @@ test("finds a failure with filters that stay in the address", async ({ page, req
 });
 
 test("keeps a review that couldn't be saved", async ({ page, request }) => {
-  const run = await submit(request, ORDER, { number: "A-1", total: "a lot" });
+  const run = await submitFailing(request);
   await page.goto(`/failures/${run.id}`);
   await page.getByLabel("Status").selectOption("Ignored");
   await page.getByLabel("Note").fill("Only a test.");
@@ -236,7 +244,7 @@ test("says when a failure doesn't exist", async ({ page, request }) => {
 
 for (const width of [360, 768, 1280]) {
   test(`lists and details fit a screen ${width} pixels wide`, async ({ page, request }) => {
-    const run = await submit(request, ORDER, { number: "x".repeat(300), total: "y" });
+    const run = await submitFailing(request, "x".repeat(300));
     await page.setViewportSize({ width, height: 800 });
     const failure = `/failures/${run.id}`;
     const note = "x".repeat(2000);

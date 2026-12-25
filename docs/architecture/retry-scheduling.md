@@ -1,7 +1,7 @@
 # Retries: scheduling and storage
 
 **Built in milestone 2C.2, and switched off**: only a workflow in format 2 uses it, and none can be created until [the switch](phase-2c-readiness.md#the-switch)
-is opened. Everything about recovery runs, failures and reviews on this page is still planned, for 2C.3 and 2C.4. The reasons and alternatives are in [decision
+is opened. The parts for the [list of failures](dead-letter-management.md) were built in 2C.3 and need no switch. Everything about recovery runs is still planned, for 2C.4. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-3, R-6 and R-7.
 
 Numbers from the [throwaway prototype](phase-2c-readiness.md#evidence) are marked. All others were [measured](../benchmarks/phase-2c2.md) with the real code.
@@ -10,7 +10,7 @@ Numbers from the [throwaway prototype](phase-2c-readiness.md#evidence) are marke
 | --- | --- |
 | Saving a failure and what follows, waking, ending at the deadline | `save_failure`, `wake_runs` and `expire_run` in `packages/shared/flowforge_shared/runs.py` |
 | Looking for what is due | `wake_due_steps`, `expire_next_run` and `continue_next_overdue_run` in `orchestrator.py` |
-| Tables | Migration `0005` |
+| Tables | Migrations `0005` and `0006` |
 
 ## The way of a retry
 
@@ -249,6 +249,7 @@ erDiagram
 | `ix_runs_failed` | `finished_at, id`, failed runs | List of failures | 2C.3 |
 | `ix_step_attempts_failed` | `run_id, node_id`, failed attempts | Which steps of a run failed | 2C.3 |
 | `ix_step_attempts_failed_code` | `error_code, run_id`, failed attempts | Filter by code | 2C.3 |
+| `st_step_attempts_failure`: statistics, not an index. Not in the design. | `outcome, error_code, final_reason` | Filter by code and reason: [see there](dead-letter-management.md#cost) | 2C.3 |
 | `uq_runs_recovers_run_id` | `recovers_run_id`, if filled | One recovery for each run | 2C.4 |
 
 All of it together took 0.6 s with 100,000 runs, 500,000 steps and 1.2 million events. The tables are locked meanwhile. Existing rows keep their
@@ -269,7 +270,7 @@ Every row is one transaction, and the change itself one statement. Whoever chang
 | **End a run at its deadline** | Orchestrator: the run | Run `failed` with `deadline_exceeded`. Open steps and attempts `cancelled`. Event `run_expired`. | Nothing is saved. The next round finds it again. |
 | **Record a lost attempt** | Orchestrator: the run, then the attempt | As today. `retries` stays the same. | As today |
 | **Create a recovery run** | API: the workflow, shared. The original run isn't locked. | Run with both links, all steps, event `run_created` | Nothing is saved. Asking again is harmless. |
-| **Change a review** | API: that row | The row | Nothing is saved |
+| **Change a review** | API: that row. The run isn't locked, because a failed run never changes. | The row | Nothing is saved |
 
 - **Decision and effect can't be separated.** There is no moment in which an attempt is closed, but its step neither waits nor has failed.
 - **The original run isn't locked for a recovery**, because a terminal run never changes. In the prototype, locking it led to deadlocks with the

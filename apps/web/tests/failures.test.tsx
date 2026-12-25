@@ -142,6 +142,16 @@ describe("failure list", () => {
 });
 
 describe("failure", () => {
+  it.each([
+    { review: { ...OPEN, status: "forgotten" } },
+    { failed_step_count: undefined },
+    { failed_steps: [{ ...SEND, error: null }] },
+  ])("doesn't guess what an answer means that it can't read: %j", async (part) => {
+    stubPaths({ [PATH]: { body: { ...FAILURE, ...part } } });
+    render(<FailureDetail id={RUN.id} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("This failure can't be shown");
+  });
+
   it("shows the steps and loads their attempts on request", async () => {
     const attempt = { ...STEP.last_attempt, outcome: "failed", error: SEND.error };
     const { fetchStub } = stubPaths({
@@ -159,7 +169,10 @@ describe("failure", () => {
     expect(step).toHaveTextContent("ref-1");
     expect(step).toHaveTextContent("4 attempts, with 1 retry and 2 lost");
     expect(requests(fetchStub)).toEqual([PATH]);
-    await userEvent.click(screen.getByRole("button", { name: "Show the attempts of Send" }));
+    const button = screen.getByRole("button", { name: "Show the attempts of Send" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
     const list = await screen.findByRole("list", { name: "Attempts, newest first" });
     expect(
       within(list)
@@ -170,6 +183,9 @@ describe("failure", () => {
         (text) => text.slice(0, 23),
       ),
     );
+    const [, lost, retried] = within(list).getAllByRole("listitem");
+    expect(retried).toHaveTextContent("The service said no. service_failed ref-1");
+    expect(lost).not.toHaveTextContent("The service said no.");
     expect(screen.getByRole("link", { name: /Execution with its data/ })).toHaveAttribute(
       "href",
       `/executions/${RUN.id}`,
@@ -227,6 +243,7 @@ describe("review", () => {
     expect(save()).toBeDisabled();
     expect(screen.queryByLabelText("Note")).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText("Status"), "Investigating");
+    expect(screen.getByLabelText("Note")).toHaveAttribute("maxlength", "2000");
     await userEvent.type(screen.getByLabelText("Note"), "Asked.");
     replies[`${PATH}/review`] = { body: LOOKED_AT };
     // The next answer of the API takes a while.
@@ -275,6 +292,29 @@ describe("review", () => {
     await userEvent.click(save());
     expect(await screen.findByText("The review is saved.")).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("isn't sent twice while the first answer is missing", async () => {
+    const { replies } = await show();
+    await userEvent.selectOptions(screen.getByLabelText("Status"), "Resolved");
+    replies[`${PATH}/review`] = "pending";
+    await userEvent.click(save());
+    expect(await screen.findByRole("button", { name: "Saving" })).toBeDisabled();
+  });
+
+  it("shows what others write after it was saved here", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { replies } = await show();
+    await user.selectOptions(screen.getByLabelText("Status"), "Investigating");
+    replies[`${PATH}/review`] = { body: LOOKED_AT };
+    replies[PATH] = { body: { ...FAILURE, review: LOOKED_AT } };
+    await user.click(save());
+    expect(await screen.findByText("The review is saved.")).toBeVisible();
+    const theirs = { status: "ignored", note: "Known.", updated_at: "2026-12-22T12:00:00Z" };
+    replies[PATH] = { body: { ...FAILURE, review: theirs } };
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(screen.getByLabelText("Note")).toHaveValue("Known.");
   });
 
   it("follows what others write, and warns before it replaces that", async () => {

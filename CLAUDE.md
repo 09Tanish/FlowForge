@@ -5,13 +5,13 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 2, distributed execution. Milestone 2C.2, the execution of retries, is in review
+## Current phase: 2, distributed execution. Milestone 2C.3, the list of failures, is in review
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
 The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1, the rules
-in the core, is accepted. 2C.2 executes them: `docs/reviews/phase-2c2-verification.md`. **Don't start 2C.3, 2C.4, 2D or 2E before the owner approves that
-milestone.** So there are no failure list, reviews, recovery runs, metrics endpoint, dashboard or scheduler yet. **`API_RETRIES_ENABLED` stays `false` by
+in the core, and 2C.2, their execution, are accepted. 2C.3 lists failed runs and saves reviews: `docs/reviews/phase-2c3-verification.md`. **Don't start 2C.4, 2D or 2E
+before the owner approves that milestone.** So there are no recovery runs, metrics endpoint, dashboard or scheduler yet. **`API_RETRIES_ENABLED` stays `false` by
 default** until the owner accepts 2C as a whole. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 
@@ -82,7 +82,9 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - API routes live under `/api/v1`. A breaking change needs a new version.
 - A request uses one `transaction(request)` and answers after it. Lock the workflow or run before deciding about
   it. Read bodies with `read_json_object`, never without a limit.
-- Contents of workflows, inputs and outputs are never logged.
+- Contents of workflows, inputs and outputs are never logged. Notes of reviews neither.
+- A review never changes a run, and nothing changes or creates a review except the API on request of a person: `failures.py`. There is no second place for failures:
+  the list comes from `runs` and `step_attempts`.
 - Never change the state of a run or step except through the functions of `runs.py` in `packages/shared` (`save_event`, `save_failure`, `cancel_run`,
   `expire_run`, `wake_runs`, `recover_run`, `correct_parked`): see
   `docs/architecture/transaction-boundaries.md`.
