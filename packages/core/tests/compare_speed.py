@@ -1,9 +1,12 @@
 """Measures the accepted core from before Phase 2C.1, today's with format 1, and with format 2.
 
 All three take turns in one process, so that a busy machine slows down all of them.
-docs/benchmarks/phase-2c1.md has the results. It takes about two minutes:
+docs/benchmarks/phase-2c1.md has the results. Each part takes about a minute, the last one less:
 
-    uv run python packages/core/tests/compare_speed.py
+    uv run python packages/core/tests/compare_speed.py linear
+    uv run python packages/core/tests/compare_speed.py wide
+    uv run python packages/core/tests/compare_speed.py branching
+    uv run python packages/core/tests/compare_speed.py decisions
 """
 
 import gc
@@ -190,15 +193,16 @@ def number(value: float) -> str:
     return f"{value:,.0f}" if value >= 100 else f"{value:.3g}"
 
 
-def main() -> None:
+def compare_all(shape: str) -> None:
     row("What, in µs", "Shape", "Nodes", *NAMES, "Format 1 / before", "Format 2 / format 1")
     row(*["---"] * 8)
-    for shape in ("linear", "wide", "branching"):
-        for size in SIZES:
-            for name, (before, first, second) in compare(shape, size):
-                ratios = f"{first / before:.2f}", f"{second / first:.2f}"
-                row(name, shape, size, *map(number, (before, first, second)), *ratios)
-    print()
+    for size in SIZES:
+        for name, (before, first, second) in compare(shape, size):
+            ratios = f"{first / before:.2f}", f"{second / first:.2f}"
+            row(name, shape, f"{size:,}", *map(number, (before, first, second)), *ratios)
+
+
+def decide_all() -> None:
     tables = [decide(size) for size in SIZES]
     row("New, in µs", *(f"{size:,} nodes" for size in SIZES))
     row(*["---"] * 5)
@@ -207,4 +211,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1] == "decisions":
+        decide_all()
+    else:
+        compare_all(sys.argv[1])
