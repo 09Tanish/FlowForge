@@ -11,7 +11,7 @@ recovery](../architecture/dead-letter-management.md).
 | `PUT /failures/{run_id}/review` | Save what people found out | 200 |
 | `GET /runs/{id}/steps/{node_id}/attempts` | List all attempts of a step, newest first: see [runs](runs.md#all-attempts-of-a-step) | 200 |
 
-**Continuing a failed run isn't built yet.** That is milestone 2C.4.
+Continuing a failed run is the [recovery API](recovery.md). It is switched off.
 
 ## List failures
 
@@ -50,7 +50,9 @@ curl 'http://localhost:8000/api/v1/failures?review=open&reason=permanent&limit=1
         "status": "open",
         "note": "",
         "updated_at": null
-      }
+      },
+      "recovers_run_id": null,
+      "recovered_by_run_id": null
     }
   ],
   "next_cursor": null
@@ -68,6 +70,7 @@ curl 'http://localhost:8000/api/v1/failures?review=open&reason=permanent&limit=1
 | `reason` | Why there was no other attempt: see [the reasons](../architecture/retry-policy.md#the-decision-step-by-step). **Null for runs that failed before migration `0005`**, because nobody knows it. |
 | `error` | As for every [attempt](runs.md#look-at-a-run). It never contains data of the workflow. |
 | `review` | [What people did about it](#reviews) |
+| `recovers_run_id`, `recovered_by_run_id` | The run that this one [continues](recovery.md), and the one that continues it |
 
 Only failed runs are here. Cancelled runs aren't, because somebody ended them on purpose. A run in which a step has failed, but others are still in progress, appears when it has
 ended.
@@ -80,6 +83,7 @@ ended.
 | `reason` | `permanent`, `not_in_policy`, `outcome_unknown`, `retries_exhausted`, `time_exhausted`, `losses_exhausted`, `run_already_failed` or `deadline_exceeded` |
 | `code` | One [code](../architecture/error-handling.md#codes) of a step, such as `service_failed` |
 | `review` | `open`, `investigating`, `resolved` or `ignored` |
+| `recovered` | `true`: another run continues it. `false`: none does. |
 | `limit`, `cursor` | As in every list |
 
 A run is found if **one** of its failed steps fits, whichever of them that is. With a reason and a code, the same step has to have both. `deadline_exceeded` is the exception: it belongs to the run, so
@@ -87,7 +91,8 @@ the code may belong to any of its steps.
 
 ## Read a failure
 
-`GET /failures/{run_id}` has the same fields for one run. A run that doesn't exist, or that hasn't failed, gives `404 failure_not_found`.
+`GET /failures/{run_id}` has the same fields for one run, and `recovery` with [what continuing it would do](recovery.md#look-first): `possible`, `obstacle`, `reused_step_count`,
+`skipped_step_count`, `repeated_step_count` and `needs_confirmation`. A run that doesn't exist, or that hasn't failed, gives `404 failure_not_found`.
 
 Data of the workflow isn't here: read [the run and its steps](runs.md#look-at-a-run) for that.
 

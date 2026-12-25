@@ -38,7 +38,7 @@ remove the old container by itself.
 | `CORS_ORIGINS` | Browser origins that may call the API, separated by commas. No trailing slash. |
 | `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
-| `API_RETRIES_ENABLED` | Accepts workflows in format 2, with retries and a deadline. `false`, and [should stay so](../KNOWN_ISSUES.md) until it is released. |
+| `API_RETRIES_ENABLED` | Accepts workflows in format 2, with retries and a deadline, and continues failed runs. `false`, and [should stay so](../KNOWN_ISSUES.md) until it is released. |
 | `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Those of the delivery through Redis are in [Redis delivery](../architecture/redis-delivery.md#settings). `.env.example` lists what Compose passes on. |
 | `ENGINE_DATABASE_POOL_SIZE` | Connections of each worker to PostgreSQL. Outside Docker it is `DATABASE_POOL_SIZE`. PostgreSQL accepts 100 [from all processes together](../architecture/distributed-workers.md#limits-of-everything). |
 | `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, each command to Redis as a whole, each readiness check and closing a connection. Default 2. |

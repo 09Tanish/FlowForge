@@ -1,6 +1,6 @@
 # Retries: states and counters
 
-**Built, and switched off**, except `reused`, which only recovery runs need (2C.4). The rules are in `states.py` and `planning.py`, and since milestone 2C.2
+**Built, and switched off.** The state `reused` belongs to [recovery runs](linked-recovery.md), which exist since 2C.4. The rules are in `states.py` and `planning.py`, and since milestone 2C.2
 the engine [saves and executes](retry-scheduling.md) them. Only a workflow in format 2 can have waiting steps, and none can be created until [the
 switch](phase-2c-readiness.md#the-switch) is opened. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-1 and R-5.

@@ -29,7 +29,7 @@ flowchart LR
 that the old state stays valid. That is O(V), but takes about 0.1 ms for 10,000 steps: see the
 [benchmark](../benchmarks/phase-1b.md).
 
-These belong to retries, deadlines and recovery runs. The engine uses all except the last row, which waits for 2C.4:
+These belong to retries, deadlines and recovery runs. The engine uses all except the last row, which the API uses:
 
 | Function | Purpose | Time |
 | --- | --- | --- |

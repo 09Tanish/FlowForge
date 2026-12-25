@@ -90,10 +90,14 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   design](architecture/retry-scheduling.md#storms-and-fairness), so **the owner decides**, at the latest before the switch is opened in 2C.4.
 - **A handler can't say when a service wants to be asked again** (`Retry-After`). The rule in the core accepts such a time, but nothing passes it on. The
   first connector in Phase 4 needs it.
-- **The rules of recovery runs have no user yet.** They exist in the core only, until 2C.4.
-- **The tables keep their own list of step states** in `tables.py`, without `reused`. The migration of 2C.4 has to allow it, and then the list goes away.
-  `test_the_tables_accept_only_what_a_migration_has_allowed` fails if somebody extends it before.
-- **The API document (`/openapi.json`) already lists the state `reused`**, because it is generated from the core. No answer can contain it before 2C.4.
+- **A recovery needs what a step sent, and nobody can enter it by hand.** If something outside did happen but its result was lost, the run can't be continued. That
+  belongs to the connectors of Phase 4: see [recovery safety](architecture/recovery-safety.md#if-it-did-happen).
+- **FlowForge doesn't save which outputs a node wanted to send.** So a node that sent nothing can't be told from a lost result, if the run ended before its successors were decided. Then
+  continuing is refused, which is safe. One missing output of several wouldn't be noticed: see [linked recovery](architecture/linked-recovery.md#when-a-result-may-be-reused).
+- **Saving a recovery of 10,000 steps is one transaction of about 0.8 seconds**, longer than the 100 ms that other transactions keep to. It locks nothing that others wait for, except archiving
+  the workflow and another request for the same run: [measured](benchmarks/phase-2c4.md#size-of-the-run).
+- **Neither who confirmed a step in doubt nor what was confirmed is saved.** It needs the sign-in of Phase 5.
+- **Deleting old runs has to treat a chain as one unit.** The foreign keys refuse anything else: see [lineage](architecture/recovery-lineage.md#deleting-old-runs).
 - **`GET /operations` takes about 50 ms beside 100,000 waiting steps**, 4 ms without any, because it counts them. Enough for a person who looks. Metrics that ask
   every few seconds are milestone 2D.
 - **`"schema_version": true` counts as 1**, since Phase 1. It is saved as 1 and does no harm: see [versions](architecture/workflow-versioning.md#migration).
