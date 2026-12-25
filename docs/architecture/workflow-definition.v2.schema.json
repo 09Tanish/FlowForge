@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Edge": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Source",
+          "type": "string"
+        },
+        "source_port": {
+          "default": "main",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Source Port",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Target",
+          "type": "string"
+        },
+        "target_port": {
+          "default": "main",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Target Port",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "target"
+      ],
+      "title": "Edge",
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline_seconds": {
+          "anyOf": [
+            {
+              "maximum": 2592000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deadline Seconds"
+        }
+      },
+      "title": "Limits",
+      "type": "object"
+    },
+    "NodeV2": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "title": "Type",
+          "type": "string"
+        },
+        "type_version": {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "title": "Type Version",
+          "type": "integer"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "settings": {
+          "additionalProperties": true,
+          "title": "Settings",
+          "type": "object"
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "title": "Metadata",
+          "type": "object"
+        },
+        "retry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RetryPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "type_version",
+        "name"
+      ],
+      "title": "NodeV2",
+      "type": "object"
+    },
+    "RetryPolicy": {
+      "additionalProperties": false,
+      "description": "What a workflow says about the retries of one node. Without a policy there are none.",
+      "properties": {
+        "max_retries": {
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Max Retries",
+          "type": "integer"
+        },
+        "initial_delay_seconds": {
+          "default": 5,
+          "maximum": 86400,
+          "minimum": 1,
+          "title": "Initial Delay Seconds",
+          "type": "integer"
+        },
+        "max_delay_seconds": {
+          "default": 300,
+          "maximum": 86400,
+          "minimum": 1,
+          "title": "Max Delay Seconds",
+          "type": "integer"
+        },
+        "multiplier": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Multiplier",
+          "type": "integer"
+        },
+        "jitter": {
+          "default": "full",
+          "enum": [
+            "full",
+            "none"
+          ],
+          "title": "Jitter",
+          "type": "string"
+        },
+        "give_up_after_seconds": {
+          "default": 3600,
+          "maximum": 604800,
+          "minimum": 1,
+          "title": "Give Up After Seconds",
+          "type": "integer"
+        },
+        "on": {
+          "default": [
+            "dependency_unavailable",
+            "rate_limited",
+            "service_failed",
+            "timeout"
+          ],
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "On",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "max_retries"
+      ],
+      "title": "RetryPolicy",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Format 2: like format 1, with retries for each node and limits for each run.",
+  "properties": {
+    "schema_version": {
+      "const": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "version": {
+      "maximum": 2147483647,
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "maxLength": 5000,
+      "title": "Description",
+      "type": "string"
+    },
+    "nodes": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/NodeV2"
+      },
+      "maxItems": 10000,
+      "title": "Nodes",
+      "type": "array"
+    },
+    "edges": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Edge"
+      },
+      "maxItems": 50000,
+      "title": "Edges",
+      "type": "array"
+    },
+    "limits": {
+      "$ref": "#/$defs/Limits",
+      "default": {
+        "deadline_seconds": null
+      }
+    },
+    "metadata": {
+      "additionalProperties": true,
+      "title": "Metadata",
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "version",
+    "name"
+  ],
+  "title": "WorkflowDefinitionV2",
+  "type": "object"
+}

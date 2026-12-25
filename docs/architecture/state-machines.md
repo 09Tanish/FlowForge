@@ -3,7 +3,8 @@
 The states of runs and steps. The code is `packages/core/flowforge_core/states.py`. A change that isn't in
 these tables raises `ExecutionError` with the code `illegal_transition`.
 
-`Waiting`, for the delay before a retry, is [planned](retry-state-machine.md) for milestone 2C.
+This page has the states that runs can have today. The core also knows the steps `Waiting` and `Reused`, a retry and a deadline: see [retries: states
+and counters](retry-state-machine.md). Nothing creates them before milestone 2C.2.
 
 ## Run
 

@@ -3,7 +3,7 @@
 import json
 from typing import Any
 
-from flowforge_core.definition import WorkflowDefinition
+from flowforge_core.definition import AnyDefinition
 
 
 class InvalidJsonError(ValueError):
@@ -34,12 +34,12 @@ def parse_json(text: str | bytes) -> Any:
         raise InvalidJsonError("a number has too many digits") from None
 
 
-def to_document(definition: WorkflowDefinition) -> dict[str, Any]:
+def to_document(definition: AnyDefinition) -> dict[str, Any]:
     """Return plain dicts and lists, with every default filled in."""
     return definition.model_dump(mode="json")
 
 
-def to_json(definition: WorkflowDefinition) -> str:
+def to_json(definition: AnyDefinition) -> str:
     """Return the canonical text: the same definition always gives exactly the same text."""
     return canonical_json(to_document(definition))
 

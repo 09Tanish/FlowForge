@@ -1,14 +1,16 @@
 """The core has to stay usable without a server, a database, files or a clock."""
 
 import ast
+import importlib
 import subprocess
 import sys
+from dataclasses import is_dataclass
 from pathlib import Path
 
 PACKAGE = Path(__file__).parents[1] / "flowforge_core"
 ALLOWED = {
-    "collections", "dataclasses", "difflib", "enum", "flowforge_core", "heapq", "json", "math",
-    "pydantic", "pydantic_core", "types", "typing",
+    "collections", "dataclasses", "datetime", "difflib", "enum", "flowforge_core", "heapq", "json",
+    "math", "pydantic", "pydantic_core", "types", "typing",
 }  # fmt: skip
 
 
@@ -26,6 +28,29 @@ def imports(path: Path) -> set[str]:
 def test_only_known_modules_are_imported() -> None:
     used = {name.split(".")[0] for path in PACKAGE.glob("*.py") for name in imports(path)}
     assert used <= ALLOWED
+
+
+def test_no_decision_can_be_changed_afterwards() -> None:
+    changeable = [
+        f"{name}.{kind.__name__}"
+        for name in (path.stem for path in PACKAGE.glob("*.py") if path.stem != "__init__")
+        for kind in vars(importlib.import_module(f"flowforge_core.{name}")).values()
+        if isinstance(kind, type) and is_dataclass(kind) and kind.__module__.endswith(f".{name}")
+        if not kind.__dataclass_params__.frozen  # type: ignore[attr-defined]
+    ]
+    assert changeable == []
+
+
+def test_nothing_reads_a_clock() -> None:
+    """The core calculates with times. They have to come from its callers."""
+    clocks = {"now", "utcnow", "today", "time", "monotonic", "perf_counter", "random"}
+    used = {
+        node.attr
+        for path in PACKAGE.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Attribute)
+    }
+    assert not used & clocks
 
 
 def test_nothing_opens_files() -> None:

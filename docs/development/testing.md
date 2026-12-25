@@ -40,7 +40,7 @@ uv run pytest packages/core --cov=flowforge_core --cov-branch --cov-report=term-
 
 The benchmarks of the [core](../benchmarks/phase-1b.md), the [engine](../benchmarks/phase-1c-engine.md) and the engine
 [under load](../benchmarks/phase-1-load.md), of the [delivery](../benchmarks/phase-2a.md), of [several workers](../benchmarks/phase-2b.md) and of
-[recovery in busy runs](../benchmarks/f24-recovery.md) aren't part of the tests, because their times depend on the machine.
+[recovery in busy runs](../benchmarks/f24-recovery.md) and of the [rules for retries](../benchmarks/phase-2c1.md) aren't part of the tests, because their times depend on the machine.
 
 ## Integration, from the root
 

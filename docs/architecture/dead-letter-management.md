@@ -1,7 +1,8 @@
 # Failed runs, reviews and recovery
 
-**Decided for milestone 2C, but nothing on this page is implemented yet.** Today a failed run can be read like any other, and nothing continues it:
-see [failure semantics](failure-semantics.md). The reasons and alternatives are in [decision
+**Nothing on this page can be used yet.** Milestone 2C.1 built the rules of [recovery runs](#recovery-runs) in `recovery.py` in the core. Saving
+them, the API, the list and the reviews don't exist. Today a failed run can be read like any other, and nothing continues it: see [failure
+semantics](failure-semantics.md). The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-9 and R-10.
 
 A **dead letter** is work that nobody will try again automatically, so a person has to look at it. In FlowForge that is a **failed run**.
@@ -214,6 +215,12 @@ curl -i -X POST http://localhost:8000/api/v1/runs/3f7f0c52-8a51-4bd0-9f0c-0d6a4c
 | Its deadline starts anew | It is a new run |
 | Everything outside keeps [the identity of the operation](retry-policy.md#four-identities) | A service that recognises repetitions still does so |
 | Also for runs of format 1 | Nothing in the format is needed for it |
+
+The core has these rules in `continue_run`. It refuses results of another workflow or version, and a saved state that contradicts the workflow. "Once
+for each run" can only be ensured by whoever saves the new run, so it belongs to 2C.4.
+
+**Skipped steps are taken over before the new run starts.** Otherwise a run that is cancelled at once would have a `reused` step behind a `cancelled`
+one, which no rule allows.
 
 ### When may a result be reused?
 

@@ -9,6 +9,9 @@ Decides whether a workflow can run, and reports everything that is wrong at once
 | `validate_document` | Parsed JSON |
 | `validate_workflow` | A well-formed `WorkflowDefinition` |
 
+**Only format 1 is accepted, unless the caller asks for more**, as in `validate_document(value, types, formats=(1, 2))`. The API doesn't ask, so it
+refuses [format 2](workflow-definition.md#format-2) with `unsupported_schema_version`.
+
 A draft only has to be well formed. Publishing needs a result without errors. Warnings don't prevent it.
 
 ## What an issue contains
@@ -49,6 +52,9 @@ Issues are sorted by their place in the document, then by code. The values of se
 | `duplicate_connection` | The same connection exists twice |
 | `too_many_connections` | A second connection to an input that accepts one |
 | `incompatible_types` | The output's data type doesn't fit the input |
+| `unknown_failure_code` | Format 2: a retry policy names a failure that doesn't exist |
+| `failure_not_retryable` | Format 2: a retry policy names a failure that is [never tried again](failure-classification.md) |
+| `retry_without_effect` | **Warning.** Format 2: the node can't have any of the failures its policy names, or isn't tried again after them |
 
 ## One mistake, one issue
 

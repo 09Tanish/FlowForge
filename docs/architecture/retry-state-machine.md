@@ -1,7 +1,9 @@
 # Retries: states and counters
 
-**Decided for milestone 2C, but nothing on this page is implemented yet.** What works today is in [state machines](state-machines.md) and [crash
-recovery](crash-recovery.md). The reasons and alternatives are in [decision 0011](../decisions/0011-retries-and-terminal-failures.md), R-1 and R-5.
+**The rules exist in the core, but nothing uses them yet.** Milestone 2C.1 built everything on this page in `states.py` and `planning.py`. Nothing
+saves a waiting step, a time or a second counter before 2C.2, so no real run has them. What works today is in [state machines](state-machines.md) and
+[crash recovery](crash-recovery.md). The reasons and alternatives are in [decision
+0011](../decisions/0011-retries-and-terminal-failures.md), R-1 and R-5.
 
 ## Words
 
@@ -69,7 +71,7 @@ A run gets no new state. It has one new way to end:
 
 ## Every event in every state
 
-This table was written by the prototype, not by hand. It is about the **last attempt** of a step. An event that is ignored or refused changes nothing
+`test_waiting.py` has the same table a second time and checks each cell. It is about the **last attempt** of a step. An event that is ignored or refused changes nothing
 and writes nothing.
 
 | State | Next start | Same start again | Success | Failure for good | Retry scheduled | Retry due | Lost |
@@ -109,6 +111,45 @@ and writes nothing.
 | What if the run is cancelled? | Waiting steps are cancelled in the same transaction. No message has to be removed and no timer stopped, because there is none. This works without an orchestrator, a worker or the definition, as today. |
 | What if the retry becomes due at the same moment? | The lock on the run decides. Either the step was made ready and is then cancelled, or it was cancelled and there is nothing left to wake. |
 
+## Waking
+
+`wake` gets the saved times, the time now and the deadline of the run. It makes all due steps ready in one decision.
+
+| Situation | Result |
+| --- | --- |
+| A microsecond before the time | Nothing |
+| **Exactly at the time**, or later | The step is ready |
+| The step isn't waiting any more | Left out. So waking twice does no harm. |
+| The run has ended | Nothing, because its steps don't wait any more |
+| **The deadline has come as well** | Nothing. The deadline wins, even if nobody has ended the run yet. |
+
+## Deadlines
+
+> deadline = start of the run + `deadline_seconds`. It has come when `deadline ≤ now`, so the moment itself is already too late.
+
+`expire` ends the run. Example: a run starts at 12:00:00 with `deadline_seconds: 3600`.
+
+| Time | What happens | Result |
+| --- | --- | --- |
+| 12:59:59.999999 | A retry becomes due | The step is ready |
+| 13:00:00 | A retry becomes due | It isn't woken. The run has failed with `deadline_exceeded`, and the step is cancelled. |
+| 13:00:00 | A step is in progress | It is cancelled, and its result will be late. What it did outside can't be undone. |
+| 13:00:02 | A worker reports success, and the orchestrator hasn't ended the run yet | **Accepted.** It was recorded first. If it was the last step, the run has succeeded. |
+| 13:00:02 | A worker reports a failure, and the orchestrator hasn't ended the run yet | It counts as usual: for good, or a retry is planned. The next check ends the run anyway. |
+| 13:00:05 | Someone cancels the run after it was ended | Late. It stays failed. |
+
+**Which end wins?** The first one that is recorded while the run is locked. Nothing replaces it afterwards:
+
+| First | Second | The run is |
+| --- | --- | --- |
+| Deadline | Cancellation, or the result of the last step | `failed`, with `deadline_exceeded` |
+| Cancellation | Deadline, or the result of the last step | `cancelled` |
+| Result of the last step | Deadline or cancellation | `succeeded` or `failed`, as the steps say |
+| Failure for good, and other steps are still in progress | Deadline | `failed`. The steps in progress are cancelled instead of finishing. |
+
+If one process sees both a due retry and the deadline, the deadline comes first. A retry isn't refused because it would come after the deadline: R-4
+says that it is simply cut off. `is_over(deadline, moment)` tells a caller whether a planned attempt will never start, for example to show it.
+
 ## After a restart
 
 Nothing has to be restored. The time is in PostgreSQL, and an orchestrator that becomes active asks for due steps in its first round. What became due
@@ -126,7 +167,7 @@ while no orchestrator was active is overdue then and starts at once. The check o
 
 ## Counters
 
-Two numbers are saved for each step, both by the same statement that saves the event:
+Two numbers belong to each step. `count_attempts` calculates everything else. From 2C.2 on they are saved by the same statement that saves the event:
 
 - `attempt`: how often it was started
 - `retries`: how many reported failures were followed by another attempt
@@ -156,7 +197,7 @@ or a change of the kind of problem. So failures and crashes in turn can't go on 
 
 ### Worked examples
 
-All with `max_retries: 3` and a repeatable node. The numbers come from the prototype.
+All with `max_retries: 3` and a repeatable node. Tests check the same sequences.
 
 **Two failures, then success**
 
@@ -192,7 +233,8 @@ If the sixth attempt reports a failure instead, the step fails with `retries_exh
 
 ## Who supplies what
 
-The core has no clock and no random numbers, so it gets both.
+The core has no clock and no random numbers, so it gets both: see `decide_failure`, `decide_loss`, `wake`, `expire` and `deadline_of`. The same
+arguments always give the same answer.
 
 | The core decides | The worker or orchestrator supplies |
 | --- | --- |

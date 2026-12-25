@@ -7,6 +7,7 @@ run is going. The state of a run is kept [separately](state-machines.md).
 - JSON Schema: [workflow-definition.schema.json](workflow-definition.schema.json), generated from the code
 - Examples: [order-review.json](examples/order-review.json) and
   [parallel-reports.json](examples/parallel-reports.json)
+- [Format 2](#format-2) with retries and a deadline. **Only the core can read it. The API refuses it.**
 - Reasons: [decision 0006](../decisions/0006-workflow-definition-and-step-rules.md)
 
 Tests check that the schema matches the code and that the examples are valid. How workflows are
@@ -40,7 +41,7 @@ This is `parallel-reports.json`, shortened. Two nodes run at the same time, and 
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `schema_version` | Yes | Version of this format. Always `1` today. |
+| `schema_version` | Yes | Version of this format. `1`, or `2` for [format 2](#format-2). |
 | `id` | Yes | Identifies the workflow across all of its versions |
 | `version` | Yes | Version of this workflow, from 1. A published version never changes. |
 | `name` | Yes | 1 to 200 characters |
@@ -106,3 +107,60 @@ That doesn't exist yet.
 - a definition can't be changed after it was read, at any depth.
 
 Equal numbers written differently, such as `1` and `1.0`, are equal but give different text.
+
+## Format 2
+
+**Implemented in the core since milestone 2C.1, and not available anywhere else.** The API and the engine still accept format 1 only. The API answers
+`422 invalid_format` with the issue `unsupported_schema_version`, as before. Format 2 is opened at the end of 2C.4: see [the
+switch](phase-2c-readiness.md#the-switch).
+
+It is format 1 with two more fields. Everything above is valid for both.
+
+| Field | Where | Required | Meaning |
+| --- | --- | --- | --- |
+| `retry` | Node | No | When the node is tried again after a failure: see [all fields](retry-policy.md#fields). Missing or `null`: never. |
+| `limits` | Workflow | No | `deadline_seconds`: how long a run may take, from 1 to 2,592,000 seconds (30 days). Missing or `null`: no limit. |
+
+- Code: `NodeV2` and `WorkflowDefinitionV2` in `definition.py`, `RetryPolicy` in `retries.py`
+- JSON Schema: [workflow-definition.v2.schema.json](workflow-definition.v2.schema.json), generated from the code
+
+### Valid examples
+
+- [order-review.json](examples/format-2/order-review.json): a short policy, a policy with every field, and a deadline of a day
+- [nightly-totals.json](examples/format-2/nightly-totals.json): always exactly one minute between two attempts, and no deadline
+
+The shortest policy and what is saved for it. Defaults are written down, so a later release can't change what was published:
+
+```json
+{ "max_retries": 3 }
+```
+
+```json
+{
+  "max_retries": 3,
+  "initial_delay_seconds": 5,
+  "max_delay_seconds": 300,
+  "multiplier": 2,
+  "jitter": "full",
+  "give_up_after_seconds": 3600,
+  "on": ["dependency_unavailable", "rate_limited", "service_failed", "timeout"]
+}
+```
+
+### Invalid examples
+
+A test checks that each file gives exactly these issues. The last one is only a warning.
+
+| File | Mistake | Issues |
+| --- | --- | --- |
+| [too-many-retries.json](examples/format-2/invalid/too-many-retries.json) | 11 retries | `invalid_format` at `/nodes/1/retry/max_retries` |
+| [no-number-of-retries.json](examples/format-2/invalid/no-number-of-retries.json) | `max_retries` is missing | `invalid_format` at `/nodes/1/retry/max_retries` |
+| [maximum-below-first-delay.json](examples/format-2/invalid/maximum-below-first-delay.json) | First delay 600 s, and the longest is filled in with 300 s | `invalid_format` at `/nodes/1/retry/max_delay_seconds` |
+| [no-time-for-the-first-retry.json](examples/format-2/invalid/no-time-for-the-first-retry.json) | First delay 60 s, but only 30 s for all retries | `invalid_format` at `/nodes/1/retry/give_up_after_seconds` |
+| [several-mistakes.json](examples/format-2/invalid/several-mistakes.json) | Wrong types, an unknown field, a code twice, a deadline of 0 | `invalid_format` at `/nodes/1/retry/max_retries`, `/nodes/1/retry/multiplier`, `/nodes/1/retry/jitter`, `/nodes/1/retry/on`, `/nodes/1/retry/attempts` and `/limits/deadline_seconds` |
+| [codes-that-can-not-be-retried.json](examples/format-2/invalid/codes-that-can-not-be-retried.json) | A typing error, and a failure that is never tried again | `unknown_failure_code` at `/nodes/1/retry/on/0`, `failure_not_retryable` at `/nodes/1/retry/on/1` |
+| [author-overrides-the-contract.json](examples/format-2/invalid/author-overrides-the-contract.json) | The workflow says that a node is repeatable. Only its [contract](node-contracts.md#repeatable) can. | `invalid_format` at `/nodes/1/retry/repeatable` |
+| [retry-in-format-1.json](examples/format-2/invalid/retry-in-format-1.json) | `retry` with `schema_version` 1 | `invalid_format` at `/nodes/1/retry` |
+| [without-effect.json](examples/format-2/invalid/without-effect.json) | The node can't have the failure that its policy names | `retry_without_effect` at `/nodes/1/retry` |
+
+What the JSON Schema can't express: comparing two of the delays, and which failure codes exist. Only the code checks these.

@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "id": "codes-that-can-not-be-retried",
+  "version": 1,
+  "name": "Example of a mistake",
+  "nodes": [
+    { "id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start" },
+    {
+      "id": "load",
+      "type": "core.pass_through",
+      "type_version": 1,
+      "name": "Load",
+      "retry": {
+        "max_retries": 3,
+        "on": ["service_failled", "authentication_failed", "timeout"]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start", "target": "load" }
+  ]
+}

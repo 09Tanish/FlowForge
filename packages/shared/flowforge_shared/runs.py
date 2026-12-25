@@ -31,7 +31,6 @@ from flowforge_core.failures import FailureCode
 from flowforge_core.planning import (
     CancelRun,
     Decision,
-    Event,
     Execution,
     ExecutionPlan,
     StartRun,
@@ -47,6 +46,10 @@ from flowforge_core.planning import (
 from flowforge_core.planning import Step as StepStatus
 from flowforge_core.states import RunState, StepState
 from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput
+
+# What the tables can store. The core has more events for retries and deadlines, which only
+# format 2 has. They need a migration first.
+Event = StartRun | CancelRun | StepStarted | StepSucceeded | StepFailed | StepLost
 
 _EVENT_TYPES: Mapping[type[Event], str] = {
     StartRun: "run_started",

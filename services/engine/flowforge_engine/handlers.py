@@ -1,7 +1,8 @@
 """What the built-in nodes do. docs/architecture/node-execution.md explains each of them.
 
 A handler gets checked settings and inputs, and returns the data for each output port it uses. It
-runs in a thread, has no access to the database, and must not change its inputs.
+runs in a thread, has no access to the database, and must not change its inputs. Its contract in
+flowforge_core says whether it may be repeated, and which failures it can report.
 """
 
 from collections.abc import Callable, Mapping
@@ -23,14 +24,7 @@ class Task:
     run_input: Any
 
 
-@dataclass(frozen=True)
-class Handler:
-    run: Callable[[Task], Mapping[str, Any]]
-    # Whether trying again is harmless after an attempt whose outcome is unknown. False for
-    # everything that has effects outside FlowForge and can't recognise a repetition.
-    repeatable: bool
-
-
+Handler = Callable[[Task], Mapping[str, Any]]
 Handlers = Mapping[tuple[str, int], Handler]  # By name and version of the node type.
 
 
@@ -99,11 +93,11 @@ def _equal(left: Any, right: Any) -> bool:
 
 BUILTIN_HANDLERS: Handlers = MappingProxyType(
     {
-        ("core.manual_start", 1): Handler(_manual_start, repeatable=True),
-        ("core.constant", 1): Handler(_constant, repeatable=True),
-        ("core.pass_through", 1): Handler(_pass_through, repeatable=True),
-        ("core.map_fields", 1): Handler(_map_fields, repeatable=True),
-        ("core.condition", 1): Handler(_condition, repeatable=True),
-        ("core.merge", 1): Handler(_merge, repeatable=True),
+        ("core.manual_start", 1): _manual_start,
+        ("core.constant", 1): _constant,
+        ("core.pass_through", 1): _pass_through,
+        ("core.map_fields", 1): _map_fields,
+        ("core.condition", 1): _condition,
+        ("core.merge", 1): _merge,
     }
 )

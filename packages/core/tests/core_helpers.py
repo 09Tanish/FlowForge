@@ -12,7 +12,8 @@ from flowforge_core.contracts import (
     NodeType,
     OutputPort,
 )
-from flowforge_core.definition import WorkflowDefinition
+from flowforge_core.definition import WorkflowDefinition, WorkflowDefinitionV2
+from flowforge_core.failures import FailureCode
 from flowforge_core.json_values import parse_strictly
 
 
@@ -21,6 +22,14 @@ class LimitSettings(NodeSettings):
 
 
 ANY_IN = (InputPort(multiple=True),)
+SERVICE = frozenset(
+    {
+        FailureCode.DEPENDENCY_UNAVAILABLE,
+        FailureCode.RATE_LIMITED,
+        FailureCode.SERVICE_FAILED,
+        FailureCode.AUTHENTICATION_FAILED,
+    }
+)
 TYPES = NodeRegistry(
     [
         NodeType("t.start", 1, "Start", inputs=()),
@@ -43,6 +52,17 @@ TYPES = NodeRegistry(
         NodeType("t.text", 1, "Text", inputs=(InputPort(data_type=DataType.STRING),)),
         NodeType("t.old", 1, "Old", inputs=()),
         NodeType("t.old", 3, "Old", inputs=()),
+        # They use a service. Only the first one may be repeated.
+        NodeType("t.load", 1, "Load", inputs=ANY_IN, repeatable=True, failures=SERVICE),
+        NodeType("t.pay", 1, "Pay", inputs=ANY_IN, failures=SERVICE),
+    ]
+)
+# The same two for the beginning of a workflow, which makes tests with a single step possible.
+SERVICES = NodeRegistry(
+    [
+        *(kind for name in TYPES.names for kind in TYPES.versions(name).values()),
+        NodeType("t.load_first", 1, "Load", inputs=(), repeatable=True, failures=SERVICE),
+        NodeType("t.pay_first", 1, "Pay", inputs=(), failures=SERVICE),
     ]
 )
 
@@ -79,6 +99,20 @@ def document(nodes: str, *edges: str) -> dict[str, Any]:
 
 def workflow(nodes: str, *edges: str) -> WorkflowDefinition:
     return parse_strictly(WorkflowDefinition, document(nodes, *edges))
+
+
+def document_2(
+    nodes: str, *edges: str, retry: Any = None, deadline: int | None = None
+) -> dict[str, Any]:
+    """The same in format 2. Every node gets the retry policy."""
+    old = document(nodes, *edges)
+    described = [node | {"retry": retry} for node in old["nodes"]]
+    limits = {"deadline_seconds": deadline}
+    return old | {"schema_version": 2, "nodes": described, "limits": limits}
+
+
+def workflow_2(nodes: str, *edges: str, **options: Any) -> WorkflowDefinitionV2:
+    return parse_strictly(WorkflowDefinitionV2, document_2(nodes, *edges, **options))
 
 
 @st.composite

@@ -4,7 +4,8 @@ python engine_process.py POINT NODE LOG. The product has no such hooks: this fil
 the worker from outside. Every execution of a node that passes its input through adds the name of
 the worker to the log. HANDLER_SECONDS says how long it takes, and WITHOUT_PASS_THROUGH makes this
 a worker that can't execute the node. If its value is "older release", the process knows nothing of
-such a node, so it can't read a workflow that has one. With FREEZE, the process doesn't end at the
+such a node, so it can't read a workflow that has one. With NOT_REPEATABLE, the contract of the node
+says that it must not be repeated. With FREEZE, the process doesn't end at the
 point but stands still there, once, until it gets SIGCONT.
 """
 
@@ -14,6 +15,7 @@ import signal
 import sys
 import time
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +26,7 @@ from flowforge_core.contracts import NodeRegistry
 from flowforge_core.planning import StepStarted, StepSucceeded
 from flowforge_engine import storage, stream, worker
 from flowforge_engine.config import EngineSettings
-from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Handlers, Task
+from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers, Task
 from flowforge_engine.main import run_until_signal
 from flowforge_shared import runs
 from flowforge_shared.logging import configure_logging
@@ -53,8 +55,7 @@ def logged(log: Path, *, die_during: bool = False, seconds: float = 0) -> Handle
 
     if "WITHOUT_PASS_THROUGH" in os.environ:
         return {kind: handler for kind, handler in BUILTIN_HANDLERS.items() if kind != PASS_THROUGH}
-    is_repeatable = "NOT_REPEATABLE" not in os.environ
-    return {**BUILTIN_HANDLERS, PASS_THROUGH: Handler(run, is_repeatable)}
+    return {**BUILTIN_HANDLERS, PASS_THROUGH: run}
 
 
 def die_at(point: str, node: str) -> None:
@@ -107,10 +108,12 @@ def die_at(point: str, node: str) -> None:
 if __name__ == "__main__":
     _, chosen, target, path = sys.argv
     configure_logging()
+    known = {name: BUILTIN_TYPES.latest(name) for name in BUILTIN_TYPES.names}
     if os.environ.get("WITHOUT_PASS_THROUGH") == "older release":
-        known = [BUILTIN_TYPES.latest(name) for name in BUILTIN_TYPES.names]
-        types = NodeRegistry(kind for kind in known if kind.name != PASS_THROUGH[0])
-        vars(storage)["BUILTIN_TYPES"] = types
+        del known[PASS_THROUGH[0]]
+    if "NOT_REPEATABLE" in os.environ:
+        known[PASS_THROUGH[0]] = replace(known[PASS_THROUGH[0]], repeatable=False)
+    vars(storage)["BUILTIN_TYPES"] = NodeRegistry(known.values())
     die_at(chosen, target)
     seconds = {"slow": 60, "hang": 10**6}.get(chosen, float(os.environ.get("HANDLER_SECONDS", "0")))
     handlers = logged(Path(path), die_during=chosen == "during execution", seconds=seconds)

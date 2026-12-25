@@ -24,7 +24,6 @@ from flowforge_core.json_values import parse_strictly
 from flowforge_core.planning import (
     CancelRun,
     Decision,
-    Event,
     ExecutionPlan,
     Ignored,
     StartRun,
@@ -39,6 +38,7 @@ from flowforge_core.planning import (
 from flowforge_core.states import ExecutionError, RunState, StepState
 from flowforge_shared import runs
 from flowforge_shared.runs import (
+    Event,
     Failure,
     Lease,
     RunNotFoundError,

@@ -29,7 +29,8 @@ In `step_attempts`, and shown by `GET /runs/{id}/steps` and in the web interface
 | `outcome_unknown` | The worker disappeared, and repeating could do harm | No |
 | `internal_error` | The result or the inputs couldn't be saved or loaded | No |
 
-Retrying failed steps after a delay is [planned](retry-policy.md) for milestone 2C.
+Retrying failed steps after a delay comes with milestone 2C.2. The [rules](failure-classification.md) and four more codes for services exist in the
+core already, but no node can report these codes, and PostgreSQL doesn't accept them yet.
 
 ## What follows a failure
 

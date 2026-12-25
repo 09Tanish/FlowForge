@@ -82,8 +82,14 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A
   shared pool in front of PostgreSQL would need a direct connection for the leadership.
 - **The registry and the operations API have no history.** Metrics over time are milestone 2D.
-- **The limit of lost attempts looks at the number of the attempt**, which is right as long as only lost attempts are repeated. Milestone 2C also repeats failed
-  ones, so it needs a counter for each, as P2-3 says.
+- **The rules of 2C.1 have no user yet**: format 2, retries, waiting, deadlines and recovery runs exist in the core only. The engine uses two parts, the
+  contract that says whether a step may be repeated, and the rule for lost attempts. The rest is proven by tests of the core, not by real runs. What 2C.2
+  has to add is in the [verification](reviews/phase-2c1-verification.md#what-is-missing-for-2c2).
+- **The tables keep their own lists of states and failure codes** in `tables.py`, shorter than those of the core. Migration 0005 of 2C.2 has to allow the
+  rest, and then the lists go away. `test_the_tables_accept_only_what_a_migration_has_allowed` fails if somebody extends one before.
+- **The API document (`/openapi.json`) already lists the states `waiting` and `reused` and four more failure codes**, because it is generated from the
+  lists of the core. No answer can contain them before 2C.2.
+- **`"schema_version": true` counts as 1**, since Phase 1. It is saved as 1 and does no harm: see [versions](architecture/workflow-versioning.md#migration).
 - **Nothing limits simultaneous large requests.** Several bodies of 10 MiB at once need a lot of memory.
   Phase 5, before anyone else can reach the API.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.
@@ -102,9 +108,12 @@ executed wrongly.** Only the repetition came later than it should.
 - **Reproduced before the correction** on 2026-12-25, with the real processes and one run of 4,000 parallel steps. Seconds from the end of the lease
   until the loss was saved:
 
-  | Workers | Median, before and after | P95 | P99 | Longest | | --- | --- | --- | --- | --- | | 1 | 38.76 → 0.24 | 49.40 → 0.49 | 51.63 → 0.52 |
-  52.58 → 0.59 | | 2 | 34.96 → 0.24 | 43.48 → 0.52 | 44.66 → 0.56 | 45.27 → 0.59 | | 4 | 37.40 → 0.29 | 46.58 → 0.53 | 48.52 → 0.55 | 49.26 → 0.59 | |
-  8 | 39.09 → 0.34 | 51.74 → 0.64 | 55.25 → 0.74 | 56.04 → 0.80 |
+  | Workers | Median, before and after | P95 | P99 | Longest |
+  | --- | --- | --- | --- | --- |
+  | 1 | 38.76 → 0.24 | 49.40 → 0.49 | 51.63 → 0.52 | 52.58 → 0.59 |
+  | 2 | 34.96 → 0.24 | 43.48 → 0.52 | 44.66 → 0.56 | 45.27 → 0.59 |
+  | 4 | 37.40 → 0.29 | 46.58 → 0.53 | 48.52 → 0.55 | 49.26 → 0.59 |
+  | 8 | 39.09 → 0.34 | 51.74 → 0.64 | 55.25 → 0.74 | 56.04 → 0.80 |
 
 - **Reason:** the orchestrator only looked whether the run is free (`SKIP LOCKED`). Workers wait in a queue for a busy run, and it never joined that
   queue.

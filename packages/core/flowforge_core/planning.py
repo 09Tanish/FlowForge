@@ -1,18 +1,29 @@
 """Decides what happens next in a run. Nothing here executes, stores or waits.
 
-The rules are explained in docs/architecture/execution-planning.md and failure-semantics.md.
+The rules are explained in docs/architecture/execution-planning.md, failure-semantics.md and
+retry-state-machine.md. Who needs the time or a random number has to pass it.
 """
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from enum import StrEnum
 from heapq import heapify, heappop, heappush
 from types import MappingProxyType
 
 from flowforge_core.contracts import NodeRegistry, NodeType
-from flowforge_core.definition import Edge, WorkflowDefinition
+from flowforge_core.definition import AnyDefinition, Edge, WorkflowDefinitionV2, to_latest
+from flowforge_core.failures import FailureCode
 from flowforge_core.graph import Graph, topological_order
 from flowforge_core.issues import InvalidWorkflowError
+from flowforge_core.retries import (
+    FinalReason,
+    Retry,
+    RetryPolicy,
+    next_retry,
+    why_not_again_after_loss,
+    why_not_retryable,
+)
 from flowforge_core.states import (
     ExecutionError,
     ExecutionErrorCode,
@@ -28,12 +39,13 @@ from flowforge_core.validation import validate_workflow
 class ExecutionPlan:
     """A valid workflow, prepared for quick decisions. Create it with plan_execution()."""
 
-    definition: WorkflowDefinition
+    definition: WorkflowDefinitionV2  # In the latest format, whatever it was saved in.
     graph: Graph
     order: tuple[str, ...]
     position: Mapping[str, int]
     contracts: Mapping[str, NodeType]
     incoming: Mapping[str, tuple[Edge, ...]]
+    policies: Mapping[str, RetryPolicy]  # Only of the nodes that have one.
 
 
 @dataclass(frozen=True)
@@ -41,6 +53,7 @@ class Step:
     state: StepState = StepState.PENDING
     attempt: int = 0  # How often it was started.
     outputs: frozenset[str] = frozenset()  # The output ports it used, once it succeeded.
+    retries: int = 0  # How many failures were followed by another attempt. Never reset.
 
 
 @dataclass(frozen=True)
@@ -62,6 +75,11 @@ class CancelRun:
 
 
 @dataclass(frozen=True)
+class RunExpired:
+    """Its deadline has passed."""
+
+
+@dataclass(frozen=True)
 class StepStarted:
     node: str
     attempt: int
@@ -76,8 +94,26 @@ class StepSucceeded:
 
 @dataclass(frozen=True)
 class StepFailed:
+    """For good: there is no further attempt."""
+
     node: str
     attempt: int
+
+
+@dataclass(frozen=True)
+class StepRetryScheduled:
+    """It failed, and is tried again at a time that the caller saves."""
+
+    node: str
+    attempt: int
+
+
+@dataclass(frozen=True)
+class StepRetryDue:
+    """The time of its next attempt has come."""
+
+    node: str
+    attempt: int  # The one that failed.
 
 
 @dataclass(frozen=True)
@@ -88,8 +124,25 @@ class StepLost:
     attempt: int
 
 
-StepEvent = StepStarted | StepSucceeded | StepFailed | StepLost
-Event = StartRun | CancelRun | StepEvent
+StepEvent = StepStarted | StepSucceeded | StepFailed | StepRetryScheduled | StepRetryDue | StepLost
+Event = StartRun | CancelRun | RunExpired | StepEvent
+
+# The state of the step after each event, unless the end of the run changes it too.
+LEADS_TO: Mapping[type[StepEvent], StepState] = MappingProxyType(
+    {
+        StepStarted: StepState.RUNNING,
+        StepSucceeded: StepState.SUCCEEDED,
+        StepFailed: StepState.FAILED,
+        StepRetryScheduled: StepState.WAITING,
+        StepRetryDue: StepState.READY,
+        StepLost: StepState.READY,
+    }
+)
+
+
+# What a failure for good or the end of the run cancels at once.
+NOT_STARTED = (StepState.PENDING, StepState.READY, StepState.WAITING)
+SUCCESSFUL = (StepState.SUCCEEDED, StepState.REUSED)  # Its outputs count.
 
 
 class Ignored(StrEnum):
@@ -127,10 +180,10 @@ class Decision:
 class Progress:
     run: RunState
     steps: Mapping[StepState, tuple[str, ...]]
-    blocked: Mapping[str, tuple[str, ...]]  # Each waiting step, and what it still waits for.
+    blocked: Mapping[str, tuple[str, ...]]  # Each pending step, and what it still waits for.
 
 
-def plan_execution(definition: WorkflowDefinition, types: NodeRegistry) -> ExecutionPlan:
+def plan_execution(definition: AnyDefinition, types: NodeRegistry) -> ExecutionPlan:
     """Prepare a workflow. Raises InvalidWorkflowError if it can't run. O(V + E), plus sorting."""
     result = validate_workflow(definition, types)
     if not result.is_valid:
@@ -143,8 +196,9 @@ def plan_execution(definition: WorkflowDefinition, types: NodeRegistry) -> Execu
     incoming: dict[str, list[Edge]] = {node: [] for node in order}
     for edge in definition.edges:
         incoming[edge.target].append(edge)
+    latest = to_latest(definition)
     return ExecutionPlan(
-        definition,
+        latest,
         graph,
         order,
         MappingProxyType({node: index for index, node in enumerate(order)}),
@@ -152,6 +206,7 @@ def plan_execution(definition: WorkflowDefinition, types: NodeRegistry) -> Execu
             {node.id: types.versions(node.type)[node.type_version] for node in definition.nodes}
         ),
         MappingProxyType({node: tuple(edges) for node, edges in incoming.items()}),
+        MappingProxyType({node.id: node.retry for node in latest.nodes if node.retry}),
     )
 
 
@@ -175,6 +230,8 @@ def apply_event(plan: ExecutionPlan, execution: Execution, event: Event) -> Deci
             changes.release(plan.order)
         case CancelRun():
             return cancel(execution)
+        case RunExpired():
+            return _expire(execution)
         case _:
             ignored = _check_step_event(plan, execution, event)
             if ignored:
@@ -192,10 +249,128 @@ def cancel(execution: Execution) -> Decision:
     if execution.run.is_terminal:
         cancelled = execution.run is RunState.CANCELLED
         return Decision(execution, (), Ignored.DUPLICATE if cancelled else Ignored.LATE)
-    changes = _Changes(execution, tuple(sorted(execution.steps)))
-    changes.cancel(StepState.PENDING, StepState.READY, StepState.RUNNING)
-    changes.set_run(RunState.CANCELLED)
+    return _end_now(execution, RunState.CANCELLED)
+
+
+def deadline_of(plan: ExecutionPlan, started_at: datetime) -> datetime | None:
+    """Until when a run has to end. It counts from the start of the run, not from its creation."""
+    seconds = plan.definition.limits.deadline_seconds
+    return None if seconds is None else started_at + timedelta(seconds=seconds)
+
+
+def expire(execution: Execution, deadline: datetime | None, now: datetime) -> Decision:
+    """End a run whose deadline has come. Before that moment, nothing changes. It needs no plan."""
+    return _expire(execution) if is_over(deadline, now) else Decision(execution)
+
+
+def wake(
+    execution: Execution,
+    retry_at: Mapping[str, datetime],
+    now: datetime,
+    deadline: datetime | None = None,
+) -> Decision:
+    """Make the waiting steps ready whose time has come, all together. It needs no plan.
+
+    Steps that no longer wait are left out, so calling it twice does no harm. Nothing is woken in a
+    run whose deadline has come, even if nobody has ended it yet.
+    """
+    changes = _Changes(execution, ())
+    for node, moment in retry_at.items() if not is_over(deadline, now) else ():
+        step = execution.steps[node]
+        if step.state is StepState.WAITING and has_come(moment, now):
+            changes.set_step(node, replace(step, state=StepState.READY))
     return changes.decide()
+
+
+def has_come(moment: datetime, now: datetime) -> bool:
+    """The rule for every saved time: from that moment on, and not a microsecond before."""
+    return moment <= now
+
+
+def is_over(deadline: datetime | None, moment: datetime) -> bool:
+    """Whether a run has no time left at a moment. An attempt planned for then never starts."""
+    return deadline is not None and has_come(deadline, moment)
+
+
+def is_parked(execution: Execution) -> bool:
+    """Whether a run can only wait: a retry is planned, and nothing is ready or in progress."""
+    states = {step.state for step in execution.steps.values()}
+    return StepState.WAITING in states and states.isdisjoint((StepState.READY, StepState.RUNNING))
+
+
+def decide_failure(  # noqa: PLR0913 - the code, and what only the caller can know
+    plan: ExecutionPlan,
+    execution: Execution,
+    node: str,
+    code: FailureCode,
+    *,
+    elapsed: float,
+    chance: float,
+    not_before: float = 0,
+) -> Retry | FinalReason:
+    """Decide what follows when a running step reports a failure.
+
+    After a Retry comes StepRetryScheduled, and after a reason StepFailed. Elapsed are the seconds
+    since the first attempt of the step began, and the chance is a random number from 0 to 1.
+    """
+    policy = plan.policies.get(node)
+    reason = why_not_retryable(policy, code, repeatable=plan.contracts[node].repeatable)
+    if reason or not policy:
+        return reason or FinalReason.NOT_IN_POLICY
+    if _has_failure(execution.steps):
+        return FinalReason.RUN_ALREADY_FAILED
+    retries = execution.steps[node].retries
+    return next_retry(
+        policy, retries=retries, elapsed=elapsed, chance=chance, not_before=not_before
+    )
+
+
+def decide_loss(
+    plan: ExecutionPlan, execution: Execution, node: str, *, max_losses: int
+) -> FinalReason | None:
+    """Decide what follows when a running step was lost. None: StepLost. A reason: StepFailed."""
+    step = execution.steps[node]
+    return why_not_again_after_loss(
+        attempt=step.attempt,
+        retries=step.retries,
+        repeatable=plan.contracts[node].repeatable,
+        max_losses=max_losses,
+    )
+
+
+@dataclass(frozen=True)
+class AttemptCounts:
+    """What became of the attempts of a step. Everything follows from two saved numbers."""
+
+    starts: int
+    retries: int
+    failures: int  # That were reported.
+    lost: int
+    recovery_starts: int  # Allowed after a lost attempt.
+
+
+def count_attempts(
+    step: Step, *, given_up: bool = False, interrupted: bool = False
+) -> AttemptCounts:
+    """Tell lost attempts from reported failures.
+
+    Two things can't be seen from the numbers: whether a failed step was given up because it lost
+    its last attempt, and whether a cancelled step was in progress.
+    """
+    has_failed = step.state is StepState.FAILED
+    if (given_up and not has_failed) or (interrupted and step.state is not StepState.CANCELLED):
+        raise ValueError("only a failed step was given up, and only a cancelled one interrupted")
+    # One attempt may be in progress, or have ended in another way than by a loss or a retry.
+    in_progress = step.state in (StepState.RUNNING, StepState.SUCCEEDED) or interrupted
+    other = in_progress or (has_failed and not given_up)
+    lost = step.attempt - step.retries - other
+    return AttemptCounts(
+        starts=step.attempt,
+        retries=step.retries,
+        failures=step.retries + (has_failed and not given_up),
+        lost=lost,
+        recovery_starts=lost - given_up,
+    )
 
 
 def recover(plan: ExecutionPlan, execution: Execution) -> Decision:
@@ -206,8 +381,8 @@ def recover(plan: ExecutionPlan, execution: Execution) -> Decision:
     _check_consistency(plan, execution)
     changes = _PlannedChanges(plan, execution)
     if execution.run is RunState.RUNNING:
-        if changes.has_failure():
-            changes.cancel(StepState.PENDING, StepState.READY)
+        if _has_failure(changes.steps):
+            changes.cancel(*NOT_STARTED)
         else:
             changes.release(plan.order)
         changes.finish_if_done()
@@ -257,13 +432,30 @@ def _outcome(plan: ExecutionPlan, steps: Mapping[str, Step], node: str) -> StepS
     # Backwards, because steps usually end in order. This way a wide join is rarely read in full.
     for edge in reversed(incoming):
         source = steps[edge.source]
-        if source.state is StepState.SUCCEEDED:
+        if source.state in SUCCESSFUL:
             if edge.source_port in source.outputs:
                 active.add(edge.target_port)
         elif source.state is not StepState.SKIPPED:
             return StepState.PENDING
     required = (port.name for port in plan.contracts[node].inputs if port.required)
     return StepState.READY if active and active.issuperset(required) else StepState.SKIPPED
+
+
+def _has_failure(steps: Mapping[str, Step]) -> bool:
+    return any(step.state is StepState.FAILED for step in steps.values())
+
+
+def _expire(execution: Execution) -> Decision:
+    if execution.run is not RunState.RUNNING:
+        return Decision(execution, (), Ignored.LATE)
+    return _end_now(execution, RunState.FAILED)
+
+
+def _end_now(execution: Execution, state: RunState) -> Decision:
+    changes = _Changes(execution, tuple(sorted(execution.steps)))
+    changes.cancel(*NOT_STARTED, StepState.RUNNING)
+    changes.set_run(state)
+    return changes.decide()
 
 
 class _Changes:
@@ -308,23 +500,29 @@ class _PlannedChanges(_Changes):
         node, step = event.node, self.steps[event.node]
         match event:
             case StepStarted():
-                self.set_step(node, Step(StepState.RUNNING, event.attempt))
+                self.set_step(node, Step(StepState.RUNNING, event.attempt, retries=step.retries))
             case StepSucceeded():
                 self.set_step(node, replace(step, state=StepState.SUCCEEDED, outputs=event.outputs))
                 self.release(self.plan.graph.successors[node])
                 self.finish_if_done()
             case StepFailed():
                 self.set_step(node, replace(step, state=StepState.FAILED))
-                self.cancel(StepState.PENDING, StepState.READY)
+                self.cancel(*NOT_STARTED)
                 self.finish_if_done()
+            case StepRetryScheduled():
+                self.check_retry(node, step)
+                waiting = replace(step, state=StepState.WAITING, retries=step.retries + 1)
+                self.set_step(node, waiting)
+            case StepRetryDue():
+                self.set_step(node, replace(step, state=StepState.READY))
             case StepLost():
                 self.set_step(node, replace(step, state=StepState.READY))
-                if self.has_failure():
+                if _has_failure(self.steps):
                     self.cancel(StepState.READY)
                     self.finish_if_done()
 
     def release(self, nodes: Iterable[str]) -> None:
-        """Decide about waiting steps, and about those after each one that is skipped."""
+        """Decide about pending steps, and about those after each one that is skipped."""
         positions = [self.plan.position[node] for node in nodes]
         heapify(positions)
         while positions:
@@ -338,13 +536,21 @@ class _PlannedChanges(_Changes):
                 for successor in self.plan.graph.successors[node]:
                     heappush(positions, self.plan.position[successor])
 
-    def has_failure(self) -> bool:
-        return any(step.state is StepState.FAILED for step in self.steps.values())
+    def check_retry(self, node: str, step: Step) -> None:
+        """No caller can go beyond the policy, whatever it decided before."""
+        policy = self.plan.policies.get(node)
+        if not policy or step.retries >= policy.max_retries:
+            message = f"step {node!r} has no retry left"
+        elif _has_failure(self.steps):
+            message = f"step {node!r} can't be tried again, because the run has failed"
+        else:
+            return
+        raise ExecutionError(ExecutionErrorCode.ILLEGAL_TRANSITION, message, node)
 
     def finish_if_done(self) -> None:
         # Backwards, because an unfinished step is usually near the end.
         if all(self.steps[node].state.is_terminal for node in reversed(self.plan.order)):
-            self.set_run(RunState.FAILED if self.has_failure() else RunState.SUCCEEDED)
+            self.set_run(RunState.FAILED if _has_failure(self.steps) else RunState.SUCCEEDED)
 
 
 def _check_step_event(
@@ -370,18 +576,16 @@ def _check_step_event(
     if event.attempt < step.attempt:
         return Ignored.LATE
     # A new attempt applies if the step is ready, which the transition checks.
-    if event.attempt > step.attempt or (step.state is StepState.RUNNING and not is_start):
+    affected = StepState.WAITING if isinstance(event, StepRetryDue) else StepState.RUNNING
+    if event.attempt > step.attempt or (step.state is affected and not is_start):
         return None
-    match event, step.state:
-        case (StepStarted(), StepState.RUNNING):
-            return Ignored.DUPLICATE
-        case (StepSucceeded(), StepState.SUCCEEDED) if event.outputs == step.outputs:
-            return Ignored.DUPLICATE
-        case (StepFailed(), StepState.FAILED) | (StepLost(), StepState.READY):
-            return Ignored.DUPLICATE
-        case (StepSucceeded() | StepFailed(), StepState.SUCCEEDED | StepState.FAILED):
-            message = f"attempt {event.attempt} of step {node!r} already ended differently"
-            raise ExecutionError(ExecutionErrorCode.CONFLICTING_RESULT, message, node)
+    same_outputs = not isinstance(event, StepSucceeded) or event.outputs == step.outputs
+    if step.state is LEADS_TO[type(event)] and same_outputs:
+        return Ignored.DUPLICATE
+    ended = step.state in (StepState.SUCCEEDED, StepState.FAILED, StepState.WAITING)
+    if ended and isinstance(event, StepSucceeded | StepFailed | StepRetryScheduled):
+        message = f"attempt {event.attempt} of step {node!r} already ended differently"
+        raise ExecutionError(ExecutionErrorCode.CONFLICTING_RESULT, message, node)
     return Ignored.LATE
 
 
@@ -394,29 +598,45 @@ def _check_consistency(plan: ExecutionPlan, execution: Execution) -> None:
         refuse("the saved steps don't match the workflow")
     if run.is_terminal and any(not step.state.is_terminal for step in steps.values()):
         refuse("the run has ended, but some of its steps haven't")
-    ended_early = run is RunState.CANCELLED or any(
-        step.state is StepState.FAILED for step in steps.values()
+    expired = (
+        run is RunState.FAILED
+        and plan.definition.limits.deadline_seconds is not None
+        and any(step.state is StepState.CANCELLED for step in steps.values())
     )
+    ended_early = run is RunState.CANCELLED or expired or _has_failure(steps)
     if (run is RunState.SUCCEEDED and ended_early) or (run is RunState.FAILED and not ended_early):
         refuse("the result of the run doesn't match its steps")
 
     for node in plan.order:
-        step = steps[node]
-        started = step.state in (StepState.RUNNING, StepState.SUCCEEDED, StepState.FAILED)
-        if step.state is StepState.PENDING:
-            possible = step.attempt == 0
-        elif run is RunState.PENDING:
-            possible = False
-        elif step.state is StepState.CANCELLED:
-            possible = ended_early
-        elif step.state is StepState.SKIPPED:
-            possible = step.attempt == 0 and _outcome(plan, steps, node) is StepState.SKIPPED
-        else:
-            possible = _outcome(plan, steps, node) is StepState.READY
-        if started and step.attempt < 1:
-            possible = False
-        outputs = {port.name for port in plan.contracts[node].outputs}
-        if step.outputs and (step.state is not StepState.SUCCEEDED or step.outputs - outputs):
-            possible = False
-        if not possible:
-            refuse(f"step {node!r} can't be {step.state} here", node)
+        if not _is_possible(plan, execution, node, ended_early=ended_early):
+            refuse(f"step {node!r} can't be {steps[node].state} here", node)
+
+
+def _is_possible(
+    plan: ExecutionPlan, execution: Execution, node: str, *, ended_early: bool
+) -> bool:
+    steps, step = execution.steps, execution.steps[node]
+    outputs = {port.name for port in plan.contracts[node].outputs}
+    if step.outputs and (step.state not in SUCCESSFUL or step.outputs - outputs):
+        return False
+    if step.retries or step.state is StepState.WAITING:
+        # Each retry followed an attempt, and none goes beyond the policy.
+        policy = plan.policies.get(node)
+        if not policy or not 0 < step.retries <= min(policy.max_retries, step.attempt):
+            return False
+    match step.state:
+        case StepState.PENDING:
+            return step.attempt == 0
+        case StepState.SKIPPED:
+            return step.attempt == 0 and _outcome(plan, steps, node) is StepState.SKIPPED
+        case StepState.REUSED:
+            # Everything before it was taken over from the same run.
+            before = {steps[edge.source].state for edge in plan.incoming[node]}
+            possible = step.attempt == 0 and before <= {StepState.REUSED, StepState.SKIPPED}
+        case StepState.CANCELLED:
+            return ended_early and execution.run is not RunState.PENDING
+        case StepState.READY | StepState.WAITING:
+            possible = execution.run is not RunState.PENDING
+        case _:
+            possible = execution.run is not RunState.PENDING and step.attempt > step.retries
+    return possible and _outcome(plan, steps, node) is StepState.READY

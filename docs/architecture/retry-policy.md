@@ -1,8 +1,9 @@
 # Retry policy, kinds of failures and outside effects
 
-**Decided for milestone 2C, but nothing on this page is implemented yet.** Today no failed step is tried again: see [error
-handling](error-handling.md). The reasons and alternatives are in [decision 0011](../decisions/0011-retries-and-terminal-failures.md), R-2, R-3, R-4
-and R-8.
+**The rules exist, but nothing uses them yet.** Milestone 2C.1 built the policy, its checks and the decision in the core: `retries.py`,
+`failures.py` and `decide_failure` in `planning.py`. Until 2C.2 the engine tries no failed step again: see [error handling](error-handling.md). Not
+built at all: the [identity of an operation](#four-identities), and saving a retry or a deadline. The reasons and alternatives are in [decision
+0011](../decisions/0011-retries-and-terminal-failures.md), R-2, R-3, R-4 and R-8.
 
 ## Example
 
@@ -76,6 +77,25 @@ With the values that are filled in, and full jitter:
 If less time is left than the delay needs, it is shortened to what is left. So the last possible retry comes exactly at the end of the time. A retry
 that was planned still happens if FlowForge itself was away in the meantime.
 
+**Worked examples**, all calculated by `next_retry`. A test has the same numbers. "Shortest" and "longest" are the answers for the random numbers 0
+and 1. The first two have the values that are filled in, and `max_retries: 3`. The others have the policy of the [example](#example): 30 s, 600 s, × 2,
+7,200 s.
+
+| Retries so far | Since the first start | Wanted by the service | Shortest | Longest | Why |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 2 s | – | 0 s | 5 s | The first delay |
+| 2 | 40 s | – | 0 s | 20 s | 5 × 2² |
+| 4 | 1,000 s | – | 0 s | 480 s | 30 × 2⁴ |
+| 4 | 7,000 s | – | 0 s | 200 s | Only 200 s are left |
+| 4 | 7,200 s | – | `time_exhausted` | `time_exhausted` | Nothing is left. The end itself is too late to plan. |
+| 5 | 10 s | – | `retries_exhausted` | `retries_exhausted` | All five are used up |
+| 1 | 100 s | 120 s | 120 s | 180 s | 120 s, and up to 30 × 2 more |
+| 1 | 7,100 s | 90 s | 90 s | 100 s | Never before the wanted time, never after the end |
+| 1 | 7,100 s | 120 s | `time_exhausted` | `time_exhausted` | The service wants to wait longer than the time that is left |
+
+If all five retries of that policy are used, the delays take 930 seconds at most: 30 + 60 + 120 + 240 + 480. A clock that was set back gives no
+additional time: a negative time since the first start counts as 0.
+
 ### What is refused
 
 Before saving, with the path to the field, as for all other fields:
@@ -147,12 +167,14 @@ tests, and if a service asks for a fixed interval.
 
 | | |
 | --- | --- |
-| Counted from | The start of the run (`started_at`), not its creation. Waiting for a free place doesn't count. |
+| Counted from | The start of the run (`started_at`), not its creation. Waiting for a free place doesn't count. `deadline_of` calculates it. |
 | Saved as | `runs.deadline_at`, by the clock of PostgreSQL, when the run starts |
 | When it has passed | The active orchestrator ends the run as **failed**, with the code `deadline_exceeded` and the event `run_expired`. Whatever hasn't ended is cancelled, also steps in progress. |
 | Results that arrive later | Ignored, as after a cancellation. **Effects outside can't be undone.** |
 | Retries | Don't look at it. A retry that is planned for later is simply cut off. |
 | Difference to `give_up_after_seconds` | That one belongs to a node, and only decides whether *another* retry is planned. It never interrupts anything. |
+
+What happens exactly at the deadline, and which end wins, is in [states and counters](retry-state-machine.md#deadlines).
 
 ## The decision, step by step
 
@@ -213,7 +235,8 @@ knows better what happened, and can report it.
 
 | Node | What can go wrong because of its data | Temporary? |
 | --- | --- | --- |
-| `core.manual_start`, `core.constant`, `core.pass_through` | Nothing | – |
+| `core.pass_through` | Nothing | – |
+| `core.manual_start`, `core.constant` | `output_too_large`, if the input of the run or the value is too large. This page said "nothing" before 2C.1. | No |
 | `core.map_fields` | `invalid_input_type`, `missing_input`, `output_too_large` | No |
 | `core.condition` | `invalid_input_type`, `missing_input` | No |
 | `core.merge` | `input_too_large`, `output_too_large` | No |
@@ -274,8 +297,8 @@ None of these is built in 2C.
 
 ## JSON Schema
 
-Written by the prototype. The two rules between fields and the check for repeated codes can't be expressed here, as in the [schema of format
-1](workflow-definition.schema.json).
+`RetryPolicy` in the generated [schema of format 2](workflow-definition.v2.schema.json), without its titles. The two rules between fields can't be
+expressed there. Only the code checks them.
 
 ```json
 {
@@ -293,6 +316,7 @@ Written by the prototype. The two rules between fields and the check for repeate
       "type": "array",
       "minItems": 1,
       "maxItems": 20,
+      "uniqueItems": true,
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
       "default": ["dependency_unavailable", "rate_limited", "service_failed", "timeout"]
     }

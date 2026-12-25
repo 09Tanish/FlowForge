@@ -3,16 +3,18 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID, uuid4
 
 from helpers import START, edge, pages, published, start
 from httpx import AsyncClient
+from pytest import MonkeyPatch
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from flowforge_core.builtin import BUILTIN_TYPES
+from flowforge_core.contracts import NodeRegistry
 from flowforge_core.definition import WorkflowDefinition
 from flowforge_core.json_values import parse_strictly
 from flowforge_core.planning import (
@@ -32,7 +34,7 @@ from flowforge_core.planning import (
 )
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.dispatcher import Dispatcher
-from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Handlers
+from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers
 from flowforge_engine.main import run_engine
 from flowforge_engine.orchestrator import Orchestrator
 from flowforge_engine.storage import Loop, Storage
@@ -207,8 +209,15 @@ class Runs:
         assert len(accepted) == len(set(accepted))
 
 
-def replacing(run: Any, *, kind: str = "pass_through", repeatable: bool = True) -> Handlers:
-    return {**BUILTIN_HANDLERS, (f"core.{kind}", 1): Handler(run, repeatable)}
+def replacing(run: Any, *, kind: str = "pass_through") -> Handlers:
+    return {**BUILTIN_HANDLERS, (f"core.{kind}", 1): run}
+
+
+def give_effects(monkeypatch: MonkeyPatch) -> None:
+    """Let the contract say that a node that passes its input through must not be repeated."""
+    known = [BUILTIN_TYPES.latest(name) for name in BUILTIN_TYPES.names]
+    types = [replace(t, repeatable=t.name != "core.pass_through") for t in known]
+    monkeypatch.setattr("flowforge_engine.storage.BUILTIN_TYPES", NodeRegistry(types))
 
 
 async def expire(runs: Runs) -> None:

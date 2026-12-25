@@ -26,9 +26,12 @@ pending cancelled
 ready running
 ready cancelled
 running succeeded
+running waiting
 running failed
 running ready
 running cancelled
+waiting ready
+waiting cancelled
 """
 
 
@@ -62,6 +65,7 @@ def test_terminal_states() -> None:
     assert {s for s in StepState if s.is_terminal} == {
         "succeeded",
         "failed",
+        "reused",
         "skipped",
         "cancelled",
     }
