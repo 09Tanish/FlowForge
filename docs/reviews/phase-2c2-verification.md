@@ -205,7 +205,7 @@ The code of the product was the same in all of them. After the measurements, onl
 | 82 breakages | PASS, 79 noticed and three explained |
 | The accepted release on the new tables, and both releases together | PASS |
 | Links between the documents | PASS |
-| CI for this branch | See the pull request |
+| CI for this branch | See [PR 14](https://github.com/09Tanish/FlowForge/pull/14) |
 | T-18, T-24 and T-25, the list of failures, reviews and recovery runs | NOT RUN: they belong to 2C.3 and 2C.4 |
 | The demonstrations of earlier phases on this machine | NOT RUN: CI repeats them for every change |
 | A real service outside, several machines, Windows and Docker Desktop | NOT RUN: none is available |

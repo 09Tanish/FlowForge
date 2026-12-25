@@ -52,12 +52,12 @@ for the owner's review. It is switched off, so nothing changes for users yet.
 | --- | --- | --- |
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
-| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). **2C.2 in review**. 2C.3 and 2C.4 not started. |
+| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). **2C.2 in review**, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). 2C.3 and 2C.4 not started. |
 | 2D and 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
 
 ### Milestone 2C.2, execution of retries
 
-- **In review.** [Verification](reviews/phase-2c2-verification.md), [demonstrations](demonstrations/phase-2c2.md), [benchmark](benchmarks/phase-2c2.md). TODO_PR
+- **In review.** [Verification](reviews/phase-2c2-verification.md), [demonstrations](demonstrations/phase-2c2.md), [benchmark](benchmarks/phase-2c2.md). [PR 14](https://github.com/09Tanish/FlowForge/pull/14).
 - A failed step waits and is tried again, if the policy of its node allows it. A run can have a deadline. Waiting survives crashes, restarts and the loss of everything in
   Redis, because its time is in PostgreSQL. One attempt is never counted twice.
 - **It is switched off.** `API_RETRIES_ENABLED` is `false`, and the API refuses format 2 as before. An older worker also keeps format 2 from being used.
