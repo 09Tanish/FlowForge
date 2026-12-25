@@ -3,6 +3,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
+import { OUTCOMES, RunError, StepError } from "@/components/failure-text";
 import { LoadState } from "@/components/load-state";
 import { Pager, usePages } from "@/components/pager";
 import { describeCounts, RunStateLabel } from "@/components/run-state";
@@ -11,7 +12,6 @@ import {
   getRun,
   getStep,
   getSteps,
-  type Attempt,
   type Preview,
   type Run,
   type RunEvent,
@@ -70,10 +70,6 @@ function BackLink() {
   );
 }
 
-const RUN_ERRORS: Record<string, string> = {
-  deadline_exceeded: "It wasn't finished at its deadline, so it was ended.",
-};
-
 function Summary({ run }: { run: Run }) {
   const facts = [
     ["Execution ID", run.id],
@@ -92,15 +88,16 @@ function Summary({ run }: { run: Run }) {
     <section aria-label="Summary" className="bg-surface border-line rounded-lg border p-4">
       <div role="status">
         <RunStateLabel state={run.state} />
-        {run.error_code && (
-          <p className="mt-1 text-sm">
-            {RUN_ERRORS[run.error_code] ?? "The execution failed."}{" "}
-            <span className="text-muted">
-              Code: <span className="font-mono">{run.error_code}</span>
-            </span>
-          </p>
-        )}
+        {run.error_code && <RunError code={run.error_code} />}
       </div>
+      {run.state === "failed" && (
+        <Link
+          href={`/failures/${run.id}`}
+          className="text-accent mt-1 inline-block text-sm underline"
+        >
+          Failure and review
+        </Link>
+      )}
       <dl className="mt-3 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
         {facts.map(([name, value]) => (
           <div key={name}>
@@ -215,7 +212,7 @@ function StepRow({ id, step }: { id: string; step: Step }) {
           <time dateTime={step.retry_at}>{formatDate(step.retry_at)}</time>.
         </p>
       )}
-      {last?.error && <Failure error={last.error} reason={last.reason} />}
+      {last?.error && <StepError error={last.error} reason={last.reason} />}
       {open && (
         <div id={details} className="mt-4">
           {/* A change of the step loads its data again. */}
@@ -225,53 +222,6 @@ function StepRow({ id, step }: { id: string; step: Step }) {
     </li>
   );
 }
-
-/** Why there is no other attempt. */
-const REASONS: Record<string, string> = {
-  permanent: "This kind of failure isn't tried again.",
-  outcome_unknown:
-    "Nobody knows whether the step has already had an effect, so it isn't tried again.",
-  not_in_policy: "The workflow has no retries for this failure.",
-  retries_exhausted: "All of its retries are used up.",
-  time_exhausted: "The time for its retries is over.",
-  losses_exhausted: "Its workers stopped too often.",
-  run_already_failed: "The execution had already failed.",
-};
-
-function Failure({
-  error,
-  reason,
-}: {
-  error: NonNullable<Attempt["error"]>;
-  reason: string | null;
-}) {
-  return (
-    <div className="border-bad mt-3 border-l-2 pl-3 text-sm">
-      <p>
-        {error.message} {reason && (REASONS[reason] ?? `Not tried again: ${reason}.`)}
-      </p>
-      <p className="text-muted mt-0.5 [overflow-wrap:anywhere]">
-        Code: <span className="font-mono">{error.code}</span>
-        {error.reference && (
-          <>
-            {" "}
-            · Reference in the worker&apos;s log:{" "}
-            <span className="font-mono">{error.reference}</span>
-          </>
-        )}
-      </p>
-    </div>
-  );
-}
-
-const OUTCOMES: Record<NonNullable<Attempt["outcome"]> | "running", string> = {
-  running: "running",
-  succeeded: "succeeded",
-  failed: "failed",
-  retry_scheduled: "failed, with a retry",
-  lost: "lost",
-  cancelled: "cancelled",
-};
 
 function StepData({ id, node }: { id: string; node: string }) {
   const polled = usePolling(

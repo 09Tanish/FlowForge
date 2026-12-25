@@ -71,6 +71,18 @@ class WorkerEnd(StrEnum):
     SILENT = "silent"  # It was killed, or can't reach PostgreSQL.
 
 
+class ReviewStatus(StrEnum):
+    """What a person did about a failed run."""
+
+    OPEN = "open"  # Nobody has looked at it. That is never saved.
+    INVESTIGATING = "investigating"
+    RESOLVED = "resolved"
+    IGNORED = "ignored"
+
+
+MAX_NOTE_CHARACTERS = 2_000
+
+
 class Workflow(Base):
     """A workflow with its draft. The draft is a complete definition with the next version."""
 
@@ -149,6 +161,7 @@ class Run(Base):
             "deadline_at",
             postgresql_where=text("state = 'running' AND deadline_at IS NOT NULL"),
         ),
+        Index("ix_runs_failed", "finished_at", "id", postgresql_where=text("state = 'failed'")),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -248,6 +261,19 @@ class StepAttempt(Base):
         ),
         # For the number of recovered attempts. There are few.
         Index("ix_step_attempts_lost", "finished_at", postgresql_where=text("outcome = 'lost'")),
+        # For the list of failures: the failed steps of a run, and the runs with a certain code.
+        Index(
+            "ix_step_attempts_failed",
+            "run_id",
+            "node_id",
+            postgresql_where=text("outcome = 'failed'"),
+        ),
+        Index(
+            "ix_step_attempts_failed_code",
+            "error_code",
+            "run_id",
+            postgresql_where=text("outcome = 'failed'"),
+        ),
     )
 
     run_id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -309,6 +335,25 @@ class RunEvent(Base):
     node_id: Mapped[str | None] = mapped_column(Key)
     attempt: Mapped[int | None]
     occurred_at: Mapped[datetime] = mapped_column(Timestamp)
+
+
+class RunReview(Base):
+    """What people found out about a failed run. It never changes the run. No row: open."""
+
+    __tablename__ = "run_reviews"
+    __table_args__ = (
+        CheckConstraint(
+            _one_of("status", (s for s in ReviewStatus if s is not ReviewStatus.OPEN)), "status"
+        ),
+        CheckConstraint(f"char_length(note) <= {MAX_NOTE_CHARACTERS}", "note"),
+    )
+
+    run_id: Mapped[UUID] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(Text)
+    note: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
 
 
 class Worker(Base):

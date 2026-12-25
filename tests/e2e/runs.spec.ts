@@ -150,14 +150,106 @@ test("shows on a small screen what waits for a retry", async ({ page, request })
   expect(overflow).toBe(0);
 });
 
+test("reviews a failed run, only with the keyboard", async ({ page, request }) => {
+  const run = await submit(request, ORDER, { number: "A-1", total: "a lot" });
+  await page.goto(`/executions/${run.id}`);
+  await page.getByRole("link", { name: "Failure and review" }).press("Enter");
+  await expect(page).toHaveURL(`/failures/${run.id}`);
+  await expect(page.getByRole("heading", { level: 1, name: run.name })).toBeVisible();
+  const step = page.getByRole("listitem").filter({ hasText: "core.condition" });
+  await expect(step).toContainText("The field 'total' isn't a number");
+  await expect(step).toContainText("This kind of failure isn't tried again.");
+  await page.getByRole("button", { name: "Show the attempts of check" }).press("Enter");
+  await expect(page.getByRole("list", { name: "Attempts, newest first" })).toContainText(
+    "1: failed, started",
+  );
+
+  await expect(page.getByText("Not reviewed yet")).toBeVisible();
+  await page.getByLabel("Status").focus();
+  await page.keyboard.type("Inv");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Asked the sender.");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("The review is saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Note")).toHaveValue("Asked the sender.");
+  await expect(page.getByText(/^Last changed/)).toBeVisible();
+
+  // The run itself is as before.
+  await page.getByRole("link", { name: /Execution with its data/ }).click();
+  await expect(summary(page)).toContainText("Failed");
+});
+
+test("finds a failure with filters that stay in the address", async ({ page, request }) => {
+  const run = await submit(request, ORDER, { number: "A-1", total: "a lot" });
+  const good = await submit(request, ORDER, { number: "A-1", total: 80 });
+  await page.goto("/failures");
+  const row = page.getByRole("row", { name: new RegExp(run.name) });
+  await expect(row).toContainText("check: The field 'total' isn't a number");
+  await expect(row).toContainText("Open");
+  await expect(page.getByText(good.name)).toHaveCount(0);
+
+  await page.getByLabel("Error code").selectOption("invalid_input_type");
+  await page.getByLabel("Not tried again because").selectOption("permanent");
+  await page.getByLabel("Review").selectOption("Open");
+  await expect(page).toHaveURL("/failures?code=invalid_input_type&reason=permanent&review=open");
+  await expect(row).toBeVisible();
+  await page.getByLabel("Error code").selectOption("timeout");
+  await expect(page.getByText("No failure fits these filters")).toBeVisible();
+  await page.getByLabel("Error code").selectOption("All");
+  await page.reload();
+  await expect(page.getByLabel("Review")).toHaveValue("open");
+  await expect(page.getByLabel("Error code")).toHaveValue("");
+  await row.getByRole("link").click();
+
+  await page.getByRole("link", { name: "All failures of this workflow" }).click();
+  await expect(page).toHaveURL(/\?workflow_id=/);
+  await expect(page.getByRole("row")).toHaveCount(2);
+  await expect(row).toBeVisible();
+  await page.getByRole("button", { name: "Show all workflows" }).click();
+  await expect(page).toHaveURL("/failures");
+});
+
+test("keeps a review that couldn't be saved", async ({ page, request }) => {
+  const run = await submit(request, ORDER, { number: "A-1", total: "a lot" });
+  await page.goto(`/failures/${run.id}`);
+  await page.getByLabel("Status").selectOption("Ignored");
+  await page.getByLabel("Note").fill("Only a test.");
+  await page.route("**/review", (route) => route.abort());
+  await page.getByRole("button", { name: "Save the review" }).click();
+  await expect(page.getByText("it isn't certain whether the review was saved")).toBeVisible();
+  await page.unroute("**/review");
+  await page.getByRole("button", { name: "Save the review" }).click();
+  await expect(page.getByText("The review is saved.")).toBeVisible();
+  const saved = await request.get(`${API}/failures/${run.id}`);
+  expect((await saved.json()).review).toMatchObject({ status: "ignored", note: "Only a test." });
+});
+
+test("says when a failure doesn't exist", async ({ page, request }) => {
+  const good = await submit(request, ORDER, { number: "A-1", total: 80 });
+  for (const id of [randomUUID(), good.id]) {
+    await page.goto(`/failures/${id}`);
+    await expect(page.getByRole("heading", { name: /no failed execution/ })).toBeVisible();
+  }
+});
+
 for (const width of [360, 768, 1280]) {
   test(`lists and details fit a screen ${width} pixels wide`, async ({ page, request }) => {
     const run = await submit(request, ORDER, { number: "x".repeat(300), total: "y" });
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ["/workflows", "/executions", `/executions/${run.id}`]) {
+    const failure = `/failures/${run.id}`;
+    const note = "x".repeat(2000);
+    await request.put(`${API}${failure}/review`, { data: { status: "resolved", note } });
+    const pages = ["/workflows", "/executions", `/executions/${run.id}`];
+    for (const path of [...pages, "/failures", failure]) {
       await page.goto(path);
       await expect(page.getByText(run.name).first()).toBeVisible();
-      if (path.endsWith(run.id)) {
+      if (path === failure) {
+        await page.getByRole("button", { name: /Show the attempts/ }).click();
+        await expect(page.getByRole("list", { name: /Attempts/ })).toBeVisible();
+      }
+      if (path === `/executions/${run.id}`) {
         await page.getByRole("button", { name: /check/ }).click();
         await expect(page.getByLabel("From start")).toBeVisible();
       }

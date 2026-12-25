@@ -8,6 +8,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  TriangleAlert,
   Workflow,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ const ROUTES = [
   { href: "/", label: "Dashboard", Icon: LayoutDashboard },
   { href: "/workflows", label: "Workflows", Icon: Workflow },
   { href: "/executions", label: "Executions", Icon: ListChecks },
+  { href: "/failures", label: "Failures", Icon: TriangleAlert },
   { href: "/settings", label: "Settings", Icon: Settings },
 ];
 

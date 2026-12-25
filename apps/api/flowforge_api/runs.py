@@ -9,8 +9,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Path, Request, Response
-from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Row, Select, Text, cast, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +23,7 @@ from flowforge_api.requests import (
     decode_cursor,
     encode_cursor,
     json_body,
+    parse_body,
     read_json_object,
 )
 from flowforge_api.workflows import check_format_allowed, check_not_archived, find_workflow
@@ -31,7 +31,7 @@ from flowforge_core.builtin import BUILTIN_TYPES
 from flowforge_core.definition import Identifier, read_definition
 from flowforge_core.failures import FailureCode, RunFailureCode
 from flowforge_core.issues import InvalidWorkflowError
-from flowforge_core.json_values import JsonObject, parse_strictly, thaw
+from flowforge_core.json_values import JsonObject, thaw
 from flowforge_core.planning import ExecutionPlan, Ignored, plan_execution
 from flowforge_core.retries import FinalReason
 from flowforge_core.serialization import canonical_json
@@ -117,6 +117,11 @@ class AttemptResponse(BaseModel):
     reason: FinalReason | None = Field(
         description="Why there was no other attempt after a failure. Null for older failures"
     )
+
+
+class AttemptPage(BaseModel):
+    items: list[AttemptResponse]
+    next_cursor: str | None
 
 
 class StepResponse(BaseModel):
@@ -217,14 +222,7 @@ async def submit_run(
 ) -> RunResponse:
     """The run is pending until the engine starts it, usually within a second."""
     document = await read_json_object(request, max_bytes=MAX_RUN_BYTES)
-    try:
-        wanted = parse_strictly(RunRequest, document)
-    except ValidationError as error:
-        problems = [
-            {**problem, "loc": ("body", *problem["loc"])}
-            for problem in error.errors(include_url=False, include_context=False)
-        ]
-        raise RequestValidationError(problems) from None
+    wanted = parse_body(RunRequest, document)
     # Again as it is stored, because 1e15 becomes 1000000000000000.0. The engine has the same limit.
     stored = await asyncio.to_thread(lambda: canonical_json(thaw(wanted.input)))
     if len(stored.encode()) > MAX_RUN_BYTES:
@@ -345,8 +343,7 @@ async def read_step(request: Request, run_id: UUID, node_id: NodeId) -> StepDeta
     async with transaction(request) as session:
         step = (await session.execute(_steps(run_id).where(Step.node_id == node_id))).one_or_none()
         if step is None:
-            await _check_run_exists(session, run_id)
-            raise ApiError(404, "step_not_found", "This run has no such step.")
+            raise await _step_not_found(session, run_id)
         nodes = await _find_nodes(session, run_id, [node_id])
         described = _describe_step(step, nodes)
         history = [_describe_attempt(a) for a in await session.scalars(attempts)]
@@ -362,6 +359,25 @@ async def read_step(request: Request, run_id: UUID, node_id: NodeId) -> StepDeta
         input_count=arrived[0].total if arrived else 0,
         outputs=sent,
     )
+
+
+@router.get(
+    "/runs/{run_id}/steps/{node_id}/attempts", summary="List all attempts of a step, newest first"
+)
+async def list_attempts(
+    request: Request, run_id: UUID, node_id: NodeId, limit: Limit = 50, cursor: Cursor = None
+) -> AttemptPage:
+    query = select(StepAttempt).where(StepAttempt.run_id == run_id, StepAttempt.node_id == node_id)
+    if after := decode_cursor(cursor, tuple[Number]):
+        query = query.where(StepAttempt.attempt < after[0])
+    async with transaction(request) as session:
+        if await session.get(Step, (run_id, node_id)) is None:
+            raise await _step_not_found(session, run_id)
+        latest_first = query.order_by(StepAttempt.attempt.desc()).limit(limit + 1)
+        items = [_describe_attempt(attempt) for attempt in await session.scalars(latest_first)]
+    more = len(items) > limit
+    items = items[:limit]
+    return AttemptPage(items=items, next_cursor=encode_cursor(items[-1].attempt) if more else None)
 
 
 @router.get("/runs/{run_id}/events", summary="List what happened in a run, oldest first")
@@ -488,6 +504,11 @@ async def _find_by_key(session: AsyncSession, workflow_id: UUID, key: str) -> Ru
 async def _check_run_exists(session: AsyncSession, run_id: UUID) -> None:
     if not await session.scalar(select(func.count()).where(Run.id == run_id)):
         raise _run_not_found()
+
+
+async def _step_not_found(session: AsyncSession, run_id: UUID) -> ApiError:
+    await _check_run_exists(session, run_id)
+    return ApiError(404, "step_not_found", "This run has no such step.")
 
 
 def _run_not_found() -> ApiError:

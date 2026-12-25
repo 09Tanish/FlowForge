@@ -24,6 +24,7 @@ test("navigates between all sections", async ({ page }) => {
   for (const [name, path] of [
     ["Workflows", "/workflows"],
     ["Executions", "/executions"],
+    ["Failures", "/failures"],
     ["Settings", "/settings"],
     ["Dashboard", "/"],
   ] as const) {
