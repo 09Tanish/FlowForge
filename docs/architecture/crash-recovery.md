@@ -71,7 +71,7 @@ the details.
 
 ## Steps that must not be repeated
 
-Every handler says whether it is `repeatable`. All built-in ones are, because they only calculate. If an attempt
+The [contract](node-contracts.md#repeatable) of a node says whether it is `repeatable`. All built-in ones are, because they only calculate. If an attempt
 of another one is lost, the step **fails** with `outcome_unknown` instead of being repeated. A person has to decide. The same happens if the orchestrator
 has no handler for the type, because then nobody can tell.
 

@@ -60,6 +60,10 @@ rules only, so nothing changes for users yet.
 - Whether a node may be repeated is part of its [contract](architecture/node-contracts.md#repeatable) now, not of its handler. The engine asks the core
   what follows a lost attempt. It behaves as before.
 - **Not available to anyone:** the API refuses format 2, no table changed, and no failed step is tried again.
+- 1,261 tests: 847 without services, 358 integration, 39 frontend, 17 end-to-end. Before: 878, which all still exist.
+- 1,513,896 answers of the old and the new core were the same for format 1. In 100,012 random runs with retries, crashes, deadlines and recoveries, no rule was
+  broken. 58 protections were broken on purpose, and a test fails for each.
+- **Slower:** planning a workflow takes 20 to 40 % longer, which is up to half a millisecond with 100 nodes, once for each run in each process.
 
 ### Milestone 2C, architecture
 
