@@ -856,6 +856,20 @@ async def test_nothing_is_woken_too_early(runs: Runs, parts: Parts) -> None:
     assert parts.storage.dispatch.is_set()
 
 
+async def test_a_run_beyond_its_deadline_takes_no_place_of_others(
+    runs: Runs, parts: Parts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its steps have waited longest, but it is about to end."""
+    monkeypatch.setattr("flowforge_engine.orchestrator.MAX_WOKEN_TOGETHER", 1)
+    late, _ = await until_waiting(runs, parts, one("service_failed", max_retries=1) | HOUR)
+    await runs.rows(f"{LONG_AGO} WHERE deadline_at IS NOT NULL")
+    await runs.rows("UPDATE steps SET retry_at = now() - interval '1 h' WHERE state = 'waiting'")
+    other, _ = await until_waiting(runs, parts, one("service_failed", max_retries=1))
+    await runs.rows("UPDATE steps SET retry_at = now() WHERE retry_at > now()")
+    await parts.orchestrator.wake_due_steps()
+    assert [(await step(runs, run_id))[0] for run_id in (late, other)] == ["waiting", "ready"]
+
+
 async def test_many_steps_are_woken_in_several_transactions(
     runs: Runs, parts: Parts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
