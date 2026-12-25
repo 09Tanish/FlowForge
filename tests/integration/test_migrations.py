@@ -147,9 +147,10 @@ NEW_DATA = {
     "1 steps that wait for their next attempt": """
         UPDATE steps SET state = 'waiting', retry_at = now() WHERE node_id = 'done'
     """,
-    "1 attempts with a new outcome or code": """
-        UPDATE step_attempts SET outcome = 'retry_scheduled', error_code = 'service_failed',
-            error_message = 'No.' WHERE node_id = 'done'
+    "2 attempts with a new outcome or code": """
+        UPDATE step_attempts SET outcome = 'retry_scheduled', error_code = 'internal_error',
+            error_message = 'No.' WHERE node_id = 'done';
+        UPDATE step_attempts SET error_code = 'service_failed' WHERE node_id = 'failed'
     """,
 }
 
