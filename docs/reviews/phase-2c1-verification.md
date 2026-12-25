@@ -213,7 +213,7 @@ in addition, and a new test makes sure that nothing in the core reads a clock.
 | 58 chosen breakages | PASS, all noticed |
 | 513 small changes | PASS, 507 noticed and six explained |
 | Links between the documents | PASS |
-| CI for this branch | See the pull request |
+| CI for this branch | See [PR 13](https://github.com/09Tanish/FlowForge/pull/13) |
 | Retries, waiting and deadlines with real services | NOT RUN: they don't exist before 2C.2 |
 | The other demonstrations, and the benchmarks of engine, delivery and workers | NOT RUN: what they show didn't change. The costs of the core were measured directly. |
 | Windows and Docker Desktop | NOT RUN: no such machine |
