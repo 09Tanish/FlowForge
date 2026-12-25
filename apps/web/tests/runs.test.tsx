@@ -229,6 +229,18 @@ describe("execution", () => {
     expect(await screen.findByText("Execution ended at its deadline")).toBeVisible();
   });
 
+  it("shows a code of a failed execution that this version doesn't know", async () => {
+    stubPaths({
+      [PATH]: { body: { ...RUN, state: "failed", error_code: "something_new" } },
+      [`${PATH}/steps`]: page([STEP]),
+      [`${PATH}/events`]: page([EVENT]),
+    });
+    render(<RunDetail id={RUN.id} />);
+    expect(await screen.findByText(/The execution failed\./)).toHaveTextContent(
+      "The execution failed. Code: something_new",
+    );
+  });
+
   it("shows the data of a step on request, and says if it is cut", async () => {
     const { fetchStub } = stubPaths({
       [PATH]: { body: RUN },
