@@ -114,6 +114,24 @@ async def test_a_step_with_outside_effects_is_not_repeated(
     assert step["last_attempt"]["error"]["code"] == "outcome_unknown"
 
 
+async def test_an_orchestrator_does_not_repeat_what_it_cannot_execute(
+    runs: Runs, engine_settings: EngineSettings
+) -> None:
+    """It may be older than the worker that has disappeared, and knows too little about the node."""
+    run_id = await runs.submit(chain(1))
+    parts = Parts(runs.database, engine_settings)
+    await parts.orchestrator.start_next_run()
+    await parts.complete("start")
+    await parts.claim()
+    await expire(runs)
+    known = {kind: run for kind, run in BUILTIN_HANDLERS.items() if kind[0] != "core.pass_through"}
+    older = Parts(runs.database, engine_settings, known)
+    assert await older.orchestrator.end_next_lost_attempt()
+    assert await runs.finish(run_id) == "failed"
+    last = (await runs.step(run_id, "s00000"))["last_attempt"]
+    assert (last["error"]["code"], last["reason"]) == ("outcome_unknown", "outcome_unknown")
+
+
 async def test_a_late_result_never_replaces_a_newer_one(
     runs: Runs, engine_settings: EngineSettings
 ) -> None:
