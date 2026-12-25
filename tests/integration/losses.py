@@ -7,8 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_core.builtin import BUILTIN_TYPES
-from flowforge_core.definition import WorkflowDefinition
-from flowforge_core.json_values import parse_strictly
+from flowforge_core.definition import read_definition
 from flowforge_core.planning import ExecutionPlan, StepStarted, plan_execution
 from flowforge_shared.runs import Lease, lock_run, save_event
 
@@ -38,8 +37,7 @@ class Losses:
                 "WHERE runs.id = :id",
                 id=run_id,
             )
-            definition = parse_strictly(WorkflowDefinition, document)
-            self._plans[run_id] = plan_execution(definition, BUILTIN_TYPES)
+            self._plans[run_id] = plan_execution(read_definition(document), BUILTIN_TYPES)
         return self._plans[run_id]
 
     async def lose(self, run_id: UUID, number: int = 1) -> int:

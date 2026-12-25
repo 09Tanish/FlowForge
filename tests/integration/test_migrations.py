@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "9999"
-down_revision = "0004"
+down_revision = "0005"
 
 
 def upgrade() -> None:
@@ -58,7 +58,7 @@ def copy_migrations(target: Path, extra: str) -> Path:
 
 
 def test_compose_migrated_the_database(stack: Stack) -> None:
-    assert stack.query("SELECT version_num FROM alembic_version") == "0004"
+    assert stack.query("SELECT version_num FROM alembic_version") == "0005"
 
 
 @pytest.fixture
@@ -71,17 +71,17 @@ def empty_database(stack: Stack) -> Iterator[None]:
 @pytest.mark.usefixtures("empty_database")
 def test_migrations_run_up_and_down_and_match_the_models(stack: Stack) -> None:
     alembic(stack, "upgrade", "head")
-    assert "0004 (head)" in alembic(stack, "current")
+    assert "0005 (head)" in alembic(stack, "current")
     alembic(stack, "check")
     alembic(stack, "downgrade", "base")
-    assert "0004" not in alembic(stack, "current")
+    assert "0005" not in alembic(stack, "current")
     left = "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace"
     assert stack.query(f"{left} AND relname NOT LIKE 'alembic%'", DATABASE) == "0"
     assert (
         stack.query("SELECT count(*) FROM pg_proc WHERE proname = 'refuse_change'", DATABASE) == "0"
     )
     alembic(stack, "upgrade", "head")
-    assert "0004 (head)" in alembic(stack, "current")
+    assert "0005 (head)" in alembic(stack, "current")
 
 
 @pytest.mark.usefixtures("empty_database")
@@ -135,6 +135,74 @@ def test_attempts_from_before_leases_are_kept_both_ways(stack: Stack) -> None:
     )
     alembic(stack, "downgrade", "0002")
     assert stack.query(old, DATABASE) == before
+
+
+NEW_DATA = {
+    "1 drafts in format 2": 'UPDATE workflows SET draft = \'{"name": "Old", "schema_version": 2}\'',
+    "1 published versions in format 2": """
+        INSERT INTO workflow_versions SELECT id, 2,
+            json_build_object('id', id, 'version', 2, 'name', 'Old', 'schema_version', 2)
+        FROM workflows
+    """,
+    "1 steps that wait for their next attempt": """
+        UPDATE steps SET state = 'waiting', retry_at = now() WHERE node_id = 'done'
+    """,
+    "1 attempts with a new outcome or code": """
+        UPDATE step_attempts SET outcome = 'retry_scheduled', error_code = 'service_failed',
+            error_message = 'No.' WHERE node_id = 'done'
+    """,
+}
+
+
+@pytest.mark.usefixtures("empty_database")
+@pytest.mark.parametrize("what", NEW_DATA)
+def test_undoing_the_retries_is_refused_if_something_would_be_lost(stack: Stack, what: str) -> None:
+    """T-23: it says why, and nothing at all has changed, not even a part of the tables."""
+    alembic(stack, "upgrade", "0002")
+    stack.query(OLD_ATTEMPTS, DATABASE)
+    alembic(stack, "upgrade", "head")
+    stack.query(NEW_DATA[what], DATABASE)
+    tables = "workflows workflow_versions runs steps step_attempts run_events".split()  # noqa: SIM905
+    contents = " || ".join(
+        f"(SELECT coalesce(string_agg(t::text, ' ' ORDER BY t::text), '') FROM {name} t)"  # noqa: S608
+        for name in tables
+    )
+    before = stack.query(f"SELECT {contents}", DATABASE)
+    process = start_alembic(stack, "downgrade", "0004")
+    output, _ = process.communicate(timeout=60)
+    assert process.returncode != 0
+    assert "can't be undone" in output
+    assert what in output
+    assert "Nothing was changed" in output
+    assert "0005 (head)" in alembic(stack, "current")
+    assert stack.query(f"SELECT {contents}", DATABASE) == before
+    alembic(stack, "check")
+
+
+@pytest.mark.usefixtures("empty_database")
+def test_only_final_reasons_and_deadlines_are_lost_by_going_back(stack: Stack) -> None:
+    """The switch was never open, or nothing of format 2 is left."""
+    alembic(stack, "upgrade", "0002")
+    stack.query(OLD_ATTEMPTS, DATABASE)
+    alembic(stack, "upgrade", "0004")
+    names = "workflows workflow_versions runs steps step_attempts run_events workers".split()  # noqa: SIM905
+    contents = " || ".join(
+        f"(SELECT coalesce(string_agg(t::text, ' ' ORDER BY t::text), '') FROM {name} t)"  # noqa: S608
+        for name in names
+    )
+    before = stack.query(f"SELECT {contents}", DATABASE)
+    alembic(stack, "upgrade", "head")
+    stack.query(
+        "UPDATE step_attempts SET final_reason = 'permanent' WHERE outcome = 'failed'", DATABASE
+    )
+    alembic(stack, "downgrade", "0004")
+    assert stack.query(f"SELECT {contents}", DATABASE) == before
+    alembic(stack, "upgrade", "head")
+    kept = "SELECT count(*) FILTER (WHERE final_reason IS NULL) = count(*) FROM step_attempts"
+    assert stack.query(kept, DATABASE) == "t"
+    assert stack.query("SELECT DISTINCT retries || parked::text FROM steps, runs", DATABASE) == (
+        "0false"
+    )
 
 
 # By name: the models create the tables in another order than the migrations.
@@ -193,7 +261,7 @@ def test_a_failing_migration_leaves_nothing_behind(stack: Stack, tmp_path: Path)
     process = start_alembic(stack, "upgrade", "9999", folder=folder)
     process.communicate(timeout=60)
     assert process.returncode != 0
-    assert "0004 (head)" in alembic(stack, "current")
+    assert "0005 (head)" in alembic(stack, "current")
     assert stack.query("SELECT to_regclass('example') IS NULL", DATABASE) == "t"
 
 
@@ -204,4 +272,4 @@ def test_simultaneous_upgrades_wait_for_each_other(stack: Stack, tmp_path: Path)
     outputs = [upgrade.communicate(timeout=60)[0] for upgrade in upgrades]
     assert [upgrade.returncode for upgrade in upgrades] == [0, 0, 0], "\n".join(outputs)
     # Exactly one of them did the work.
-    assert sum("Running upgrade 0004 -> 9999" in output for output in outputs) == 1
+    assert sum("Running upgrade 0005 -> 9999" in output for output in outputs) == 1

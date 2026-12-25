@@ -15,20 +15,23 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from flowforge_core.builtin import BUILTIN_TYPES
 from flowforge_core.contracts import NodeRegistry
-from flowforge_core.definition import WorkflowDefinition
-from flowforge_core.json_values import parse_strictly
+from flowforge_core.definition import read_definition
 from flowforge_core.planning import (
     CancelRun,
     Decision,
     Event,
     ExecutionPlan,
+    RunExpired,
     StartRun,
     StepFailed,
     StepLost,
+    StepRetryDue,
+    StepRetryScheduled,
     StepStarted,
     StepSucceeded,
     apply_event,
     initial_execution,
+    is_parked,
     plan_execution,
     recover,
 )
@@ -42,7 +45,9 @@ from flowforge_engine.stream import TaskStream
 from flowforge_engine.worker import Claim, Worker
 from flowforge_shared.runs import load_execution
 
+ALL_DUE = "UPDATE steps SET retry_at = now() WHERE state = 'waiting'"
 FINAL = {"succeeded", "failed", "cancelled"}
+ENDS = ("step_succeeded", "step_failed", "step_retry_scheduled", "step_lost")
 
 
 def node(name: str, kind: str = "pass_through", **settings: Any) -> dict[str, Any]:
@@ -50,14 +55,16 @@ def node(name: str, kind: str = "pass_through", **settings: Any) -> dict[str, An
     return described | ({"settings": settings} if settings else {})
 
 
-def workflow(*nodes: dict[str, Any], edges: list[str]) -> dict[str, Any]:
-    """Edges look like "a b" or, for another port, "a:true b"."""
+def workflow(*nodes: dict[str, Any], edges: list[str], **more: Any) -> dict[str, Any]:
+    """Edges look like "a b" or, for another port, "a:true b". It has format 2 if it needs it."""
     connections = []
     for number, connection in enumerate(edges):
         source, target = connection.split()
         name, _, port = source.partition(":")
         connections.append(edge(name, target, port or "main") | {"id": f"e{number}"})
-    return {"name": "Example", "nodes": [START, *nodes], "edges": connections}
+    if more or any("retry" in described for described in nodes):
+        more["schema_version"] = 2
+    return {"name": "Example", "nodes": [START, *nodes], "edges": connections, **more}
 
 
 def chain(length: int) -> dict[str, Any]:
@@ -135,10 +142,12 @@ class Runs:
         run = await self.read(run_id)
         path = f"/workflows/{run['workflow_id']}/versions/{run['workflow_version']}"
         document = (await self.api.get(path)).json()["definition"]
-        plan = plan_execution(parse_strictly(WorkflowDefinition, document), BUILTIN_TYPES)
+        plan = plan_execution(read_definition(document), BUILTIN_TYPES)
         async with AsyncSession(self.database) as session:
             execution = await load_execution(session, UUID(run_id))
         assert recover(plan, execution) == Decision(execution), "the saved state is incomplete"
+        flag = await self.rows("SELECT parked FROM runs WHERE id = :id", id=UUID(run_id))
+        assert flag == [(is_parked(execution),)], "the flag contradicts the steps"
 
         events = await pages(self.api, f"/runs/{run_id}/events", limit=100)
         assert [event["sequence"] for event in events] == list(range(1, len(events) + 1))
@@ -155,11 +164,11 @@ class Runs:
                 }, f"{name} started before its dependencies"
                 assert name not in succeeded
                 open_attempts.add((name, attempt))
-            elif event["type"] in ("step_succeeded", "step_failed", "step_lost"):
+            elif event["type"] in ENDS:
                 open_attempts.remove((name, attempt))
                 if event["type"] == "step_succeeded":
                     succeeded.add(name)
-        if execution.run != "cancelled":
+        if execution.run != "cancelled" and run["error_code"] is None:
             assert not open_attempts
         with_output = {n for n, s in execution.steps.items() if s.outputs}
         assert with_output <= succeeded, "an output without a success"
@@ -183,12 +192,18 @@ class Runs:
                     happened = StartRun()
                 case "run_cancelled":
                     happened = CancelRun()
+                case "run_expired":
+                    happened = RunExpired()
                 case "step_started":
                     happened = StepStarted(name, attempt)
                 case "step_succeeded":
                     happened = StepSucceeded(name, attempt, saved.steps[name].outputs)
                 case "step_failed":
                     happened = StepFailed(name, attempt)
+                case "step_retry_scheduled":
+                    happened = StepRetryScheduled(name, attempt)
+                case "step_retry_due":
+                    happened = StepRetryDue(name, attempt)
                 case "step_lost":
                     happened = StepLost(name, attempt)
             decision = apply_event(plan, execution, happened)
@@ -197,15 +212,21 @@ class Runs:
         assert execution == saved, "the events and the saved state contradict each other"
 
         # Every attempt ended the way its event says, and at most one was accepted.
-        ends = {(e["node_id"], e["attempt"]): e["type"][5:] for e in events if e["node_id"]}
+        ends = {
+            (e["node_id"], e["attempt"]): e["type"][5:]
+            for e in events
+            if e["node_id"] and e["type"] != "step_retry_due"
+        }
         attempts = await self.rows(
-            "SELECT node_id, attempt, outcome FROM step_attempts WHERE run_id = :id", id=key
+            "SELECT node_id, attempt, outcome, final_reason FROM step_attempts WHERE run_id = :id",
+            id=key,
         )
-        for name, attempt, outcome in attempts:
+        for name, attempt, outcome, reason in attempts:
             end = ends.pop((name, attempt))
             assert outcome == {"started": "cancelled"}.get(end, end)
+            assert (reason is not None) == (outcome == "failed")
         assert not ends, "an event without an attempt"
-        accepted = [name for name, _, outcome in attempts if outcome in ("succeeded", "failed")]
+        accepted = [name for name, _, outcome, _ in attempts if outcome in ("succeeded", "failed")]
         assert len(accepted) == len(set(accepted))
 
 
@@ -218,6 +239,34 @@ def give_effects(monkeypatch: MonkeyPatch) -> None:
     known = [BUILTIN_TYPES.latest(name) for name in BUILTIN_TYPES.names]
     types = [replace(t, repeatable=t.name != "core.pass_through") for t in known]
     monkeypatch.setattr("flowforge_engine.storage.BUILTIN_TYPES", NodeRegistry(types))
+
+
+async def copy_run(runs: Runs, run_id: str, number: int) -> None:
+    """Add more runs that are exactly as far as this one, with everything that is saved of them."""
+    async with runs.database.begin() as connection:
+        await connection.execute(
+            text(
+                "CREATE TEMPORARY TABLE copies ON COMMIT DROP AS "
+                "SELECT gen_random_uuid() AS new FROM generate_series(1, :number)"
+            ),
+            {"number": number},
+        )
+        for table, key in (
+            ("runs", "id"),
+            ("steps", "run_id"),
+            ("step_attempts", "run_id"),
+            ("step_outputs", "run_id"),
+            ("run_events", "run_id"),
+        ):
+            changes = f"jsonb_build_object('{key}', new, 'idempotency_key', new)"
+            await connection.execute(
+                text(
+                    f"INSERT INTO {table} SELECT copy.* FROM {table} one CROSS JOIN copies "  # noqa: S608
+                    f"CROSS JOIN LATERAL jsonb_populate_record(one, {changes}) copy "
+                    f"WHERE one.{key} = :id"
+                ),
+                {"id": UUID(run_id)},
+            )
 
 
 async def expire(runs: Runs) -> None:
@@ -294,3 +343,13 @@ class Parts:
             claim = await self.claim()
             assert claim.node == name
             await self.worker._handle(claim)
+
+
+async def play(runs: Runs, parts: Parts, run_id: str) -> str:
+    """Execute everything that becomes ready, and don't wait for the delays before retries."""
+    while not await runs.has_ended(run_id):
+        await runs.rows(ALL_DUE)
+        await parts.orchestrator.work()
+        while claim := await parts.next_claim():
+            await parts.worker._handle(claim)
+    return await runs.finish(run_id)
