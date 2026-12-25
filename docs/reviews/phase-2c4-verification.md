@@ -17,7 +17,7 @@ record](../acceptance/phase-2c-acceptance.md).
 | **Most important finding** | [Engines of 2C.1 to 2C.3 would have reported success for steps they never executed](#an-old-engine-would-have-reported-success). The accepted design said they do no harm. Now PostgreSQL refuses them. |
 | **Update from 2B** | [76 checks](#the-update-from-2b) with real containers of three releases. All pass. |
 | **Protections broken on purpose** | 93, one at a time. 82 were noticed at once, 10 after [a test was added or made stricter](#what-the-tests-didnt-notice-at-first), and 1 can't change any result. |
-| **Tests** | @@TESTS@@ instead of 1,468. All earlier ones still exist. |
+| **Tests** | **1,568** instead of 1,468. All earlier ones still exist. |
 | **Unfavourable** | Continuing a run with 10,000 steps takes 0.8 s in one transaction. The filter `recovered=true` takes 0.1 s if 50,000 runs were continued. [Benchmark](../benchmarks/phase-2c4.md) |
 | **For the owner to decide** | The [additions](#what-is-more-than-the-design) below, [decision 0012](../decisions/0012-fairness-after-an-outage.md), and when the switch is opened |
 
@@ -341,17 +341,56 @@ The dialog sends the steps that are in doubt instead of those that were ticked. 
 | Finding | What was done |
 | --- | --- |
 | [Old engines](#an-old-engine-would-have-reported-success) | Trigger, column, tests |
-@@FINDINGS@@
+| The first of three series of the comparison with 2B was 5 to 13 % slower, more than allowed | Repeated in alternation. Over all twelve rounds it is 1.6 to 4.2 %. The reason for the first series wasn't found, so [all are listed](../benchmarks/phase-2c4.md#the-benchmarks-of-2c-once-more). |
+| The complete series of browser tests failed once: a link has a new name in this milestone, and an older test still used the old one | The test uses the new name |
+| A test of the page of a failure looked at the requests before the second one was sent. It failed once on a busy machine. | It waits now, and still expects exactly these two |
+| `test_repeating_a_large_value_is_refused_quickly` fails while coverage is measured: 5.7 seconds of CPU time instead of 0.13, with a limit of 5. Its code wasn't changed. | Nothing. The 848 tests ran without coverage, like in CI, and all pass. |
 | The report about 2C.3 says that the throwaway copy for the eight expected failures had exactly two changes. There was a third: the text that the test looks for became `0006 (head)`, which avoids the time in the log. | Said here, because accepted records aren't rewritten. The result is the same. |
 | The same weakness in this repository | Corrected: the test looks for `(head)` |
 
 ## Tests
 
-@@TESTTABLE@@
+| | Before | Now | Result |
+| --- | --- | --- | --- |
+| Core | 660 | 660 | All pass |
+| Shared, engine and API without services | 188 | 188 | All pass |
+| Integration with PostgreSQL and Redis | 537 | 609 | All pass, in eight parts: 62, 68, 47, 302, 6, 6, 33 and 85 |
+| Web | 61 | 83 | All pass |
+| End-to-end in a browser | 22 | 28 | All pass: 23 with the switch closed, 5 with it open |
+| **Together** | **1,468** | **1,568** | |
+
+**Coverage by the integration tests alone**, lines and branches separately. Processes that a test kills can't report theirs.
+
+| | Lines | Branches |
+| --- | --- | --- |
+| API | 95.8 %, before 95.0 | 92.1 %, before 91.5 |
+| of it `recovery.py`, which is new | 99.3 % (133 of 134). Missing is a line for errors that the checks before it already rule out. | 94.4 % (17 of 18) |
+| of it `runs.py` and `failures.py` | 100 % (425 of 425) | 100 % (70 of 70) |
+| Shared package | 98.0 %, before 97.9 | 90.2 %, before 90.0 |
+| of it `runs.py`, which creates the runs | 99.7 % (285 of 286) | 96.7 % (89 of 92) |
+| Engine | 96.0 %, before 95.7 | 89.9 %, before 88.9 |
 
 ## Checks
 
-@@CHECKS@@
+| Check | Result |
+| --- | --- |
+| Ruff, format and mypy (strict, 140 files), from a fresh checkout | PASS |
+| 848 tests without services, from a fresh checkout | PASS |
+| 609 integration tests with PostgreSQL 17.12 and Redis 8.12.2, among them those of migrations, Redis delivery, distributed workers, F-24, retries, deadlines, failures and recovery runs | PASS |
+| ESLint, Prettier, TypeScript and 83 tests of the web interface, from a fresh checkout | PASS |
+| Docker builds and Compose from a fresh checkout, with four workers: all services healthy | PASS |
+| 28 end-to-end tests in a browser against that stack | PASS |
+| [Ten demonstrations](../demonstrations/phase-2c4.md) with real containers | PASS |
+| [Update from 2B, back, backup and restoration](#the-update-from-2b) | PASS, 76 checks |
+| [Benchmark](../benchmarks/phase-2c4.md) of recovery runs | Measured. There was no goal. |
+| [Goals of 2C](../acceptance/phase-2c-acceptance.md), measured again | PASS over all rounds. **FAIL in the first of three series** against 2B. |
+| 93 breakages | PASS, 92 noticed and one explained |
+| [T-1 to T-28](../acceptance/phase-2c-acceptance.md) | PASS |
+| Links between the documents | PASS |
+| CI for this branch | See the pull request |
+| The demonstrations of earlier phases on this machine | NOT RUN: CI repeats them for every change |
+| Screen readers, other browsers than Chromium, several machines, Windows and Docker Desktop | NOT RUN: none is available |
+| Anything BLOCKED | Nothing |
 
 ## Limits
 

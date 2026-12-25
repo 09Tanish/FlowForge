@@ -67,7 +67,7 @@ accepted. For 2C, retries and failed runs, the architecture and the first three 
   exactly this step. The old run never changes.
 - **It is switched off** with the same switch as retries. An older worker also keeps it from being used, and PostgreSQL refuses older engines.
 - Migration `0007`. Undoing it is refused as soon as there is a recovery run.
-- @@STATUSTESTS@@
+- **1,568 tests** instead of 1,468, all pass. 93 protections were broken on purpose: 92 are noticed, 1 can't change any result.
 - **For the owner to decide:** [decision 0012](decisions/0012-fairness-after-an-outage.md) about new runs after a large outage, and when the switch is opened.
 
 ### Milestone 2C.3, list of failures

@@ -125,7 +125,7 @@ test("shows on a small screen what waits for a retry", async ({ page, request })
 test("reviews a failed run, only with the keyboard", async ({ page, request }) => {
   const run = await submit(request, ORDER, { number: "A-1", total: "a lot" });
   await page.goto(`/executions/${run.id}`);
-  await page.getByRole("link", { name: "Failure and review" }).press("Enter");
+  await page.getByRole("link", { name: "Failure, review and continuing it" }).press("Enter");
   await expect(page).toHaveURL(`/failures/${run.id}`);
   await expect(page.getByRole("heading", { level: 1, name: run.name })).toBeVisible();
   const step = page.getByRole("listitem").filter({ hasText: "core.condition" });

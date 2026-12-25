@@ -190,7 +190,7 @@ describe("failure", () => {
     expect(step).toHaveTextContent("The service said no. All of its retries are used up.");
     expect(step).toHaveTextContent("ref-1");
     expect(step).toHaveTextContent("4 attempts, with 1 retry and 2 lost");
-    expect(requests(fetchStub)).toEqual([PATH, RECOVERY]);
+    await waitFor(() => expect(requests(fetchStub)).toEqual([PATH, RECOVERY]));
     const button = screen.getByRole("button", { name: "Show the attempts of Send" });
     expect(button).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(button);
