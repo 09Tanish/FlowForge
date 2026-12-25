@@ -8,6 +8,22 @@ from types import MappingProxyType
 from pydantic import BaseModel, ConfigDict
 
 from flowforge_core.definition import DEFAULT_PORT
+from flowforge_core.failures import FailureCode, is_retryable
+
+# FlowForge itself can report these for every step, so no contract has to list them.
+COMMON_FAILURES = frozenset(
+    {
+        FailureCode.INVALID_CONFIGURATION,
+        FailureCode.UNSUPPORTED_NODE,
+        FailureCode.INVALID_OUTPUT,
+        FailureCode.NODE_FAILED,
+        FailureCode.TIMEOUT,
+        FailureCode.LEASE_LOST,
+        FailureCode.RECOVERY_LIMIT_EXCEEDED,
+        FailureCode.OUTCOME_UNKNOWN,
+        FailureCode.INTERNAL_ERROR,
+    }
+)
 
 
 class DataType(StrEnum):
@@ -71,6 +87,12 @@ class NodeType:
     settings: type[NodeSettings] = NodeSettings
     inputs: tuple[InputPort, ...] = (InputPort(),)
     outputs: tuple[OutputPort, ...] = (OutputPort(),)
+    # Whether it does no harm to execute a step again, even while an execution that was given up
+    # still goes on. This is the only place that says so, and no workflow can change it. False for
+    # everything that has effects outside FlowForge and can't recognise a repetition.
+    repeatable: bool = False
+    # What can go wrong because of its settings, its data or a service, besides COMMON_FAILURES.
+    failures: frozenset[FailureCode] = frozenset()
 
     def __post_init__(self) -> None:
         for ports in (self.inputs, self.outputs):
@@ -81,6 +103,19 @@ class NodeType:
     def is_start(self) -> bool:
         """A node without inputs starts by itself. Every other node needs a connection."""
         return not self.inputs
+
+    @property
+    def possible_failures(self) -> frozenset[FailureCode]:
+        return self.failures | COMMON_FAILURES
+
+    @property
+    def retryable_failures(self) -> frozenset[FailureCode]:
+        """The failures after which a workflow may ask for another attempt."""
+        return frozenset(
+            code
+            for code in self.possible_failures
+            if is_retryable(code, repeatable=self.repeatable)
+        )
 
     def input(self, name: str) -> InputPort | None:
         return next((port for port in self.inputs if port.name == name), None)

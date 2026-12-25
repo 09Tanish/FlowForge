@@ -10,13 +10,13 @@ from uuid import UUID
 
 import pytest
 from conftest import Stack
-from engines import Parts, Runs, chain, expire, hide_type, node, running, workflow
+from engines import Parts, Runs, chain, expire, give_effects, hide_type, node, running, workflow
 from httpx import AsyncClient
 from processes import executions_in, start_process
 
 from flowforge_engine import worker as worker_module
 from flowforge_engine.config import EngineSettings
-from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Task
+from flowforge_engine.handlers import BUILTIN_HANDLERS, Task
 from flowforge_engine.storage import UnusableRunError
 from flowforge_engine.worker import LeaseOverError
 from flowforge_shared.runs import Failure
@@ -99,12 +99,11 @@ async def test_a_step_that_always_ends_the_engine_fails_in_the_end(
 
 
 async def test_a_step_with_outside_effects_is_not_repeated(
-    runs: Runs, engine_settings: EngineSettings
+    runs: Runs, engine_settings: EngineSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    give_effects(monkeypatch)
     run_id = await runs.submit(chain(1))
-    pass_through = BUILTIN_HANDLERS["core.pass_through", 1]
-    handlers = {**BUILTIN_HANDLERS, ("core.pass_through", 1): Handler(pass_through.run, False)}
-    parts = Parts(runs.database, engine_settings, handlers)
+    parts = Parts(runs.database, engine_settings)
     await parts.orchestrator.start_next_run()
     await parts.complete("start")
     await parts.claim()
@@ -162,7 +161,7 @@ async def test_the_lease_of_a_long_step_is_renewed(
         return {"main": task.inputs["main"]}
 
     run_id = await runs.submit(chain(1))
-    handlers = {**BUILTIN_HANDLERS, ("core.pass_through", 1): Handler(slow, repeatable=True)}
+    handlers = {**BUILTIN_HANDLERS, ("core.pass_through", 1): slow}
     async with running(engine_settings, handlers), running(engine_settings, handlers):
         assert await runs.finish(run_id) == "succeeded"
     assert (await runs.steps(run_id))["s00000"] == ("succeeded", 1)
@@ -195,7 +194,7 @@ async def test_stopping_waits_for_steps_in_progress(
         return {"main": task.inputs["main"]}
 
     run_id = await runs.submit(chain(2))
-    handlers = {**BUILTIN_HANDLERS, ("core.pass_through", 1): Handler(slow, repeatable=True)}
+    handlers = {**BUILTIN_HANDLERS, ("core.pass_through", 1): slow}
     async with running(engine_settings, handlers):
         await runs.wait_for_step(run_id, "s00000", "running")
     steps = await runs.steps(run_id)
@@ -293,7 +292,7 @@ async def test_an_outage_of_the_database(
         time.sleep(0.05)
         return {"main": task.inputs["main"]}
 
-    handlers = {**BUILTIN_HANDLERS, ("core.pass_through", 1): Handler(slow, repeatable=True)}
+    handlers = {**BUILTIN_HANDLERS, ("core.pass_through", 1): slow}
     body = workflow(
         *(node(f"s{i:05}") for i in range(60)),
         edges=["start s00000", *(f"s{i:05} s{i + 1:05}" for i in range(59))],

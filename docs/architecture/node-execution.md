@@ -84,5 +84,6 @@ Tests use handlers that hang. **Node types that wait for others or execute forei
 
 ## Adding a handler
 
-Add the contract to `builtin.py`, and the handler to `BUILTIN_HANDLERS` with an honest `repeatable`. Raise `NodeError`
-with a message that contains no data. A test checks that every built-in contract has a handler.
+Add the contract to `builtin.py` with an honest [`repeatable`](node-contracts.md#repeatable) and all
+[failures](node-contracts.md#failures) that the handler reports itself, and the function to `BUILTIN_HANDLERS`. Raise `NodeError`
+with a message that contains no data. Tests check that every built-in contract has a handler, and that handlers report only what their contract lists.

@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -36,6 +37,33 @@ async def test_bad_bodies_are_refused(
     headers = {"Content-Type": content_type}
     response = await client.post("/api/v1/workflows", content=body, headers=headers)
     assert (response.status_code, response.json()["error"]["code"]) == (status, code)
+
+
+RETRY = {"max_retries": 3}
+START = {"id": "a", "type": "core.manual_start", "type_version": 1, "name": "A"}
+
+
+@pytest.mark.parametrize(
+    ("body", "code", "path"),
+    [
+        ({"schema_version": 2}, "unsupported_schema_version", "/schema_version"),
+        (
+            {"schema_version": 2, "nodes": [START | {"retry": RETRY}]},
+            "unsupported_schema_version",
+            "/schema_version",
+        ),
+        ({"nodes": [START | {"retry": RETRY}]}, "invalid_format", "/nodes/0/retry"),
+        ({"limits": {"deadline_seconds": 60}}, "invalid_format", "/limits"),
+    ],
+)
+async def test_retries_and_deadlines_are_refused_until_they_are_enabled(
+    client: AsyncClient, body: dict[str, Any], code: str, path: str
+) -> None:
+    """The core can read them since milestone 2C.1, but nothing could execute them."""
+    response = await client.post("/api/v1/workflows", json={"name": "a", **body})
+    assert response.status_code == 422
+    (issue,) = response.json()["error"]["issues"]
+    assert (issue["code"], issue["path"]) == (code, path)
 
 
 async def test_format_errors_say_where_without_repeating_values(

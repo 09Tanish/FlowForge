@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "id": "several-mistakes",
+  "version": 1,
+  "name": "Example of a mistake",
+  "nodes": [
+    { "id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start" },
+    {
+      "id": "load",
+      "type": "core.pass_through",
+      "type_version": 1,
+      "name": "Load",
+      "retry": {
+        "max_retries": "3",
+        "multiplier": 1.5,
+        "jitter": "some",
+        "attempts": 4,
+        "on": ["timeout", "timeout"]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start", "target": "load" }
+  ],
+  "limits": {"deadline_seconds": 0}
+}

@@ -135,3 +135,29 @@ def test_condition_compares_only_numbers(value: object) -> None:
     error = failure("condition", {"x": value}, settings=settings)
     assert error.code is FailureCode.INVALID_INPUT_TYPE
     assert "1001" not in error.message
+
+
+def test_handlers_report_exactly_the_failures_of_their_contract() -> None:
+    """Retry policies are checked against these lists. The worker checks the size of inputs."""
+    settings: dict[str, dict[str, Any]] = {
+        "constant": {"value": "x" * 30},
+        "map_fields": {"fields": {"a": "x"}},
+        "condition": {"field": "x", "operator": "greater_than", "value": 1},
+    }
+    arrived: list[Any] = [None, 1, "x" * 30, [], {}, {"x": 2}, {"x": "2"}, {"x": "x" * 30}]
+    assert {name for name, _ in BUILTIN_HANDLERS} == set(BUILTIN_TYPES.names)
+    for name in BUILTIN_TYPES.names:
+        kind = name.removeprefix("core.")
+        contract = BUILTIN_TYPES.latest(name)
+        assert contract is not None
+        found = set()
+        for value in arrived:
+            inputs = (value,) if contract.inputs else ()
+            options = {"settings": settings.get(kind), "run_input": value, "max_bytes": 30}
+            try:
+                execute(kind, *inputs, **options)
+            except NodeError as error:
+                found.add(error.code)
+        if name == "core.pass_through":  # It returns what another step was allowed to save.
+            found.discard(FailureCode.OUTPUT_TOO_LARGE)
+        assert found == contract.failures - {FailureCode.INPUT_TOO_LARGE}, name

@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from flowforge_engine.config import EngineSettings
-from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Task
+from flowforge_engine.handlers import BUILTIN_HANDLERS, Task
 from flowforge_engine.main import run_until_signal
 from flowforge_shared.logging import configure_logging
 
@@ -28,5 +28,5 @@ def pass_through(task: Task) -> Mapping[str, Any]:
 
 if __name__ == "__main__":
     configure_logging()
-    handlers = {**BUILTIN_HANDLERS, ("core.pass_through", 1): Handler(pass_through, True)}
+    handlers = {**BUILTIN_HANDLERS, ("core.pass_through", 1): pass_through}
     asyncio.run(run_until_signal(EngineSettings(), handlers))

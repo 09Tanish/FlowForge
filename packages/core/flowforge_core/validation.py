@@ -11,17 +11,29 @@ from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
 from flowforge_core.contracts import InputPort, NodeRegistry, NodeType, OutputPort
-from flowforge_core.definition import SCHEMA_VERSION, Edge, Node, WorkflowDefinition
+from flowforge_core.definition import (
+    SCHEMA_VERSION,
+    AnyDefinition,
+    Edge,
+    Node,
+    NodeV2,
+    is_format_2,
+    read_definition,
+)
+from flowforge_core.failures import FAILURE_RULES, FailureCode, RetryRule
 from flowforge_core.graph import Graph, find_cycles, reachable_from
 from flowforge_core.issues import Issue, IssueCode, Severity, ValidationResult
 from flowforge_core.json_values import parse_strictly
+from flowforge_core.retries import RetryPolicy
 from flowforge_core.serialization import InvalidJsonError, parse_json
 
 # Comparing names is slow, so a node in a very large workflow gets no suggestion.
 MAX_CANDIDATES = 200
 
 
-def validate_text(text: str | bytes, types: NodeRegistry) -> ValidationResult:
+def validate_text(
+    text: str | bytes, types: NodeRegistry, *, formats: Collection[int] = (SCHEMA_VERSION,)
+) -> ValidationResult:
     """Validate a workflow that arrives as JSON text."""
     try:
         document = parse_json(text)
@@ -29,19 +41,25 @@ def validate_text(text: str | bytes, types: NodeRegistry) -> ValidationResult:
         return ValidationResult(
             (Issue(IssueCode.INVALID_JSON, f"This isn't valid JSON: {error}."),)
         )
-    return validate_document(document, types)
+    return validate_document(document, types, formats=formats)
 
 
-def validate_document(document: object, types: NodeRegistry) -> ValidationResult:
-    """Validate parsed JSON. What can't be read is reported, and the rest is still checked."""
+def validate_document(
+    document: object, types: NodeRegistry, *, formats: Collection[int] = (SCHEMA_VERSION,)
+) -> ValidationResult:
+    """Validate parsed JSON. What can't be read is reported, and the rest is still checked.
+
+    The caller says which versions of the format it accepts. Format 2 has to be asked for.
+    """
     version = document.get("schema_version") if isinstance(document, Mapping) else None
-    if isinstance(version, int) and version != SCHEMA_VERSION:
+    if isinstance(version, int) and version not in formats:
         message = f"Version {version} of the workflow format isn't supported."
-        hint = f"This release reads version {SCHEMA_VERSION}."
+        readable = " and ".join(map(str, sorted(formats)))
+        hint = f"This release reads version{'s' * (len(formats) > 1)} {readable}."
         code = IssueCode.UNSUPPORTED_SCHEMA_VERSION
         return ValidationResult((Issue(code, message, ("schema_version",), hint=hint),))
     try:
-        definition = parse_strictly(WorkflowDefinition, document)
+        definition = read_definition(document)
     except ValidationError as error:
         return ValidationResult.of(_check_what_is_readable(document, error, types))
     except (RecursionError, TypeError, ValueError):
@@ -50,7 +68,7 @@ def validate_document(document: object, types: NodeRegistry) -> ValidationResult
     return validate_workflow(definition, types)
 
 
-def validate_workflow(definition: WorkflowDefinition, types: NodeRegistry) -> ValidationResult:
+def validate_workflow(definition: AnyDefinition, types: NodeRegistry) -> ValidationResult:
     """Validate a well-formed workflow. O(V + E), plus sorting."""
     nodes, edges = list(enumerate(definition.nodes)), list(enumerate(definition.edges))
     return ValidationResult.of(_check(nodes, edges, types))
@@ -75,10 +93,11 @@ def _check_what_is_readable(
     if not isinstance(document, Mapping) or () in unreadable or broken_lists:
         return issues
 
+    node_model = NodeV2 if is_format_2(document) else Node
     nodes, edges, unreadable_nodes = [], [], set()
     for index, item in enumerate(document.get("nodes", ())):
         if ("nodes", index) not in unreadable:
-            nodes.append((index, parse_strictly(Node, item)))
+            nodes.append((index, parse_strictly(node_model, item)))
         elif known := _id_at(document, "nodes", ("nodes", index)):
             unreadable_nodes.add(known[0])
         else:
@@ -166,6 +185,46 @@ def _check(
 
 
 def _check_node(
+    index: int, node: Node, types: NodeRegistry, issues: list[Issue]
+) -> NodeType | None:
+    contract = _check_type(index, node, types, issues)
+    if isinstance(node, NodeV2) and node.retry:
+        _check_retry(index, node, node.retry, contract, issues)
+    return contract
+
+
+def _check_retry(
+    index: int, node: NodeV2, policy: RetryPolicy, contract: NodeType | None, issues: list[Issue]
+) -> None:
+    """The format accepts every code, so that a later one doesn't need a new format."""
+    wrong = False
+    for position, name in enumerate(policy.on):
+        if name not in FailureCode:
+            code, message = IssueCode.UNKNOWN_FAILURE_CODE, f"No step can fail with {name!r}."
+            hint = _suggest(name, [known.value for known in FailureCode])
+        elif FAILURE_RULES[FailureCode(name)].retry is RetryRule.NEVER:
+            code = IssueCode.FAILURE_NOT_RETRYABLE
+            message, hint = f"A step is never tried again after {name!r}.", "Remove this code."
+        else:
+            continue
+        wrong = True
+        place = ("nodes", index, "retry", "on", position)
+        issues.append(Issue(code, message, place, (node.id,), hint=hint))
+    if contract and not wrong and contract.retryable_failures.isdisjoint(policy.on):
+        reason = "can't fail that way" if contract.repeatable else "has effects outside FlowForge"
+        issues.append(
+            Issue(
+                IssueCode.RETRY_WITHOUT_EFFECT,
+                f"{node.id!r} is never tried again after these failures, because it {reason}.",
+                ("nodes", index, "retry"),
+                (node.id,),
+                hint=_available(sorted(contract.retryable_failures)),
+                severity=Severity.WARNING,
+            )
+        )
+
+
+def _check_type(
     index: int, node: Node, types: NodeRegistry, issues: list[Issue]
 ) -> NodeType | None:
     versions = types.versions(node.type)

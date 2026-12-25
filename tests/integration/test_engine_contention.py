@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from engines import Parts, Runs, chain, expire, fan_out, replacing, running
+from engines import Parts, Runs, chain, expire, fan_out, give_effects, running
 from losses import Losses
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from flowforge_core.planning import StepLost, StepStarted
 from flowforge_engine.config import EngineSettings
-from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers
 from flowforge_engine.monitoring import Happened
 from flowforge_engine.worker import Claim
 from flowforge_shared.runs import Lease, lock_run, save_event
@@ -99,7 +98,6 @@ async def orchestrating(
     runs: Runs,
     settings: EngineSettings,
     caplog: pytest.LogCaptureFixture,
-    handlers: Handlers = BUILTIN_HANDLERS,
 ) -> AsyncIterator[None]:
     """A real orchestrator, which has no lost attempts yet.
 
@@ -112,7 +110,7 @@ async def orchestrating(
         return "Unfinished runs checked" in caplog.text
 
     settings = settings.model_copy(update={"engine_role": "orchestrator"})
-    async with running(settings, handlers):
+    async with running(settings):
         await runs.wait(has_checked, 9)
         yield
 
@@ -122,6 +120,7 @@ async def test_a_lost_attempt_in_a_run_that_is_never_free(
     runs: Runs,
     engine_settings: EngineSettings,
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
     *,
     repeatable: bool,
 ) -> None:
@@ -132,8 +131,9 @@ async def test_a_lost_attempt_in_a_run_that_is_never_free(
     would sometimes be lucky, in the moment between two turns.
     """
     settings = engine_settings.model_copy(update={"engine_poll_seconds": 0.5})
-    handlers = replacing(lambda task: {"main": task.inputs["main"]}, repeatable=repeatable)
-    run_id, _ = await lost_one(runs, Parts(runs.database, engine_settings, handlers))
+    if not repeatable:
+        give_effects(monkeypatch)
+    run_id, _ = await lost_one(runs, Parts(runs.database, engine_settings))
 
     async def use(entered: asyncio.Event, leave: asyncio.Event) -> None:
         async with using(runs, run_id):
@@ -152,7 +152,7 @@ async def test_a_lost_attempt_in_a_run_that_is_never_free(
         return await runs.rows(OUTCOMES, id=UUID(run_id)) != [("s00000", 1, None, None)]
 
     turns = 0
-    async with orchestrating(runs, settings, caplog, handlers):
+    async with orchestrating(runs, settings, caplog):
         entered, leave, user = begin()
         await entered.wait()
         await expire(runs)
@@ -178,11 +178,17 @@ async def test_a_lost_attempt_in_a_run_that_is_never_free(
     ids=["repeatable", "with effects"],
 )
 async def test_a_run_that_is_always_in_use(
-    runs: Runs, patient: EngineSettings, *, repeatable: bool, outcome: tuple[str, str]
+    runs: Runs,
+    patient: EngineSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    repeatable: bool,
+    outcome: tuple[str, str],
 ) -> None:
     """The same step by step. The recovery takes its place in the queue, and gets its turn."""
-    handlers = replacing(lambda task: {"main": task.inputs["main"]}, repeatable=repeatable)
-    parts = Parts(runs.database, patient, handlers)
+    if not repeatable:
+        give_effects(monkeypatch)
+    parts = Parts(runs.database, patient)
     run_id, _ = await lost_one(runs, parts)
     enough = asyncio.Event()
 
@@ -488,10 +494,12 @@ async def test_a_queue_that_is_longer_than_the_first_wait(
     assert await runs.finish(run_id) == "succeeded"
 
 
-async def test_many_attempts_with_effects(runs: Runs, engine_settings: EngineSettings) -> None:
+async def test_many_attempts_with_effects(
+    runs: Runs, engine_settings: EngineSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """None is repeated, although the first one of them already lets the run fail."""
-    handlers = replacing(lambda _: {"main": 1}, repeatable=False)
-    parts = Parts(runs.database, engine_settings, handlers)
+    give_effects(monkeypatch)
+    parts = Parts(runs.database, engine_settings)
     run_id = await runs.submit(fan_out(12))
     await parts.orchestrator.start_next_run()
     await parts.complete("start")

@@ -21,8 +21,10 @@ class StepState(StrEnum):
     PENDING = "pending"  # Something before it hasn't ended.
     READY = "ready"  # A worker may start it.
     RUNNING = "running"
+    WAITING = "waiting"  # It failed, and is tried again when the saved time has come.
     SUCCEEDED = "succeeded"
-    FAILED = "failed"
+    FAILED = "failed"  # For good: there is no further attempt.
+    REUSED = "reused"  # It succeeded in the run that this one continues.
     SKIPPED = "skipped"  # No active path supplied its inputs. That isn't an error.
     CANCELLED = "cancelled"  # The run ended before it could finish.
 
@@ -47,10 +49,18 @@ STEP_TRANSITIONS: Mapping[StepState, frozenset[StepState]] = MappingProxyType(
         StepState.READY: frozenset({StepState.RUNNING, StepState.CANCELLED}),
         # Back to READY when its worker disappeared.
         StepState.RUNNING: frozenset(
-            {StepState.SUCCEEDED, StepState.FAILED, StepState.READY, StepState.CANCELLED}
+            {
+                StepState.SUCCEEDED,
+                StepState.WAITING,
+                StepState.FAILED,
+                StepState.READY,
+                StepState.CANCELLED,
+            }
         ),
+        StepState.WAITING: frozenset({StepState.READY, StepState.CANCELLED}),
         StepState.SUCCEEDED: frozenset(),
         StepState.FAILED: frozenset(),
+        StepState.REUSED: frozenset(),
         StepState.SKIPPED: frozenset(),
         StepState.CANCELLED: frozenset(),
     }

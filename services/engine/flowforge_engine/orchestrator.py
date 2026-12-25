@@ -14,7 +14,15 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_core.failures import FailureCode
-from flowforge_core.planning import ExecutionPlan, StartRun, StepFailed, StepLost
+from flowforge_core.planning import (
+    Execution,
+    ExecutionPlan,
+    StartRun,
+    StepFailed,
+    StepLost,
+    decide_loss,
+)
+from flowforge_core.retries import FinalReason
 from flowforge_core.states import RunState
 from flowforge_engine import registry
 from flowforge_engine.handlers import Handlers
@@ -179,7 +187,7 @@ class Orchestrator:
                     plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                     saved = await load_locked_run(session, run.id, self.storage.states.get, plan)
                     for node, attempt in attempts:
-                        failure = self._why_not_again(plan, node, attempt)
+                        failure = self._why_not_again(plan, saved.execution, node)
                         event = (StepFailed if failure else StepLost)(node, attempt)
                         _, saved = await save_event(session, plan, saved, event, failure=failure)
                         ended.append((node, attempt, failure))
@@ -211,9 +219,14 @@ class Orchestrator:
         limit = str(max(milliseconds, 1))  # 0 would mean no limit at all.
         await session.execute(select(func.set_config("lock_timeout", limit, True)))
 
-    def _why_not_again(self, plan: ExecutionPlan, node: str, attempt: int) -> Failure | None:
+    def _why_not_again(
+        self, plan: ExecutionPlan, execution: Execution, node: str
+    ) -> Failure | None:
         contract = plan.contracts[node]
-        handler = self.handlers.get((contract.name, contract.version))
-        if handler is None or not handler.repeatable:  # Without a handler, nobody knows.
-            return OUTCOME_UNKNOWN
-        return RECOVERY_LIMIT if attempt >= self.storage.settings.engine_max_attempts else None
+        if (contract.name, contract.version) not in self.handlers:
+            return OUTCOME_UNKNOWN  # This release can't execute it, so it doesn't repeat it either.
+        most = self.storage.settings.engine_max_attempts
+        reason = decide_loss(plan, execution, node, max_losses=most)
+        if reason is None:
+            return None
+        return OUTCOME_UNKNOWN if reason is FinalReason.OUTCOME_UNKNOWN else RECOVERY_LIMIT

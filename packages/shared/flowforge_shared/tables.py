@@ -40,6 +40,21 @@ EVENT_TYPES = (
     "step_lost",
 )
 ATTEMPT_OUTCOMES = ("succeeded", "failed", "lost", "cancelled")
+# The core already knows more. Only format 2 uses the rest, and a migration has to allow it first.
+STEP_STATES = tuple(
+    state for state in StepState if state not in (StepState.WAITING, StepState.REUSED)
+)
+ERROR_CODES = tuple(
+    code
+    for code in FailureCode
+    if code
+    not in (
+        FailureCode.DEPENDENCY_UNAVAILABLE,
+        FailureCode.RATE_LIMITED,
+        FailureCode.SERVICE_FAILED,
+        FailureCode.AUTHENTICATION_FAILED,
+    )
+)
 
 Timestamp = DateTime(timezone=True)
 # Sorted by bytes, so that the order never depends on the language settings of the server.
@@ -150,7 +165,7 @@ class Step(Base):
 
     __tablename__ = "steps"
     __table_args__ = (
-        CheckConstraint(_one_of("state", StepState), "state"),
+        CheckConstraint(_one_of("state", STEP_STATES), "state"),
         CheckConstraint("attempt >= 0", "attempt"),
         Index("ix_steps_ready", "dispatched_at", postgresql_where=text("state = 'ready'")),
         Index("ix_steps_claim", "run_id", "node_id", postgresql_where=text("state = 'ready'")),
@@ -179,7 +194,7 @@ class StepAttempt(Base):
         CheckConstraint("attempt >= 1", "attempt"),
         CheckConstraint(_one_of("outcome", ATTEMPT_OUTCOMES), "outcome"),
         CheckConstraint("(outcome IS NULL) = (finished_at IS NULL)", "finished_at"),
-        CheckConstraint(_one_of("error_code", FailureCode), "error_code"),
+        CheckConstraint(_one_of("error_code", ERROR_CODES), "error_code"),
         CheckConstraint(
             "(error_code IS NOT NULL) = coalesce(outcome IN ('failed', 'lost'), false) "
             "AND (error_code IS NULL) = (error_message IS NULL)",

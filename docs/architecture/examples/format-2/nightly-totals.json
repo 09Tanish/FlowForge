@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "id": "nightly-totals",
+  "version": 1,
+  "name": "Nightly totals",
+  "description": "Every retry waits exactly one minute, so the run is easy to follow. It has no deadline.",
+  "nodes": [
+    { "id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start" },
+    {
+      "id": "period",
+      "type": "core.constant",
+      "type_version": 1,
+      "name": "Period",
+      "settings": {"value": {"days": 1}}
+    },
+    {
+      "id": "totals",
+      "type": "core.pass_through",
+      "type_version": 1,
+      "name": "Totals",
+      "retry": {
+        "max_retries": 10,
+        "initial_delay_seconds": 60,
+        "multiplier": 1,
+        "jitter": "none",
+        "give_up_after_seconds": 900,
+        "on": ["timeout"]
+      }
+    },
+    {
+      "id": "report",
+      "type": "core.merge",
+      "type_version": 1,
+      "name": "Report",
+      "retry": null
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start", "target": "period" },
+    { "id": "e2", "source": "period", "target": "totals" },
+    { "id": "e3", "source": "totals", "target": "report" }
+  ]
+}

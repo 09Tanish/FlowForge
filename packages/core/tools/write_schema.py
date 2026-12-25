@@ -1,15 +1,25 @@
-"""Write docs/architecture/workflow-definition.schema.json again after a change of the format."""
+"""Write the JSON Schemas in docs/architecture again after a change of a format.
+
+The one of a released format must not change any more.
+"""
 
 import json
 from pathlib import Path
 
-from flowforge_core.definition import WorkflowDefinition
+from pydantic import BaseModel
 
-TARGET = Path(__file__).parents[3] / "docs" / "architecture" / "workflow-definition.schema.json"
+from flowforge_core.definition import WorkflowDefinition, WorkflowDefinitionV2
+
+FOLDER = Path(__file__).parents[3] / "docs" / "architecture"
+FORMATS: dict[str, type[BaseModel]] = {
+    "workflow-definition.schema.json": WorkflowDefinition,
+    "workflow-definition.v2.schema.json": WorkflowDefinitionV2,
+}
 
 if __name__ == "__main__":
-    schema = {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        **WorkflowDefinition.model_json_schema(),
-    }
-    TARGET.write_text(json.dumps(schema, indent=2) + "\n", encoding="utf-8")
+    for name, model in FORMATS.items():
+        schema = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            **model.model_json_schema(),
+        }
+        (FOLDER / name).write_text(json.dumps(schema, indent=2) + "\n", encoding="utf-8")

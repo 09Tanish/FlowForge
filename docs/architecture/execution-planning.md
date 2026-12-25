@@ -20,6 +20,7 @@ flowchart LR
 | `initial_execution` | The state of a new run: everything pending | O(V) |
 | `apply_event` | What one event changes | See below |
 | `cancel` | What `CancelRun` changes. Needs no plan, so it works with unknown node types. | O(V), plus sorting |
+| `decide_loss` | What follows a lost attempt | O(1) |
 | `recover` | Checks a saved state and finishes what a crash interrupted | O(V + E), plus sorting |
 | `active_inputs` | Which connections supply each input of a step | O(edges to the step) |
 | `summarize` | Steps by state, and what each waiting step waits for | O(V + E) |
@@ -28,13 +29,24 @@ flowchart LR
 that the old state stays valid. That is O(V), but takes about 0.1 ms for 10,000 steps: see the
 [benchmark](../benchmarks/phase-1b.md).
 
+The engine uses the functions above. These exist since 2C.1 and wait for 2C.2 and 2C.4:
+
+| Function | Purpose | Time |
+| --- | --- | --- |
+| `decide_failure` | [What follows a reported failure](retry-policy.md#the-decision-step-by-step): a delay, or the reason why there is none | O(V), because another step may have failed |
+| `deadline_of`, `expire`, `is_over` | [Deadlines](retry-state-machine.md#deadlines). Need no plan, except the first. | O(V), plus sorting |
+| `wake`, `is_parked` | [Waiting steps](retry-state-machine.md#waking). Need no plan. | O(V) |
+| `count_attempts` | [Retries, reported failures and lost attempts](retry-state-machine.md#counters) | O(1) |
+| `continue_run`, `steps_in_doubt` in `recovery.py` | [Recovery runs](dead-letter-management.md#recovery-runs) | O(V + E) |
+
 ## State and events
 
 The state of a run is its `RunState` and, for each step, a `StepState`, the number of its attempt and the
 output ports it used. **It holds no data**, only which ports were used. Results can therefore be stored
 anywhere, and a decision never has to load them.
 
-Events: `StartRun`, `CancelRun`, `StepStarted`, `StepSucceeded`, `StepFailed` and `StepLost`.
+Events: `StartRun`, `CancelRun`, `StepStarted`, `StepSucceeded`, `StepFailed` and `StepLost`. Not used by the engine yet: `StepRetryScheduled`,
+`StepRetryDue` and `RunExpired`.
 
 A `Decision` contains the new state, the transitions in order, the steps that may start now (`ready`), and
 the reason if the event was ignored.
@@ -86,7 +98,7 @@ Attempts match the numbered attempts of [decision 0002](../decisions/0002-postgr
 | Visual debugging | Issues and transitions name nodes and edges. `summarize` explains waiting steps. | The editor. The API shows steps, data and events. |
 | Metrics and costs per node | Every attempt has a number to attach them to | A usage field in `step_attempts` |
 | AI-generated workflows | JSON Schema, and structured errors to correct them with | The generator |
-| Failure recovery | Failures are separate events | Categories, retries, a waiting state |
+| Failure recovery | Categories, retries, a waiting state and recovery runs, as rules | Saving and executing them: 2C.2 to 2C.4 |
 | Comparing versions | Stable IDs and one canonical text | A comparison |
 | Integrations and credentials | Versioned contracts | Execution, and a store for credentials |
 | Subworkflows | A node type can hold the ID and version of a workflow | Nested runs |

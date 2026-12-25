@@ -12,6 +12,7 @@ from flowforge_core.contracts import (
     NodeType,
     OutputPort,
 )
+from flowforge_core.failures import FailureCode
 
 FieldName = Annotated[str, Field(min_length=1, max_length=200)]
 
@@ -46,12 +47,30 @@ class ConditionSettings(NodeSettings):
 
 
 _OBJECT_IN = (InputPort(data_type=DataType.OBJECT),)
+_LARGE_OUTPUT = frozenset({FailureCode.OUTPUT_TOO_LARGE})
+_WRONG_INPUT = frozenset({FailureCode.INVALID_INPUT_TYPE, FailureCode.MISSING_INPUT})
 
+# All of them only calculate from their settings and inputs, so repeating them is harmless. For the
+# same reason none has a temporary failure of its own.
 BUILTIN_TYPES = NodeRegistry(
     [
-        NodeType("core.manual_start", 1, "Manual start", inputs=()),
-        NodeType("core.constant", 1, "Constant value", ConstantSettings),
-        NodeType("core.pass_through", 1, "Pass through"),
+        NodeType(
+            "core.manual_start",
+            1,
+            "Manual start",
+            inputs=(),
+            repeatable=True,
+            failures=_LARGE_OUTPUT,
+        ),
+        NodeType(
+            "core.constant",
+            1,
+            "Constant value",
+            ConstantSettings,
+            repeatable=True,
+            failures=_LARGE_OUTPUT,
+        ),
+        NodeType("core.pass_through", 1, "Pass through", repeatable=True),
         NodeType(
             "core.map_fields",
             1,
@@ -59,6 +78,8 @@ BUILTIN_TYPES = NodeRegistry(
             MapFieldsSettings,
             inputs=_OBJECT_IN,
             outputs=(OutputPort(data_type=DataType.OBJECT),),
+            repeatable=True,
+            failures=_WRONG_INPUT | _LARGE_OUTPUT,
         ),
         NodeType(
             "core.condition",
@@ -67,6 +88,8 @@ BUILTIN_TYPES = NodeRegistry(
             ConditionSettings,
             inputs=_OBJECT_IN,
             outputs=(OutputPort("true", DataType.OBJECT), OutputPort("false", DataType.OBJECT)),
+            repeatable=True,
+            failures=_WRONG_INPUT,
         ),
         NodeType(
             "core.merge",
@@ -74,6 +97,8 @@ BUILTIN_TYPES = NodeRegistry(
             "Merge",
             inputs=(InputPort(multiple=True),),
             outputs=(OutputPort(data_type=DataType.ARRAY),),
+            repeatable=True,
+            failures=_LARGE_OUTPUT | {FailureCode.INPUT_TOO_LARGE},
         ),
     ]
 )

@@ -7,8 +7,8 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).parents[1] / "flowforge_core"
 ALLOWED = {
-    "collections", "dataclasses", "difflib", "enum", "flowforge_core", "heapq", "json", "math",
-    "pydantic", "pydantic_core", "types", "typing",
+    "collections", "dataclasses", "datetime", "difflib", "enum", "flowforge_core", "heapq", "json",
+    "math", "pydantic", "pydantic_core", "types", "typing",
 }  # fmt: skip
 
 
@@ -26,6 +26,18 @@ def imports(path: Path) -> set[str]:
 def test_only_known_modules_are_imported() -> None:
     used = {name.split(".")[0] for path in PACKAGE.glob("*.py") for name in imports(path)}
     assert used <= ALLOWED
+
+
+def test_nothing_reads_a_clock() -> None:
+    """The core calculates with times. They have to come from its callers."""
+    clocks = {"now", "utcnow", "today", "time", "monotonic", "perf_counter", "random"}
+    used = {
+        node.attr
+        for path in PACKAGE.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Attribute)
+    }
+    assert not used & clocks
 
 
 def test_nothing_opens_files() -> None:

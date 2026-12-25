@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Format 1 is compared with an accepted release in the history.
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
@@ -43,13 +45,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Format 1 is compared with an accepted release in the history.
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
       - name: Install and import the core alone
         run: |
           uv sync --locked --package flowforge-core --no-dev
-          uv run --no-sync python -c "import flowforge_core.planning"
+          uv run --no-sync python -c "import flowforge_core.recovery"
           uv run --no-sync python -c "
           from importlib.util import find_spec
           assert not any(map(find_spec, ['fastapi', 'sqlalchemy', 'redis', 'flowforge_shared']))"

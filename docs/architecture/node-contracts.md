@@ -14,6 +14,8 @@ A contract doesn't execute anything. The engine has a handler for each: see [nod
 | Settings | A strict Pydantic model. Unknown settings are refused. |
 | Input ports | Name, data type, **required** or optional, and whether it accepts **multiple** connections |
 | Output ports | Name and data type. Any number of connections can start at one. |
+| **Repeatable** | Whether executing the step again is harmless: see [below](#repeatable) |
+| **Failures** | The failure codes that its handler may report: see [below](#failures) |
 
 A type without inputs **starts** a workflow. Every other node needs a connection that leads to it.
 
@@ -44,6 +46,33 @@ All are version 1.
 
 Operators: `exists`, `equals`, `not_equals`, `greater_than` and `less_than`. `exists` takes no value, and the
 last two need a number. There are no expressions and no code, on purpose.
+
+## Repeatable
+
+**A type is repeatable if executing a step again does no harm**, even if an earlier attempt is still running or did half of its work. `repeatable` is
+`False` unless the contract says something else. So whoever forgets it gets the safe behaviour.
+
+- **This is the only place that decides it.** Until 2C.1 the handler in the engine had it. The engine reads the contract now, and a handler is only a
+  function.
+- **A workflow can't change it.** There is no field for it, and a retry policy that asks for more has no effect: `retry_without_effect`.
+- A step that isn't repeatable is never started again after a loss or a [failure with an uncertain effect](failure-classification.md#the-matrix).
+- All six built-in types are repeatable, because they only calculate from their input and have no effect outside.
+
+## Failures
+
+`failures` are the codes that the handler reports itself. FlowForge adds nine that can happen to every step, such as `timeout`,
+`node_failed` or `lease_lost`: see `COMMON_FAILURES` in `contracts.py`. `retryable_failures` are those that a [retry policy](retry-policy.md) can have an
+effect on. Validation warns if a policy names none of them.
+
+| Type | Failures of its own | Which a policy can have an effect on |
+| --- | --- | --- |
+| `core.manual_start`, `core.constant` | `output_too_large` | `timeout`, `node_failed` |
+| `core.pass_through` | None | `timeout`, `node_failed` |
+| `core.map_fields` | `invalid_input_type`, `missing_input`, `output_too_large` | `timeout`, `node_failed` |
+| `core.condition` | `invalid_input_type`, `missing_input` | `timeout`, `node_failed` |
+| `core.merge` | `input_too_large`, `output_too_large` | `timeout`, `node_failed` |
+
+No built-in type can have a temporary failure of a service, because none uses one.
 
 ## Adding or changing a type
 

@@ -1,0 +1,50 @@
+{
+  "schema_version": 2,
+  "id": "order-review",
+  "version": 4,
+  "name": "Review large orders",
+  "description": "Marks an order for review if its total is above 1000. A step that takes too long is tried again.",
+  "nodes": [
+    { "id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start" },
+    {
+      "id": "is_large",
+      "type": "core.condition",
+      "type_version": 1,
+      "name": "Above 1000?",
+      "settings": {"field": "total", "operator": "greater_than", "value": 1000}
+    },
+    {
+      "id": "for_review",
+      "type": "core.map_fields",
+      "type_version": 1,
+      "name": "Prepare the review",
+      "settings": {"fields": {"order": "number", "amount": "total"}},
+      "retry": {"max_retries": 3}
+    },
+    { "id": "join", "type": "core.merge", "type_version": 1, "name": "Bring both paths together" },
+    {
+      "id": "record",
+      "type": "core.pass_through",
+      "type_version": 1,
+      "name": "Record",
+      "retry": {
+        "max_retries": 5,
+        "initial_delay_seconds": 10,
+        "max_delay_seconds": 600,
+        "multiplier": 3,
+        "jitter": "full",
+        "give_up_after_seconds": 7200,
+        "on": ["timeout", "node_failed"]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start", "target": "is_large" },
+    { "id": "e2", "source": "is_large", "source_port": "true", "target": "for_review" },
+    { "id": "e3", "source": "is_large", "source_port": "false", "target": "join" },
+    { "id": "e4", "source": "for_review", "target": "join" },
+    { "id": "e5", "source": "join", "target": "record" }
+  ],
+  "limits": {"deadline_seconds": 86400},
+  "metadata": {"editor": {"zoom": 0.8}}
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "id": "no-time-for-the-first-retry",
+  "version": 1,
+  "name": "Example of a mistake",
+  "nodes": [
+    { "id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start" },
+    {
+      "id": "load",
+      "type": "core.pass_through",
+      "type_version": 1,
+      "name": "Load",
+      "retry": {"max_retries": 3, "initial_delay_seconds": 60, "give_up_after_seconds": 30}
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start", "target": "load" }
+  ]
+}

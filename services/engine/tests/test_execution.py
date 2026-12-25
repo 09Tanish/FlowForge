@@ -11,7 +11,7 @@ from flowforge_core.definition import Node
 from flowforge_core.failures import FailureCode, NodeError
 from flowforge_core.serialization import canonical_json
 from flowforge_engine.execution import execute_node
-from flowforge_engine.handlers import BUILTIN_HANDLERS, Handler, Task
+from flowforge_engine.handlers import BUILTIN_HANDLERS, Task
 
 
 class Settings(NodeSettings):
@@ -41,7 +41,7 @@ def execute(
     node = Node(
         id="x", type="test.node", type_version=1, name="X", settings=settings or {"limit": 1}
     )
-    handlers = {("test.node", 1): Handler(run, repeatable=True)}
+    handlers = {("test.node", 1): run}
     return execute_node(node, CONTRACT, handlers, received, run_input="input", max_bytes=100)
 
 

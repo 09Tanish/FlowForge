@@ -1,6 +1,7 @@
 # Milestone 2C: compatibility, tests and plan
 
-**Decided, but nothing on this page is implemented yet**, except the correction of F-24, which had to come first. It says how retries, failures and recovery can be added to what exists, how that is tested
+**Milestone 2C.1, the rules in the core, is built and waits for its review**: see [its verification](../reviews/phase-2c1-verification.md). Nothing
+that a user or the engine could use has changed. The correction of F-24, which had to come first, is accepted. This page says how retries, failures and recovery can be added to what exists, how that is tested
 and in which steps it is built. The decisions are in [0011](../decisions/0011-retries-and-terminal-failures.md), and the design is in four pages:
 [states and counters](retry-state-machine.md), [policy and failures](retry-policy.md), [scheduling and storage](retry-scheduling.md), [failed runs and
 recovery](dead-letter-management.md).
@@ -202,7 +203,7 @@ end of 2C.4.
 | | Contents | Done when |
 | --- | --- | --- |
 | **Before 2C.1**: accepted | [F-24](../reviews/f24-lock-starvation.md): lost attempts in busy runs are noticed in time | The measurement was [repeated](../benchmarks/f24-recovery.md), and tests fail without the correction. The owner accepted it on 2026-12-25. |
-| **2C.1** Rules | `repeatable` and the possible failures in the contract of each type. Four codes, the [matrix](retry-policy.md#which-failure-means-what), the decision about the next attempt. Format 2 beside 1 with its schema and checks. States `waiting` and `reused`, all events, `wake`. | T-1 to T-5, T-16, T-17 and T-26 in the core. Format 1 is compared with today's rules. Nothing changes for users: the API still refuses format 2. |
+| **2C.1** Rules: built, in review | `repeatable` and the possible failures in the contract of each type. Four codes, the [matrix](retry-policy.md#which-failure-means-what), the decision about the next attempt. Format 2 beside 1 with its schema and checks. States `waiting` and `reused`, all events, `wake`. | T-1 to T-5, T-16, T-17 and T-26 in the core. Format 1 is compared with today's rules. Nothing changes for users: the API still refuses format 2. |
 | **2C.2** Execution | Migration 0005. Saving failures and retries, waking, parked runs, deadlines. The registry reports formats. Handlers get the identity of the operation. API and web interface can show waiting steps. The switch, closed. | T-1 to T-17, T-19 to T-23 and T-28 with real services and processes. Benchmarks. |
 | **2C.3** Failures | Migration 0006. List, details, attempt history, reviews, page in the web interface | The [contracts](dead-letter-management.md#api) are tested, with 100,000 failed runs |
 | **2C.4** Recovery and acceptance | Migration 0007. Recovery runs with confirmation, in API and web interface. Then everything together: update from 2B with old and new processes, all scenarios, all benchmarks, demonstrations. | T-1 to T-28. The owner accepts 2C and decides about the switch. |

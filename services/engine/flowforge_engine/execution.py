@@ -46,7 +46,7 @@ def execute_node(  # noqa: PLR0913 - each is a different part of the work
             message = f"Nothing arrived at the input {port.name!r}."
             raise NodeError(FailureCode.MISSING_INPUT, message)
 
-    outputs = handler.run(Task(settings, inputs, run_input))
+    outputs = handler(Task(settings, inputs, run_input))
     for name, value in outputs.items():
         _check_output(contract, name, value, max_bytes)
     return outputs

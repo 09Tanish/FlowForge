@@ -35,6 +35,9 @@ class IssueCode(StrEnum):
     DUPLICATE_CONNECTION = "duplicate_connection"
     TOO_MANY_CONNECTIONS = "too_many_connections"
     INCOMPATIBLE_TYPES = "incompatible_types"
+    UNKNOWN_FAILURE_CODE = "unknown_failure_code"
+    FAILURE_NOT_RETRYABLE = "failure_not_retryable"
+    RETRY_WITHOUT_EFFECT = "retry_without_effect"
 
 
 @dataclass(frozen=True)

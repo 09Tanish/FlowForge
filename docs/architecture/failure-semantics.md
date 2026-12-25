@@ -56,7 +56,7 @@ step might have run, but the run ended first.
 
 If a running step loses its worker after a failure, it is cancelled and not started again.
 
-Not built yet: retries, categories of failures, and continuing after an error. Continuing can become an
+Not available yet: retries, whose [rules](retry-state-machine.md) exist in the core only, and continuing after an error. Continuing can become an
 additional output port, so the format doesn't have to change.
 
 ## Attempts and outside effects

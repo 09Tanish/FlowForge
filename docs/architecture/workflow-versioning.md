@@ -58,13 +58,22 @@ sequenceDiagram
 
 ## Migration
 
-There is only version 1, so there is no migration code. When version 2 arrives:
+**Version 2 exists in the core only.** It adds [retries and a deadline](workflow-definition.md#format-2). Nothing is saved or executed in it before
+the end of milestone 2C.
 
-1. Add a pure function to the core that turns a version 1 document into a version 2 document.
-2. Migrate **when reading**, one version after another. Never rewrite a published version, because its text
-   is evidence of what ran.
-3. Keep the examples of the old version, and test that they still load and mean the same.
-4. Save new workflows in the new version only.
+| Rule | How |
+| --- | --- |
+| Version 1 keeps its own classes, schema and examples | Its [schema](workflow-definition.schema.json) is the same text as before. A test compares it with the accepted release. |
+| A saved version is never rewritten, because its text is evidence of what ran | `to_latest` changes only the object in memory. It adds "no retries" and "no deadline". |
+| The engine knows one model | `plan_execution` accepts both versions, and the plan always has the latest |
+| Nobody gets version 2 by accident | `validate_document` and `validate_text` accept version 1 only, unless `formats` says otherwise. The API and the engine read `WorkflowDefinition`, which is version 1. |
+| Version 1 can't have features of version 2 | `retry` and `limits` are unknown fields there, even if they are `null` |
+| Both stay writable | A request without `schema_version` will keep meaning version 1: see [the plan](phase-2c-readiness.md#format-2) |
+
+`"schema_version": true` counts as 1, since Phase 1, because `true` equals 1 in Python. The saved text has the number 1. Correcting this would refuse a
+document that is accepted today.
+
+For a version 3, add one more step to `to_latest`, and keep the examples and the schema of version 2.
 
 An unknown `schema_version` gives `unsupported_schema_version` and nothing else, because no other message
 about that document would be reliable.
