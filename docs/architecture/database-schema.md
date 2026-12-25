@@ -1,7 +1,7 @@
 # Database schema
 
 Eight tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
-to `0004` create it. A test compares every column, constraint and index of the two. The reasons are in
+to `0005` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
@@ -41,6 +41,9 @@ erDiagram
     timestamptz started_at
     timestamptz finished_at
     timestamptz claimed_at "null: never"
+    boolean parked "only waits for a retry"
+    timestamptz deadline_at "null: none"
+    text error_code "null: no deadline passed"
   }
   steps {
     uuid run_id PK, FK
@@ -49,6 +52,8 @@ erDiagram
     int attempt
     timestamptz dispatched_at
     timestamptz ready_at
+    smallint retries
+    timestamptz retry_at "only while waiting"
   }
   step_attempts {
     uuid run_id PK, FK
@@ -60,6 +65,7 @@ erDiagram
     uuid lease_owner
     timestamptz lease_expires_at
     text error_code "null: no error"
+    text final_reason "null: not final"
     text error_message
     uuid error_reference "null: not logged"
   }
@@ -82,6 +88,7 @@ erDiagram
     text name
     text version
     text_array node_types
+    int_array schema_versions "formats of workflows"
     int capacity
     int busy
     text state
@@ -153,13 +160,14 @@ also by hand.
 | Primary key | `id` |
 | Foreign key | `(workflow_id, workflow_version)` → `workflow_versions`, deletion refused |
 | Unique | `(workflow_id, idempotency_key)`: one run for each request, however often it is repeated |
-| Checks | `state` is one of the core's run states. `finished_at` is set exactly when the run has ended. |
-| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs, by the last claim. |
+| Checks | `state` is one of the core's run states. `finished_at` is set exactly when the run has ended. `parked`: only while it is running. `error_code`: only `deadline_exceeded`, and only if it has failed. |
+| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs that aren't parked, by the last claim. `deadline`: `deadline_at` of running runs. |
 | Written by | Creating a run, every event that changes its state, and every claim |
 | Kept | Until someone deletes it. Nothing deletes runs yet. |
 
 `started_at` and `finished_at` are null until then. `claimed_at` is when a step of the run was last claimed. It decides
-[whose turn it is](task-claiming.md#order-and-fairness), and nothing else.
+[whose turn it is](task-claiming.md#order-and-fairness), and nothing else. `deadline_at` is null if the workflow has no [deadline](retry-scheduling.md#deadlines).
+`parked` is true while the run [only waits for a retry](retry-scheduling.md#parked-runs).
 
 ### `steps`
 
@@ -169,8 +177,8 @@ The current state of each node in a run. All rows exist from the start, so a mis
 | --- | --- |
 | Primary key | `(run_id, node_id)` |
 | Foreign key | `run_id` → `runs`, deleted with the run |
-| Checks | `state` is one of the core's step states. `attempt` isn't negative. |
-| Indexes | `claim`: ready steps by run and node. `ready`: `dispatched_at` of ready steps, for the [dispatcher](dispatch-reconciliation.md). |
+| Checks | `state` is one of the core's step states except `reused`, which comes with milestone 2C.4. `attempt` isn't negative. `retries` isn't either, and is never more than `attempt`. `retry_at` is set exactly while the step is waiting. |
+| Indexes | `claim`: ready steps by run and node. `ready`: `dispatched_at` of ready steps that were sent, for the [dispatcher](dispatch-reconciliation.md). `retry_at`: waiting steps, by their time. |
 | Written by | Creating a run, then only the steps that an event changes |
 | Kept | As long as the run |
 
@@ -181,6 +189,8 @@ proof of anything, and neither is this column: it only says when to [send again]
 `ready_at` is when the step last became ready, and null if it never was, or if that happened before migration `0004`. It is only shown: the oldest waiting
 step in the [operations API](../api/operations.md), and delays in benchmarks.
 
+`retries` counts the failures that were followed by [another attempt](retry-state-machine.md#counters), and `retry_at` is when the next one may start.
+
 ### `step_attempts`
 
 | | |
@@ -188,10 +198,12 @@ step in the [operations API](../api/operations.md), and delays in benchmarks.
 | Primary key | `(run_id, node_id, attempt)` |
 | Foreign key | `(run_id, node_id)` → `steps`, deleted with the run |
 | Unique | `open`: at most one attempt without an outcome for each step |
-| Checks | `attempt` is at least 1. `outcome` is succeeded, failed, lost or cancelled. `finished_at` is set exactly when there is an outcome. `error_code` is one of the core's codes, and is set together with a message exactly for failed and lost attempts. |
+| Checks | `attempt` is at least 1. `outcome` is succeeded, failed, retry_scheduled, lost or cancelled. `finished_at` is set exactly when there is an outcome. `error_code` is one of the core's codes, and is set together with a message exactly for failed and lost attempts and those with a planned retry. `final_reason` is one of the core's [reasons](retry-policy.md#the-decision-step-by-step), and only for failed attempts. |
 | Indexes | `lease`: `lease_expires_at` of open attempts. `lost`: `finished_at` of lost attempts, to count those of the last day. |
 | Written by | `StepStarted` adds a row. Renewals change `lease_expires_at`. The end of the attempt completes it. |
 | Kept | As long as the run |
+
+`final_reason` says why there was no further attempt. It is null for failures from before migration `0005`, because nobody knows it.
 
 ### `step_outputs`
 
@@ -226,7 +238,7 @@ The [registry](worker-registry.md) of the worker processes.
 | | |
 | --- | --- |
 | Primary key | `id`, a random ID for each start of a process |
-| Checks | `state` is starting, healthy, draining or offline. `ended` is stopped or silent, and set exactly when the worker is offline. `capacity` is at least 1, `busy` isn't negative. |
+| Checks | `state` is starting, healthy, draining or offline. `ended` is stopped or silent, and set exactly when the worker is offline. `capacity` is at least 1, `busy` isn't negative. `schema_versions` are the workflow formats that it can read, `{1}` if it doesn't say so. |
 | Written by | Each worker writes its own row. The orchestrator marks those that stopped reporting. |
 | Kept | One day after a worker went offline |
 
@@ -249,6 +261,7 @@ The [registry](worker-registry.md) of the worker processes.
 | `0002` | The seven tables. **Its downgrade deletes all workflows and runs.** |
 | `0003` | Leases, errors, `claimed_at`, the names of versions, four indexes and `run_recovered`. Its downgrade keeps workflows, runs and results, and removes only these additions. |
 | `0004` | `workers`, `steps.ready_at` and the index `lost`. Its downgrade removes exactly these, and changes no run. |
+| `0005` | [Retries and deadlines](retry-scheduling.md#database): new columns, values and indexes. No existing row changes its contents. **Its downgrade refuses if anything of format 2 exists**, says what, and changes nothing. Otherwise it only loses the final reasons. |
 
 Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
 wait for each other. An upgrade from `0001` keeps other tables and data.

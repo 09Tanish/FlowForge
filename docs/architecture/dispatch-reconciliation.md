@@ -76,3 +76,16 @@ before any gets a second, and a run with 10,000 ready steps gets no more places 
 It looks only at as many runs as it needs, and uses `ix_steps_ready`, `ix_steps_claim` and `ix_runs_claim`. In each series the backlog
 filled up from 0 to 20. With a full backlog, the query ends before it looks at any run. The third row is the worst case: running runs
 that have waited longest, but only have steps in progress.
+
+Runs that [only wait for a retry](retry-scheduling.md#parked-runs) aren't looked at. Beside 100,000 of them a pass takes [as long as
+without](../benchmarks/phase-2c2.md#waiting-steps).
+
+Shortly after very many steps became ready at once, the statistics of PostgreSQL still say "hardly any". It then chose ways that are only good for hardly any, and
+read all ready steps for each run that it looked at. Two changes of 2C.2 take these choices away:
+
+- For each run the query asks for **one** ready step and stops there (`LATERAL … LIMIT 1`). Before, it said `EXISTS`, which means the same: 80 ms instead of 4 with
+  10,000 ready steps.
+- `ix_steps_ready` contains only the ready steps **that were sent**. With all of them, PostgreSQL sometimes used it instead of `ix_steps_claim`, if it made its plan
+  while a few hundred were ready, and kept that plan: 44 ms instead of 3.
+
+A test makes the plan at 20 moments while 2,000 steps become ready, and counts the rows that are read later.

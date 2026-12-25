@@ -33,10 +33,11 @@ def registration(parts: Parts, *, ready: bool = True) -> Registration:
 async def test_without_anything_the_numbers_are_zero(runs: Runs) -> None:
     assert await operations(runs) == {
         "orchestrator_active": False,
-        "runs": {"pending": 0, "running": 0},
+        "runs": {"pending": 0, "running": 0, "parked": 0},
         "steps": {
             "waiting": 0,
             "oldest_waiting_seconds": None,
+            "waiting_for_retry": 0,
             "active_leases": 0,
             "expired_leases": 0,
             "recovered_last_day": 0,
@@ -69,7 +70,7 @@ async def test_a_worker_from_its_start_to_its_end(cluster: Cluster, runs: Runs) 
     await runs.wait(is_reported, 2)
     shown = await operations(runs)
     assert shown["orchestrator_active"] is True
-    assert shown["runs"] == {"pending": 0, "running": 1}
+    assert shown["runs"] == {"pending": 0, "running": 1, "parked": 0}
     assert shown["steps"]["waiting"] == 2
     assert 0 < shown["steps"]["oldest_waiting_seconds"] < 5
     assert shown["steps"]["active_leases"] == 3

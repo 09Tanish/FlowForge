@@ -98,6 +98,19 @@ async def test_equal_runs_get_equal_shares(
     await parts.close()
 
 
+async def test_whoever_waits_longest_comes_first_among_very_many(
+    runs: Runs, engine_settings: EngineSettings
+) -> None:
+    """More runs than the dispatcher looks at. Some of them must not always be left out."""
+    changes = {"engine_dispatch_backlog": 2, "engine_dispatch_batch": 2}
+    parts = Parts(runs.database, engine_settings.model_copy(update=changes))
+    ids = sorted(await begin(parts, runs, chain(1), 10), reverse=True)
+    claimed = "UPDATE runs SET claimed_at = now() + make_interval(secs => :place) WHERE id = :id"
+    for place, run_id in enumerate(ids):
+        await runs.rows(claimed, place=place, id=UUID(run_id))
+    assert [str(step.message.run_id) for step in await parts.dispatcher.find()] == ids[:2]
+
+
 async def test_a_large_run_beside_many_small_ones(
     runs: Runs, engine_settings: EngineSettings
 ) -> None:

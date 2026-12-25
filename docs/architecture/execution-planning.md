@@ -29,7 +29,7 @@ flowchart LR
 that the old state stays valid. That is O(V), but takes about 0.1 ms for 10,000 steps: see the
 [benchmark](../benchmarks/phase-1b.md).
 
-The engine uses the functions above. These exist since 2C.1 and wait for 2C.2 and 2C.4:
+These belong to retries, deadlines and recovery runs. The engine uses all except the last row, which waits for 2C.4:
 
 | Function | Purpose | Time |
 | --- | --- | --- |
@@ -45,8 +45,7 @@ The state of a run is its `RunState` and, for each step, a `StepState`, the numb
 output ports it used. **It holds no data**, only which ports were used. Results can therefore be stored
 anywhere, and a decision never has to load them.
 
-Events: `StartRun`, `CancelRun`, `StepStarted`, `StepSucceeded`, `StepFailed` and `StepLost`. Not used by the engine yet: `StepRetryScheduled`,
-`StepRetryDue` and `RunExpired`.
+Events: `StartRun`, `CancelRun`, `RunExpired`, `StepStarted`, `StepSucceeded`, `StepFailed`, `StepLost`, `StepRetryScheduled` and `StepRetryDue`.
 
 A `Decision` contains the new state, the transitions in order, the steps that may start now (`ready`), and
 the reason if the event was ignored.
@@ -98,7 +97,7 @@ Attempts match the numbered attempts of [decision 0002](../decisions/0002-postgr
 | Visual debugging | Issues and transitions name nodes and edges. `summarize` explains waiting steps. | The editor. The API shows steps, data and events. |
 | Metrics and costs per node | Every attempt has a number to attach them to | A usage field in `step_attempts` |
 | AI-generated workflows | JSON Schema, and structured errors to correct them with | The generator |
-| Failure recovery | Categories, retries, a waiting state and recovery runs, as rules | Saving and executing them: 2C.2 to 2C.4 |
+| Failure recovery | Categories, [retries](retry-scheduling.md), and recovery runs as rules | The list of failures in 2C.3, and recovery runs in 2C.4 |
 | Comparing versions | Stable IDs and one canonical text | A comparison |
 | Integrations and credentials | Versioned contracts | Execution, and a store for credentials |
 | Subworkflows | A node type can hold the ID and version of a workflow | Nested runs |

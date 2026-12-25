@@ -11,6 +11,8 @@
 | `tests/integration/test_engine_*.py` | Docker | Real runs, claims, fairness, leases, [recovery in runs that are always in use](../reviews/f24-lock-starvation.md), cancellation, engines that kill themselves at chosen points, killed containers, database outages, hanging handlers, missing node types |
 | `tests/integration/test_delivery_*.py` | Docker | [Failures between PostgreSQL and Redis](../architecture/delivery-failure-matrix.md), limits of the connection, backpressure, fairness |
 | `tests/integration/test_distributed_*.py` | Docker | Several orchestrators and workers as processes: [leadership](../architecture/dispatcher-ownership.md#proof), [sharing the work](../architecture/distributed-claiming.md#proof), [every way to disappear](../architecture/distributed-recovery.md#failure-matrix), recovery while up to 8 workers use one run, and the same with containers |
+| `tests/integration/test_engine_retries.py`, `test_distributed_retries.py` | Docker | [Retries and deadlines](../architecture/retry-scheduling.md) with nodes that exist only in the tests: every way a failure can end, waking, parked runs, busy runs, crashes at each point, outages of both services |
+| `tests/integration/test_workflow_formats.py` | Docker | Format 2, [the switch](../architecture/phase-2c-readiness.md#the-switch), old workers, and what the API shows of a waiting step |
 | `tests/integration/test_worker_*.py` | Docker | [Stopping in time](../architecture/graceful-shutdown.md#proof), also during outages, and the [registry](../architecture/worker-registry.md#proof) |
 | `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
 
@@ -39,8 +41,8 @@ uv run pytest packages/core --cov=flowforge_core --cov-branch --cov-report=term-
 ```
 
 The benchmarks of the [core](../benchmarks/phase-1b.md), the [engine](../benchmarks/phase-1c-engine.md) and the engine
-[under load](../benchmarks/phase-1-load.md), of the [delivery](../benchmarks/phase-2a.md), of [several workers](../benchmarks/phase-2b.md) and of
-[recovery in busy runs](../benchmarks/f24-recovery.md) and of the [rules for retries](../benchmarks/phase-2c1.md) aren't part of the tests, because their times depend on the machine.
+[under load](../benchmarks/phase-1-load.md), of the [delivery](../benchmarks/phase-2a.md), of [several workers](../benchmarks/phase-2b.md), of
+[recovery in busy runs](../benchmarks/f24-recovery.md), of the [rules for retries](../benchmarks/phase-2c1.md) and of [retries](../benchmarks/phase-2c2.md) aren't part of the tests, because their times depend on the machine.
 
 ## Integration, from the root
 
@@ -93,6 +95,13 @@ some of its ten demonstrations:
 
 ```bash
 uv run python tests/demos/distribute.py C J
+```
+
+A fourth one calls a real service that refuses, with a type of node that exists only there: [retries and deadlines](../demonstrations/phase-2c2.md). It opens the
+switch for its own stack only, and has the same options and seven letters:
+
+```bash
+uv run python tests/demos/retry.py
 ```
 
 ## Frontend, from `apps/web`

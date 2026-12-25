@@ -42,7 +42,9 @@ def execute(
         id="x", type="test.node", type_version=1, name="X", settings=settings or {"limit": 1}
     )
     handlers = {("test.node", 1): run}
-    return execute_node(node, CONTRACT, handlers, received, run_input="input", max_bytes=100)
+    return execute_node(
+        node, CONTRACT, handlers, received, run_input="input", operation="run/x", max_bytes=100
+    )
 
 
 def code(*args: Any, **options: Any) -> FailureCode:
@@ -61,7 +63,9 @@ def test_a_handler_gets_everything_by_port() -> None:
 
     received: Mapping[str, list[Any]] = {"main": [{"a": 1}], "many": ["b", "a"]}
     assert execute(remember, received) == {"main": {}, "any": None}
-    assert seen == [Task(Settings(limit=1), {"main": {"a": 1}, "many": ["b", "a"]}, "input")]
+    assert seen == [
+        Task(Settings(limit=1), {"main": {"a": 1}, "many": ["b", "a"]}, "input", "run/x")
+    ]
 
 
 def test_a_node_may_use_none_of_its_outputs() -> None:
@@ -137,7 +141,13 @@ def test_repeating_a_large_value_is_refused_quickly() -> None:
     tracemalloc.start()
     with pytest.raises(NodeError) as caught:
         execute_node(
-            node, contract, BUILTIN_HANDLERS, received, run_input=None, max_bytes=1024 * 1024
+            node,
+            contract,
+            BUILTIN_HANDLERS,
+            received,
+            run_input=None,
+            operation="run/map",
+            max_bytes=1024 * 1024,
         )
     _, most = tracemalloc.get_traced_memory()
     tracemalloc.stop()
@@ -153,5 +163,5 @@ def test_invalid_settings() -> None:
 def test_a_type_without_a_handler() -> None:
     node = Node(id="x", type="test.node", type_version=1, name="X", settings={"limit": 1})
     with pytest.raises(NodeError) as caught:
-        execute_node(node, CONTRACT, {}, RECEIVED, run_input=None, max_bytes=100)
+        execute_node(node, CONTRACT, {}, RECEIVED, run_input=None, operation="", max_bytes=100)
     assert caught.value.code is FailureCode.UNSUPPORTED_NODE

@@ -148,6 +148,99 @@ describe("execution", () => {
     expect(screen.getByText("map: failed, attempt 2")).toBeVisible();
   });
 
+  it("shows what waits for a retry, until when, and why something isn't tried again", async () => {
+    const BUSY = { code: "rate_limited", message: "The service said no.", reference: null };
+    const first = { ...STEP.last_attempt, outcome: "retry_scheduled", error: BUSY };
+    const waiting = {
+      ...STEP,
+      node_id: "send",
+      name: "Send",
+      state: "waiting",
+      retries: 1,
+      retry_at: "2026-12-22T11:30:00Z",
+      last_attempt: first,
+    };
+    const last = { ...first, attempt: 4, outcome: "failed", reason: "retries_exhausted" };
+    const given_up = { ...waiting, node_id: "pay", name: "Pay", state: "failed", retry_at: null };
+    const later = { ...given_up, node_id: "log", name: "Log" };
+    stubPaths({
+      [PATH]: {
+        body: {
+          ...RUN,
+          state: "running",
+          finished_at: null,
+          deadline_at: "2026-12-23T10:00:01Z",
+          step_counts: { succeeded: 1, waiting: 2, ready: 1 },
+        },
+      },
+      [`${PATH}/steps`]: page([
+        waiting,
+        { ...given_up, last_attempt: last },
+        { ...later, last_attempt: { ...last, reason: "of_a_later_release" } },
+      ]),
+      [`${PATH}/steps/send`]: {
+        body: { ...waiting, attempts: [first], inputs: [], input_count: 0, outputs: [] },
+      },
+      [`${PATH}/events`]: page([
+        { ...EVENT, sequence: 2, type: "step_retry_scheduled", node_id: "send", attempt: 1 },
+        { ...EVENT, sequence: 3, type: "step_retry_due", node_id: "send", attempt: 2 },
+      ]),
+    });
+    render(<RunDetail id={RUN.id} />);
+    const summary = await screen.findByRole("region", { name: "Summary" });
+    expect(summary).toHaveTextContent("1 succeeded, 1 ready, 2 waiting");
+    expect(within(summary).getByText("Deadline").nextSibling).toHaveTextContent("23 Dec 2026");
+    const [send, pay, log] = (await screen.findAllByRole("listitem")).slice(0, 3);
+    expect(within(send!).getByText("Waiting")).toBeVisible();
+    expect(send).toHaveTextContent(/The next one is due at 22 Dec 2026, \d\d:30:00\./);
+    expect(within(send!).getByRole("time")).toHaveAttribute("datetime", "2026-12-22T11:30:00Z");
+    expect(pay).toHaveTextContent("The service said no. All of its retries are used up.");
+    expect(pay).not.toHaveTextContent("The next one");
+    expect(log).toHaveTextContent("Not tried again: of_a_later_release.");
+    expect(await screen.findByText("send: failed, and waits for a retry")).toBeVisible();
+    expect(
+      screen.getByText("send: waited long enough and is ready again, attempt 2"),
+    ).toBeVisible();
+    await userEvent.click(within(send!).getByRole("button"));
+    expect(await screen.findByText(/1: failed, with a retry/)).toBeVisible();
+  });
+
+  it("says that the deadline ended an execution", async () => {
+    stubPaths({
+      [PATH]: {
+        body: {
+          ...RUN,
+          state: "failed",
+          deadline_at: RUN.finished_at,
+          error_code: "deadline_exceeded",
+          step_counts: { succeeded: 1, cancelled: 2 },
+        },
+      },
+      [`${PATH}/steps`]: page([STEP]),
+      [`${PATH}/events`]: page([{ ...EVENT, sequence: 9, type: "run_expired" }]),
+    });
+    render(<RunDetail id={RUN.id} />);
+    const summary = await screen.findByRole("region", { name: "Summary" });
+    const status = within(summary).getByRole("status");
+    expect(within(status).getByText("Failed")).toBeVisible();
+    expect(status).toHaveTextContent(
+      "It wasn't finished at its deadline, so it was ended. Code: deadline_exceeded",
+    );
+    expect(await screen.findByText("Execution ended at its deadline")).toBeVisible();
+  });
+
+  it("shows a code of a failed execution that this version doesn't know", async () => {
+    stubPaths({
+      [PATH]: { body: { ...RUN, state: "failed", error_code: "something_new" } },
+      [`${PATH}/steps`]: page([STEP]),
+      [`${PATH}/events`]: page([EVENT]),
+    });
+    render(<RunDetail id={RUN.id} />);
+    expect(await screen.findByText(/The execution failed\./)).toHaveTextContent(
+      "The execution failed. Code: something_new",
+    );
+  });
+
   it("shows the data of a step on request, and says if it is cut", async () => {
     const { fetchStub } = stubPaths({
       [PATH]: { body: RUN },

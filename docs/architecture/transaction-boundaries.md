@@ -55,7 +55,9 @@ It then returns the same run.
 ## Events of a run
 
 `save_event` in `packages/shared/flowforge_shared/runs.py` saves everything that happens to a run in the engine. The API
-uses `cancel_run` in the same file, which does the same for `CancelRun` without the definition of the workflow.
+uses `cancel_run` in the same file, which does the same for `CancelRun` without the definition of the workflow. Three more functions there belong to [retries
+and deadlines](retry-scheduling.md): `save_failure` lets the core decide what follows a failure and then calls `save_event`. `wake_runs` and `expire_run` need no
+definition.
 
 ```mermaid
 sequenceDiagram
@@ -97,9 +99,13 @@ sequenceDiagram
 | Load inputs | – | Nothing |
 | **Execute the node** | **No transaction is open** | |
 | Save a result | Run | Outputs, end of the attempt, all steps it decides, the end of the run if it was the last, the event |
+| Save a failure | Run | End of the attempt with its code. Either the step as waiting, with its time and its count, or as failed with the final reason and everything that follows. `parked`, the event |
+| [Wake](retry-scheduling.md#making-steps-ready) due steps | Up to 100 runs, without waiting: `SKIP LOCKED` | Steps as ready, `parked` off, one event for each step |
+| End a run at its [deadline](retry-scheduling.md#deadlines) | Run | The run as failed with its code, all unfinished steps and open attempts as cancelled, the event |
+| Wake or end a run that others always use | That run, [with a limit](#when-a-run-is-always-in-use) for the wait | The same |
 | Renew a lease | The attempt | The end of the lease |
 | Give up the lost attempts of one run | Run, [with a limit](#when-a-run-is-always-in-use) for the wait, then these attempts | For each: its end with the reason, the step as ready or failed, the event |
-| Check after becoming active | Run | Nothing, or what `recover` completed, and `run_recovered` |
+| Check after becoming active | Run | Nothing, or what `recover` completed, and `run_recovered`. For runs with a wrong flag: `parked` |
 | [Report](worker-registry.md) of a worker | Its own row in `workers` | That row |
 | Mark silent workers and forget old ones | Those rows | Their state |
 
@@ -108,7 +114,7 @@ sequenceDiagram
 | State, output and event agree | They are in one transaction |
 | Two events of one run are never decided from the same old state | The lock on the run |
 | A late result can't replace the accepted one | The core ignores it by its attempt number. The primary key of the outputs would refuse it as well. |
-| There is one state machine | `save_event` and `cancel_run` contain no rule about states. They save what the core decided. |
+| There is one state machine | None of these functions contains a rule about states. They save what the core decided. |
 | A step is executed only after its start was saved | The engine commits `StepStarted` **before** it executes anything |
 
 ## When a transaction doesn't end
@@ -120,7 +126,8 @@ continue. When the process comes back, it gets a new connection, and its old att
 
 ## When several transactions lock
 
-A transaction locks one workflow or one run, never two of the same kind. Creating a run locks the workflow
+A transaction locks one workflow or one run, never two of the same kind, with one exception: waking due steps locks up to 100 runs. It takes only those that
+are free and never waits for one, so nobody can wait for it in a circle. Creating a run locks the workflow
 first, and events lock only the run, before its steps and attempts. Renewing a lease locks one attempt and nothing
 else. The dispatcher locks steps without their run, but never waits for a lock. Nothing that locks a run or a step also locks a row in `workers`. No two of
 them can wait for each other.
@@ -128,7 +135,7 @@ them can wait for each other.
 ### When a run is always in use
 
 Whoever needs a busy run has to **queue** for it. `SKIP LOCKED` never joins the queue, so in a busy run it may find nothing for as long as the run is
-busy. That was [F-24](../reviews/f24-lock-starvation.md). These rules follow from it, also for the due retries and deadlines of milestone 2C:
+busy. That was [F-24](../reviews/f24-lock-starvation.md). These rules follow from it, also for due retries and deadlines:
 
 | Rule | Reason |
 | --- | --- |

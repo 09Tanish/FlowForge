@@ -109,9 +109,9 @@ Nothing grows with the amount of work, only with the number of workers.
 | Messages in the memory of a worker | Its free places | At most 4 |
 | Threads of handlers, also abandoned ones | Its places | 4 |
 | Steps waiting in Redis | `ENGINE_DISPATCH_BACKLOG` | 20 |
-| Runs in progress | `ENGINE_MAX_ACTIVE_RUNS` | 1,000 |
+| Runs in progress. Those that [only wait](retry-scheduling.md#parked-runs) for a retry don't count, and become more than the limit if many are woken at once. | `ENGINE_MAX_ACTIVE_RUNS` | 1,000 |
 | Connections to PostgreSQL, for each worker | `ENGINE_DATABASE_POOL_SIZE` | 7: one for each place, and one each to claim, to renew and to report |
-| Connections of the orchestrator | Fixed | 4: starting runs, recovery, the dispatcher and the leadership |
+| Connections of the orchestrator | Fixed | 4: starting and waking, recovery and queueing for busy runs, the dispatcher, the leadership |
 | Connections of the API | `DATABASE_POOL_SIZE` | 15 |
 
 **PostgreSQL accepts 100 connections by default.** With the defaults that is enough for 11 workers: 11 × 7 + 4 + 15 = 96. For more, raise
@@ -130,7 +130,8 @@ see [what can be interrupted](node-execution.md#what-can-be-interrupted).
 In the wrong order nothing is lost. Steps wait until a worker understands them: see
 [different versions](distributed-claiming.md#workers-that-differ). Workers can be replaced one after another without losing an attempt,
 as long as their steps end within `ENGINE_SHUTDOWN_SECONDS`. A process that is older than a workflow, and doesn't know its types of nodes, leaves the runs of
-it alone. So publish workflows with something new after everything was updated.
+it alone. So publish workflows with something new after everything was updated. For [format 2](phase-2c-readiness.md#updating) a switch and the registry make
+sure of that.
 
 **From milestone 2A**, the service `engine` became `orchestrator` and `worker`. Compose leaves the old container running until it is told
 to remove it:

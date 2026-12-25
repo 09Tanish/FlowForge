@@ -42,16 +42,17 @@ Tests run several workers and then check that every step was executed once. What
 
 ## Lock order
 
-The **run is always locked first**, then its steps and attempts. A transaction never locks two runs. Renewing a lease
+The **run is always locked first**, then its steps and attempts. A transaction never waits for a second run. Renewing a lease
 locks one attempt and nothing else. So no two transactions can wait for each other.
 
 ## Queries stay fast
 
 | Query | Index |
 | --- | --- |
-| What to send next | `ix_runs_claim`, only running runs, `ix_steps_claim` and `ix_steps_ready`, only ready steps |
+| What to send next | `ix_runs_claim`, only running runs, `ix_steps_claim`, only ready steps, and `ix_steps_ready`, only those of them that were sent |
 | The run and the steps of a message | Primary keys |
 | Next pending run | `ix_runs_state_created_at_id` |
+| Due retries, and runs whose deadline has come | `ix_steps_retry_at`, only waiting steps, and `ix_runs_deadline`, only running runs |
 | Expired leases | `ix_step_attempts_lease`, only open attempts |
 
 These indexes contain only what is in progress, except the second one, which also serves the `state` filter of the

@@ -112,6 +112,44 @@ test("keeps the list when the API goes away", async ({ page, request }) => {
   await expect(page.getByText("The executions may be out of date")).toBeHidden();
 });
 
+// The built-in nodes can't fail temporarily, and format 2 is switched off here. So the answers of a
+// real run are changed on their way to the browser. The rest is tested in tests/integration.
+test("shows on a small screen what waits for a retry", async ({ page, request }) => {
+  const run = await submit(request, ORDER, { number: "A-1", total: "a lot" });
+  await page.goto(`/executions/${run.id}`);
+  await expect(summary(page)).toContainText("Failed");
+  await page.route(`**/api/v1/runs/${run.id}`, async (route) => {
+    const response = await route.fetch();
+    const step_counts = { succeeded: 1, waiting: 1, pending: 2 };
+    const deadline_at = "2030-01-02T11:00:00Z";
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), state: "running", deadline_at, step_counts },
+    });
+  });
+  await page.route(`**/api/v1/runs/${run.id}/steps?**`, async (route) => {
+    const response = await route.fetch();
+    const { items, next_cursor } = await response.json();
+    const [check, ...others] = items;
+    const waiting = { ...check, state: "waiting", retries: 1, retry_at: "2030-01-02T10:00:00Z" };
+    waiting.last_attempt = { ...check.last_attempt, outcome: "retry_scheduled", reason: null };
+    await route.fulfill({ response, json: { items: [waiting, ...others], next_cursor } });
+  });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.reload();
+  await expect(summary(page)).toContainText("1 succeeded, 1 waiting, 2 pending");
+  await expect(summary(page)).toContainText("Deadline2 Jan 2030");
+  const step = page.getByRole("listitem").filter({ hasText: "core.condition" });
+  await expect(step.getByText("Waiting", { exact: true })).toBeVisible();
+  await expect(step).toContainText("The next one is due at 2 Jan 2030");
+  await page.getByRole("button", { name: /check/ }).press("Enter");
+  await expect(page.getByLabel("From start")).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+});
+
 for (const width of [360, 768, 1280]) {
   test(`lists and details fit a screen ${width} pixels wide`, async ({ page, request }) => {
     const run = await submit(request, ORDER, { number: "x".repeat(300), total: "y" });

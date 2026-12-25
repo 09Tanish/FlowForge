@@ -15,6 +15,7 @@ from uuid import uuid4
 import pytest
 from engines import Runs
 from httpx import ASGITransport, AsyncClient
+from nodes import TYPES, Outside
 from outages import Gate, OwnRedis
 from processes import STARTED, Cluster
 from sqlalchemy import text
@@ -22,6 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from flowforge_api.config import ApiSettings
 from flowforge_api.main import create_app
+from flowforge_core.builtin import BUILTIN_TYPES
+from flowforge_core.contracts import NodeRegistry
 from flowforge_engine.config import EngineSettings
 from flowforge_shared.database import create_engine
 
@@ -115,6 +118,22 @@ def settings(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> ApiSettings:
     for name, value in stack.environment.items():
         monkeypatch.setenv(name, value)
     return ApiSettings()
+
+
+@pytest.fixture
+def retries_enabled(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Open the switch, and let this process and those of a cluster know the nodes of the tests.
+
+    It has to come before the other fixtures: `usefixtures`.
+    """
+    monkeypatch.setitem(stack.environment, "API_RETRIES_ENABLED", "true")
+    monkeypatch.setitem(stack.environment, "WITH_TEST_NODES", "yes")
+    known = [BUILTIN_TYPES.latest(name) for name in BUILTIN_TYPES.names]
+    types = NodeRegistry([*known, *TYPES])
+    for module in ("flowforge_api.workflows", "flowforge_api.runs", "flowforge_engine.storage"):
+        monkeypatch.setattr(f"{module}.BUILTIN_TYPES", types)
+    for module in ("engines", "losses"):
+        monkeypatch.setattr(f"{module}.BUILTIN_TYPES", types)
 
 
 @pytest.fixture
@@ -249,6 +268,12 @@ async def log(tmp_path: Path) -> AsyncIterator[Path]:
         if process.returncode is None:
             process.kill()
             await process.wait()
+
+
+@pytest.fixture
+def outside(log: Path) -> Outside:
+    """What the nodes of the tests did, also those in processes of their own."""
+    return Outside(log.with_name("outside"))
 
 
 @pytest.fixture

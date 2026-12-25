@@ -1,7 +1,7 @@
 """The workflow formats. Published workflows are kept for good.
 
 Changes follow docs/architecture/workflow-versioning.md. The models of a released format never
-change. Format 2 adds retries and a deadline. The API doesn't accept it yet.
+change. Format 2 adds retries and a deadline. The API accepts it only if it is told to.
 """
 
 from collections.abc import Mapping
@@ -13,6 +13,7 @@ from flowforge_core.json_values import JsonObject, StorableText, parse_strictly
 from flowforge_core.retries import RetryPolicy
 
 SCHEMA_VERSION = 1  # Of a workflow that doesn't say its version.
+SCHEMA_VERSIONS = (1, 2)  # All that read_definition() knows.
 MAX_DEADLINE_SECONDS = 2_592_000  # 30 days.
 MAX_NODES = 10_000
 MAX_EDGES = 50_000

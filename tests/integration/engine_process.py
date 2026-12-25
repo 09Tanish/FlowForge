@@ -6,7 +6,8 @@ the worker to the log. HANDLER_SECONDS says how long it takes, and WITHOUT_PASS_
 a worker that can't execute the node. If its value is "older release", the process knows nothing of
 such a node, so it can't read a workflow that has one. With NOT_REPEATABLE, the contract of the node
 says that it must not be repeated. With FREEZE, the process doesn't end at the
-point but stands still there, once, until it gets SIGCONT.
+point but stands still there, once, until it gets SIGCONT. With
+WITH_TEST_NODES, it also knows the nodes of nodes.py.
 """
 
 import asyncio
@@ -19,11 +20,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from nodes import TYPES, Outside
 from sqlalchemy import Engine, event
 
 from flowforge_core.builtin import BUILTIN_TYPES
 from flowforge_core.contracts import NodeRegistry
-from flowforge_core.planning import StepStarted, StepSucceeded
+from flowforge_core.planning import StepRetryScheduled, StepStarted, StepSucceeded
 from flowforge_engine import storage, stream, worker
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers, Task
@@ -53,19 +55,25 @@ def logged(log: Path, *, die_during: bool = False, seconds: float = 0) -> Handle
             die()
         return {"main": task.inputs["main"]}
 
+    name = os.environ.get("ENGINE_WORKER_NAME", "engine")
+    known = dict(BUILTIN_HANDLERS)
+    if "WITH_TEST_NODES" in os.environ:
+        known |= Outside(log.with_name("outside")).handlers(name)
     if "WITHOUT_PASS_THROUGH" in os.environ:
-        return {kind: handler for kind, handler in BUILTIN_HANDLERS.items() if kind != PASS_THROUGH}
-    return {**BUILTIN_HANDLERS, PASS_THROUGH: run}
+        return {kind: handler for kind, handler in known.items() if kind != PASS_THROUGH}
+    return {**known, PASS_THROUGH: run}
 
 
 def die_at(point: str, node: str) -> None:
     save, handle = runs.save_event, worker.Worker._handle
     keep = storage.Storage.keep
     acknowledge_really = stream.TaskStream.acknowledge
-    kinds: dict[str, type[StepStarted | StepSucceeded]] = {
+    kinds: dict[str, type[StepStarted | StepSucceeded | StepRetryScheduled]] = {
         "before claim": StepStarted,
         "before result": StepSucceeded,
+        "before retry": StepRetryScheduled,
     }
+    after = {"after result": "succeeded", "after retry": "waiting"}
 
     async def save_event(session: Any, plan: Any, saved: Any, happened: Any, **data: Any) -> Any:
         result = await save(session, plan, saved, happened, **data)
@@ -76,6 +84,8 @@ def die_at(point: str, node: str) -> None:
     def executed(_connection: Any, _cursor: Any, statement: str, *_: Any) -> None:
         if point == "while recording" and "SET dispatched_at = clock_timestamp" in statement:
             die()  # The same for the dispatcher.
+        if point == "while waking" and "'step_retry_due'" in statement:
+            die()  # And for the orchestrator, with up to 100 runs.
 
     async def handle_claim(self: worker.Worker, claim: worker.Claim) -> None:
         if point == "after claim" and claim.node == node:
@@ -95,11 +105,11 @@ def die_at(point: str, node: str) -> None:
 
     def keep_state(self: storage.Storage, saved: Any) -> None:
         keep(self, saved)
-        if point == "after result" and saved.execution.steps[node].state == "succeeded":
+        if point in after and saved.execution.steps[node].state == after[point]:
             die()
 
     event.listen(Engine, "after_cursor_execute", executed)
-    vars(worker)["save_event"] = save_event
+    vars(worker)["save_event"] = vars(runs)["save_event"] = save_event
     worker.Worker._handle = handle_claim  # type: ignore[method-assign]
     stream.TaskStream.acknowledge = acknowledge  # type: ignore[method-assign]
     storage.Storage.keep = keep_state  # type: ignore[method-assign]
@@ -109,6 +119,8 @@ if __name__ == "__main__":
     _, chosen, target, path = sys.argv
     configure_logging()
     known = {name: BUILTIN_TYPES.latest(name) for name in BUILTIN_TYPES.names}
+    if "WITH_TEST_NODES" in os.environ:
+        known |= {kind.name: kind for kind in TYPES}
     if os.environ.get("WITHOUT_PASS_THROUGH") == "older release":
         del known[PASS_THROUGH[0]]
     if "NOT_REPEATABLE" in os.environ:

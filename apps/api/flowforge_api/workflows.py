@@ -1,13 +1,14 @@
 """Workflows, their drafts and their published versions. docs/api/workflows.md has examples."""
 
 import asyncio
+from contextlib import suppress
 from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, Path, Request, Response
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import func, insert, select, tuple_, update
+from sqlalchemy import all_, func, insert, literal, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_api.database import transaction
@@ -23,12 +24,17 @@ from flowforge_api.requests import (
     workflow_body,
 )
 from flowforge_core.builtin import BUILTIN_TYPES
-from flowforge_core.definition import SCHEMA_VERSION, WorkflowDefinition
+from flowforge_core.definition import (
+    SCHEMA_VERSION,
+    SCHEMA_VERSIONS,
+    AnyDefinition,
+    is_format_2,
+    read_definition,
+)
 from flowforge_core.issues import IssueCode, ValidationResult
-from flowforge_core.json_values import parse_strictly
 from flowforge_core.serialization import canonical_json, to_document
 from flowforge_core.validation import validate_document, validate_workflow
-from flowforge_shared.tables import Workflow, WorkflowVersion
+from flowforge_shared.tables import Worker, WorkerState, Workflow, WorkflowVersion
 
 # Enough for a workflow with 10,000 nodes. The core limits the number of nodes and edges.
 MAX_WORKFLOW_BYTES = 10 * 1024 * 1024
@@ -53,7 +59,7 @@ class WorkflowSummary(BaseModel):
 
 
 class WorkflowResponse(WorkflowSummary):
-    draft: WorkflowDefinition
+    draft: AnyDefinition
 
 
 class WorkflowPage(BaseModel):
@@ -73,7 +79,7 @@ class VersionSummary(BaseModel):
 
 
 class VersionResponse(VersionSummary):
-    definition: WorkflowDefinition
+    definition: AnyDefinition
 
 
 class PublishResponse(VersionResponse):
@@ -103,7 +109,8 @@ LATEST_VERSION = (
 async def create_workflow(request: Request, response: Response) -> WorkflowResponse:
     document = await read_json_object(request, max_bytes=MAX_WORKFLOW_BYTES)
     workflow_id = uuid4()
-    draft = await _read_draft({"schema_version": SCHEMA_VERSION} | document, workflow_id, version=1)
+    document = {"schema_version": SCHEMA_VERSION} | document
+    draft = await _read_draft(request, document, workflow_id, version=1)
     async with transaction(request) as session:
         workflow = Workflow(id=workflow_id, draft=to_document(draft))
         session.add(workflow)
@@ -163,7 +170,7 @@ async def update_draft(
     async with transaction(request) as session:
         workflow = await _lock_for_change(session, workflow_id, if_match)
         version = workflow.draft["version"]
-        draft = await _read_draft(workflow.draft | changes, workflow_id, version)
+        draft = await _read_draft(request, workflow.draft | changes, workflow_id, version)
         document = to_document(draft)
         # As text, because Python considers 1, 1.0 and true equal.
         if canonical_json(document) != canonical_json(workflow.draft):
@@ -187,6 +194,7 @@ async def publish(
 ) -> PublishResponse:
     async with transaction(request) as session:
         workflow = await _lock_for_change(session, workflow_id, if_match)
+        await check_format_allowed(request, session, workflow.draft)
         definition = await _load(workflow.draft)
         result = await _validate(definition)
         if not result.is_valid:
@@ -272,6 +280,26 @@ async def find_workflow(
     return workflow
 
 
+async def check_format_allowed(
+    request: Request, session: AsyncSession, document: dict[str, Any]
+) -> None:
+    """Refuse to publish or start what uses retries, unless every process can execute it."""
+    if not is_format_2(document):
+        return
+    if not request.app.state.settings.api_retries_enabled:
+        message = "Workflows in format 2 are switched off in this installation."
+        raise ApiError(409, "retries_not_enabled", message)
+    # What counts is the last report, as in GET /operations. Without any worker, none is too old.
+    outdated = select(func.count()).where(
+        Worker.state != WorkerState.OFFLINE,
+        Worker.expires_at >= func.now(),
+        literal(document["schema_version"]) != all_(Worker.schema_versions),
+    )
+    if number := await session.scalar(outdated):
+        message = f"{number} of the workers can't read format 2 yet. Update them first."
+        raise ApiError(409, "workers_outdated", message)
+
+
 def check_not_archived(workflow: Workflow) -> None:
     if workflow.archived_at:
         raise ApiError(409, "workflow_archived", "This workflow is archived.")
@@ -310,25 +338,27 @@ async def _latest_version(session: AsyncSession, workflow_id: UUID) -> int | Non
 
 
 async def _read_draft(
-    document: dict[str, Any], workflow_id: UUID, version: int
-) -> WorkflowDefinition:
+    request: Request, document: dict[str, Any], workflow_id: UUID, version: int
+) -> AnyDefinition:
     """Accept a draft that is well formed, even if it can't run yet. The server numbers it."""
     document = document | {"id": str(workflow_id), "version": version}
-    try:
-        return await _load(document)
-    except ValidationError:
-        result = await asyncio.to_thread(validate_document, document, BUILTIN_TYPES)
+    enabled = request.app.state.settings.api_retries_enabled
+    formats = SCHEMA_VERSIONS if enabled else (SCHEMA_VERSION,)
+    with suppress(ValidationError):
+        if enabled or not is_format_2(document):
+            return await _load(document)
+    result = await asyncio.to_thread(validate_document, document, BUILTIN_TYPES, formats=formats)
     format_codes = (IssueCode.INVALID_FORMAT, IssueCode.UNSUPPORTED_SCHEMA_VERSION)
     issues = [issue for issue in result.issues if issue.code in format_codes]
     raise ApiError(422, "invalid_format", "The workflow isn't well formed.", issues=issues)
 
 
 # In threads, because a large workflow takes long enough to delay other requests.
-async def _load(document: dict[str, Any]) -> WorkflowDefinition:
-    return await asyncio.to_thread(parse_strictly, WorkflowDefinition, document)
+async def _load(document: dict[str, Any]) -> AnyDefinition:
+    return await asyncio.to_thread(read_definition, document)
 
 
-async def _validate(definition: WorkflowDefinition) -> ValidationResult:
+async def _validate(definition: AnyDefinition) -> ValidationResult:
     return await asyncio.to_thread(validate_workflow, definition, BUILTIN_TYPES)
 
 
@@ -337,7 +367,7 @@ def _etag(revision: int) -> str:
 
 
 def _describe(
-    response: Response, workflow: Workflow, draft: WorkflowDefinition, latest_version: int | None
+    response: Response, workflow: Workflow, draft: AnyDefinition, latest_version: int | None
 ) -> WorkflowResponse:
     response.headers["ETag"] = _etag(workflow.revision)
     return WorkflowResponse(

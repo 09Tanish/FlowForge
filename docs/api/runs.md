@@ -35,6 +35,8 @@ curl -i -X POST http://localhost:8000/api/v1/workflows/07cc7517-c933-4bb7-bca3-9
   "created_at": "2026-12-22T22:03:31.103404Z",
   "started_at": null,
   "finished_at": null,
+  "deadline_at": null,
+  "error_code": null,
   "step_counts": { "pending": 2 },
   "input": { "customer": "Ada" }
 }
@@ -57,7 +59,8 @@ each run you want, and **the same one when you repeat a request** because no ans
 
 ## Look at a run
 
-`workflow_name` is the name in the version that is executed. `step_counts` has only states that occur.
+`workflow_name` is the name in the version that is executed. `step_counts` has only states that occur. `deadline_at` is when the run is ended, if its workflow has a
+[deadline](../architecture/retry-scheduling.md#deadlines). `error_code` is `deadline_exceeded` if that happened. It is null if a step was the reason of the failure.
 
 `GET /runs/{id}/steps` lists each step with its last attempt:
 
@@ -70,12 +73,15 @@ each run you want, and **the same one when you repeat a request** because no ans
       "type": "core.map_fields",
       "state": "succeeded",
       "attempt": 1,
+      "retries": 0,
+      "retry_at": null,
       "last_attempt": {
         "attempt": 1,
         "outcome": "succeeded",
         "started_at": "2026-12-22T22:53:25.979688Z",
         "finished_at": "2026-12-22T22:53:25.994311Z",
-        "error": null
+        "error": null,
+        "reason": null
       }
     }
   ],
@@ -84,7 +90,12 @@ each run you want, and **the same one when you repeat a request** because no ans
 ```
 
 `attempt` is 0 and `last_attempt` is null until a step was started. `error` explains an attempt that failed or was
-lost. Its codes are in [error handling](../architecture/error-handling.md#codes).
+lost. Its codes are in [error handling](../architecture/error-handling.md#codes). `reason` says why a failed attempt wasn't followed by another one: see [the
+reasons](../architecture/retry-policy.md#the-decision-step-by-step). It is null for failures from before milestone 2C.2.
+
+A step with a [retry policy](../architecture/retry-policy.md) can also be `waiting`. Then `retry_at` is when it is tried again, `retries` counts the failures that
+were followed by another attempt, and the outcome of the last attempt is `retry_scheduled`. That needs workflows in format 2, which are still [switched
+off](../architecture/phase-2c-readiness.md#the-switch).
 
 `GET /runs/{id}/steps/is_high` adds the data. Here for a step that failed:
 
@@ -95,6 +106,8 @@ lost. Its codes are in [error handling](../architecture/error-handling.md#codes)
   "type": "core.condition",
   "state": "failed",
   "attempt": 1,
+  "retries": 0,
+  "retry_at": null,
   "last_attempt": { "…": "as in attempts" },
   "attempts": [
     {
@@ -106,7 +119,8 @@ lost. Its codes are in [error handling](../architecture/error-handling.md#codes)
         "code": "invalid_input_type",
         "message": "The field 'total' isn't a number, so it can't be compared.",
         "reference": "9977f045-9636-44ee-b1be-d61d9e71a90a"
-      }
+      },
+      "reason": "permanent"
     }
   ],
   "inputs": [
@@ -141,8 +155,8 @@ lost. Its codes are in [error handling](../architecture/error-handling.md#codes)
 }
 ```
 
-[State machines](../architecture/state-machines.md) explains the states. `/openapi.json` also lists the states `waiting` and `reused` and four failure codes for
-services. They belong to milestone 2C.2, and no answer contains them before.
+[State machines](../architecture/state-machines.md) explains the states. The events of retries and deadlines are `step_retry_scheduled`, `step_retry_due` and
+`run_expired`. `/openapi.json` also lists the state `reused`, which belongs to milestone 2C.4. No answer contains it before.
 
 ## Cancel a run
 
@@ -166,6 +180,7 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
 | 409 | `workflow_archived` | An archived workflow gets no new runs |
 | 409 | `run_finished` | A run that has succeeded or failed can't be cancelled |
 | 409 | `idempotency_key_reused` | The key belongs to a different run |
+| 409 | `retries_not_enabled`, `workers_outdated` | The version is in format 2: see [workflows](workflows.md#errors-have-one-shape) |
 | 409 | `version_not_runnable` | The version was valid once, but this release lacks one of its node types |
 | 413 | `content_too_large` | More than 1 MiB, as sent or as stored. `1e15` is stored as `1000000000000000.0`. |
 | 422 | `unprocessable_content` | The key is missing, or a field isn't valid |

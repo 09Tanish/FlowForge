@@ -24,21 +24,23 @@ from flowforge_core.json_values import parse_strictly
 from flowforge_core.planning import (
     CancelRun,
     Decision,
+    Event,
     ExecutionPlan,
     Ignored,
     StartRun,
     StepFailed,
     StepLost,
+    StepRetryScheduled,
     StepStarted,
     StepSucceeded,
     initial_execution,
     plan_execution,
     recover,
 )
+from flowforge_core.retries import FinalReason, Retry
 from flowforge_core.states import ExecutionError, RunState, StepState
 from flowforge_shared import runs
 from flowforge_shared.runs import (
-    Event,
     Failure,
     Lease,
     RunNotFoundError,
@@ -80,7 +82,9 @@ class Saved:
         """What has to be known about an event besides the event itself."""
         if isinstance(event, StepStarted):
             return {"lease": Lease(OWNER, seconds=30)}
-        return {"failure": FAILURE} if isinstance(event, StepFailed) else {}
+        if isinstance(event, StepFailed):
+            return {"failure": FAILURE, "follows": FinalReason.PERMANENT}
+        return {}
 
     async def succeed(self, node: str, attempt: int, outputs: dict[str, Any]) -> Decision:
         return await self.send(StepSucceeded(node, attempt, frozenset(outputs)), outputs)
@@ -203,8 +207,8 @@ async def test_a_failure_while_saving_changes_nothing(
 
     save = vars(runs)["_save_together"]
 
-    async def fail(*args: Any) -> None:
-        await save(*args)
+    async def fail(*args: Any, **of_run: Any) -> None:
+        await save(*args, **of_run)
         raise RuntimeError("after everything was written")
 
     with monkeypatch.context() as patch:
@@ -356,9 +360,16 @@ async def test_events_need_the_data_that_belongs_to_them(run: Saved) -> None:
             (StartRun(), {"lease": Lease(OWNER, 1)}),
             (StepStarted("start", 1), {}),
             (StepFailed("start", 1), {}),
+            (StepFailed("start", 1), {"failure": FAILURE}),
+            (StepRetryScheduled("start", 1), {"failure": FAILURE}),
+            (
+                StepRetryScheduled("start", 1),
+                {"failure": FAILURE, "follows": FinalReason.PERMANENT},
+            ),
+            (StepLost("start", 1), {"follows": Retry(1)}),
             (StepLost("start", 1), {"failure": FAILURE}),
         ):
-            with pytest.raises(ValueError, match="needs a"):
+            with pytest.raises(ValueError, match="nothing else has one"):
                 await record_event(session, run.plan, run.id, event, **data)
 
 
@@ -369,10 +380,10 @@ async def test_a_failure_is_saved_with_its_reason(run: Saved) -> None:
     await run.send(StepStarted("start", 2))
     decision = await run.send(StepFailed("start", 2))
     assert decision.execution.run is RunState.FAILED
-    columns = "attempt, outcome, error_code, error_message, error_reference"
+    columns = "attempt, outcome, error_code, error_message, error_reference, final_reason"
     assert await run.rows("step_attempts", columns) == [
-        (1, "lost", "lease_lost", "The worker was lost before this attempt ended.", None),
-        (2, "failed", "node_failed", "It failed.", FAILURE.reference),
+        (1, "lost", "lease_lost", "The worker was lost before this attempt ended.", None, None),
+        (2, "failed", "node_failed", "It failed.", FAILURE.reference, "permanent"),
     ]
 
 
@@ -415,8 +426,37 @@ async def test_an_unknown_run(run: Saved) -> None:
             "INSERT INTO runs SELECT gen_random_uuid(), workflow_id, workflow_version, state, input, idempotency_key FROM runs WHERE id = :run",
             "uq_runs_workflow_id",
         ),
-        ("UPDATE steps SET state = 'waiting' WHERE run_id = :run", "ck_steps_state"),
+        ("UPDATE steps SET state = 'reused' WHERE run_id = :run", "ck_steps_state"),
         ("UPDATE steps SET attempt = -1 WHERE run_id = :run", "ck_steps_attempt"),
+        ("UPDATE steps SET retries = 2 WHERE run_id = :run", "ck_steps_retries"),
+        ("UPDATE steps SET retries = -1 WHERE run_id = :run", "ck_steps_retries"),
+        ("UPDATE steps SET state = 'waiting' WHERE run_id = :run", "ck_steps_retry_at"),
+        ("UPDATE steps SET retry_at = now() WHERE run_id = :run", "ck_steps_retry_at"),
+        (
+            "UPDATE runs SET parked = true, state = 'cancelled', finished_at = now() WHERE id = :run",
+            "ck_runs_parked",
+        ),
+        ("UPDATE runs SET error_code = 'deadline_exceeded' WHERE id = :run", "ck_runs_error_code"),
+        (
+            "UPDATE runs SET error_code = 'other', state = 'failed', finished_at = now() WHERE id = :run",
+            "ck_runs_error_code",
+        ),
+        (
+            "UPDATE step_attempts SET final_reason = 'permanent' WHERE run_id = :run",
+            "ck_step_attempts_final_reason",
+        ),
+        (
+            "UPDATE step_attempts SET outcome = 'retry_scheduled', finished_at = now(), error_code = 'timeout', error_message = 'x', final_reason = 'permanent' WHERE run_id = :run",
+            "ck_step_attempts_final_reason",
+        ),
+        (
+            "UPDATE step_attempts SET outcome = 'failed', finished_at = now(), error_code = 'timeout', error_message = 'x', final_reason = 'other' WHERE run_id = :run",
+            "ck_step_attempts_final_reason",
+        ),
+        (
+            "UPDATE step_attempts SET outcome = 'retry_scheduled', finished_at = now() WHERE run_id = :run",
+            "ck_step_attempts_error",
+        ),
         ("INSERT INTO steps VALUES (gen_random_uuid(), 'x', 'pending')", "fk_steps_run_id_runs"),
         (
             "INSERT INTO step_attempts VALUES (:run, 'ghost', 1, NULL, now(), NULL, :run, now())",

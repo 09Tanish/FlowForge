@@ -5,14 +5,14 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 2, distributed execution. Milestone 2C.1, the rules for retries, is in review
+## Current phase: 2, distributed execution. Milestone 2C.2, the execution of retries, is in review
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
-The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1 is built in the core
-only: `docs/reviews/phase-2c1-verification.md`. **Don't start 2C.2, 2C.3, 2C.4, 2D or 2E before the owner approves that milestone.** So format 2 stays
-refused outside the core, and there are no migration 0005, automatic retries, deadlines, failure list, recovery runs, metrics endpoint, dashboard or
-scheduler yet. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
+The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1, the rules
+in the core, is accepted. 2C.2 executes them: `docs/reviews/phase-2c2-verification.md`. **Don't start 2C.3, 2C.4, 2D or 2E before the owner approves that
+milestone.** So there are no failure list, reviews, recovery runs, metrics endpoint, dashboard or scheduler yet. **`API_RETRIES_ENABLED` stays `false` by
+default** until the owner accepts 2C as a whole. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 
 **Phase approval policy**
@@ -83,10 +83,13 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - A request uses one `transaction(request)` and answers after it. Lock the workflow or run before deciding about
   it. Read bodies with `read_json_object`, never without a limit.
 - Contents of workflows, inputs and outputs are never logged.
-- Never change the state of a run or step except through `save_event`, `cancel_run` or `recover_run`: see
+- Never change the state of a run or step except through the functions of `runs.py` in `packages/shared` (`save_event`, `save_failure`, `cancel_run`,
+  `expire_run`, `wake_runs`, `recover_run`, `correct_parked`): see
   `docs/architecture/transaction-boundaries.md`.
 - Never execute a node inside a transaction, or before its `StepStarted` is committed. Lock the run before its steps and
   attempts. Change a run only together with an event, because the engine recognises changes by the last event.
+- Only `wake_runs` locks several runs in one transaction, and only with `SKIP LOCKED`. Nobody waits for a lock while holding another run.
+- `runs.parked` says that a run only waits for a retry. Whatever makes a step waiting or ends the waiting saves it in the same statement.
 - Whoever has to do something that is due queues for the run, with `lock_timeout` and holding nothing else, and looks again with the lock. `SKIP LOCKED` alone
   never reaches a busy run: see `docs/architecture/transaction-boundaries.md#when-a-run-is-always-in-use`.
 - Only the dispatcher sends steps, and only it creates the stream or the group. Never send inside a transaction, or before the
@@ -104,7 +107,9 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - A node handler raises `NodeError` with a stable code and no data in the message. Its contract in the core says honestly whether it is `repeatable`,
   and lists the failures it reports. Neither the handler nor a workflow can say something else.
 - What a failure means is decided in `FAILURE_RULES`, `decide_failure` and `decide_loss` only. The caller passes times and random numbers.
-- The core knows more states, events and codes than the tables. Extend `STEP_STATES`, `ERROR_CODES` and `Event` in `packages/shared` only with a migration.
+- A new state, outcome, event, code or reason needs a migration: the tables check them. The core also knows the state `reused`, which the tables don't accept
+  before 2C.4.
+- The API saves, publishes and starts format 2 only through `check_format_allowed` and `_read_draft`, which ask the switch and the registry.
 - Format 1 must behave as in the accepted release: `packages/core/tests/compatibility.py` compares them.
 - Every schema change is a migration with a working downgrade. Never edit a merged migration.
 - The interface never shows invented data, and says so when something isn't built.

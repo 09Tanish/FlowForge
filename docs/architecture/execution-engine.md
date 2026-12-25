@@ -23,7 +23,7 @@ flowchart LR
     worker --> threads
   end
   leadership ---|"advisory lock"| pg
-  orchestrator -->|"start runs"| pg
+  orchestrator -->|"start runs, wake retries, end at deadlines"| pg
   recovery -->|"end lost attempts"| pg
   dispatcher -->|"find ready steps"| pg
   dispatcher -->|"send"| redis[("Redis")]
@@ -41,8 +41,8 @@ flowchart LR
 | Part | Role | Job | File |
 | --- | --- | --- | --- |
 | Leadership | Orchestrator | Makes sure that [one is active](dispatcher-ownership.md) | `leadership.py` |
-| Orchestrator | Orchestrator | Checks unfinished runs once after it became active. Starts pending runs. | `orchestrator.py` |
-| Recovery | Orchestrator | Ends attempts whose lease is over, also in [runs that are always in use](crash-recovery.md#when-a-lost-attempt-is-noticed). It may have to wait for a run, so it is a loop of its own. | `orchestrator.py` |
+| Orchestrator | Orchestrator | Checks unfinished runs once after it became active. Starts pending runs. Makes steps ready whose [retry is due](retry-scheduling.md#making-steps-ready), and ends runs at their deadline. | `orchestrator.py` |
+| Recovery | Orchestrator | Ends attempts whose lease is over, also in [runs that are always in use](crash-recovery.md#when-a-lost-attempt-is-noticed). Does the same for due retries and deadlines of such runs. It may have to wait for a run, so it is a loop of its own. | `orchestrator.py` |
 | Dispatcher, listener | Orchestrator | [Sends](dispatch-reconciliation.md) ready steps to Redis, and again if nobody claims them. Listens for signals of workers. | `dispatcher.py` |
 | Worker | Worker | Receives messages, [claims](task-claiming.md) the steps, [executes](node-execution.md) them, saves the result | `worker.py` |
 | Renewal | Worker | Extends the [leases](execution-leases.md) of the steps in progress | `worker.py` |
@@ -105,6 +105,10 @@ A loop repeats its work at once while there is some, and otherwise waits `ENGINE
 [signal](distributed-workers.md#the-way-of-one-step) if it is in another process. The worker's pause is the waiting for messages, and the end of a step
 wakes it early. After an error the pause doubles, up to 5 seconds. So idle processes ask PostgreSQL and Redis a few times each second, whatever is
 stored there.
+
+All loops of a process share one thread, so whatever stops it stops all of them, in the middle of a transaction too. Python's search for unused objects did that for
+about 0.1 s each time. `gc.freeze()` at the start excludes everything that was loaded by then, and 0.01 s are left: see the
+[measurement](../benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment).
 
 ## The cache
 
@@ -190,4 +194,5 @@ have the same values, except for the role, the name and the number of places.
 - Without Redis no new step starts: see [0009](../decisions/0009-redis-delivery.md).
 - One run executes at most about 120 steps per second on the [measured](../benchmarks/phase-2b.md) machine, however many workers there are, because each step changes the run twice under its lock. Several runs
   are faster together: see the [benchmark](../benchmarks/phase-2b.md).
-- A failed step isn't retried. Only lost attempts are repeated. Retries are [planned](retry-policy.md) for milestone 2C.
+- A failed step is only retried if its node has a [retry policy](retry-policy.md). That needs format 2, which is still [switched
+  off](phase-2c-readiness.md#the-switch). Lost attempts are always repeated, if that can't do harm.

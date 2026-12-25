@@ -70,6 +70,10 @@ function BackLink() {
   );
 }
 
+const RUN_ERRORS: Record<string, string> = {
+  deadline_exceeded: "It wasn't finished at its deadline, so it was ended.",
+};
+
 function Summary({ run }: { run: Run }) {
   const facts = [
     ["Execution ID", run.id],
@@ -81,12 +85,21 @@ function Summary({ run }: { run: Run }) {
       "Duration",
       run.started_at && run.finished_at ? formatDuration(run.started_at, run.finished_at) : "–",
     ],
+    ...(run.deadline_at ? [["Deadline", formatDate(run.deadline_at)]] : []),
     ["Steps", describeCounts(run.step_counts)],
   ];
   return (
     <section aria-label="Summary" className="bg-surface border-line rounded-lg border p-4">
       <div role="status">
         <RunStateLabel state={run.state} />
+        {run.error_code && (
+          <p className="mt-1 text-sm">
+            {RUN_ERRORS[run.error_code] ?? "The execution failed."}{" "}
+            <span className="text-muted">
+              Code: <span className="font-mono">{run.error_code}</span>
+            </span>
+          </p>
+        )}
       </div>
       <dl className="mt-3 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
         {facts.map(([name, value]) => (
@@ -196,7 +209,13 @@ function StepRow({ id, step }: { id: string; step: Step }) {
       {step.state === "skipped" && (
         <p className="text-muted mt-2 text-sm">The execution took a different path.</p>
       )}
-      {last?.error && <Failure error={last.error} />}
+      {step.retry_at && (
+        <p className="mt-2 text-sm">
+          The last attempt failed. The next one is due at{" "}
+          <time dateTime={step.retry_at}>{formatDate(step.retry_at)}</time>.
+        </p>
+      )}
+      {last?.error && <Failure error={last.error} reason={last.reason} />}
       {open && (
         <div id={details} className="mt-4">
           {/* A change of the step loads its data again. */}
@@ -207,10 +226,30 @@ function StepRow({ id, step }: { id: string; step: Step }) {
   );
 }
 
-function Failure({ error }: { error: NonNullable<Attempt["error"]> }) {
+/** Why there is no other attempt. */
+const REASONS: Record<string, string> = {
+  permanent: "This kind of failure isn't tried again.",
+  outcome_unknown:
+    "Nobody knows whether the step has already had an effect, so it isn't tried again.",
+  not_in_policy: "The workflow has no retries for this failure.",
+  retries_exhausted: "All of its retries are used up.",
+  time_exhausted: "The time for its retries is over.",
+  losses_exhausted: "Its workers stopped too often.",
+  run_already_failed: "The execution had already failed.",
+};
+
+function Failure({
+  error,
+  reason,
+}: {
+  error: NonNullable<Attempt["error"]>;
+  reason: string | null;
+}) {
   return (
     <div className="border-bad mt-3 border-l-2 pl-3 text-sm">
-      <p>{error.message}</p>
+      <p>
+        {error.message} {reason && (REASONS[reason] ?? `Not tried again: ${reason}.`)}
+      </p>
       <p className="text-muted mt-0.5 [overflow-wrap:anywhere]">
         Code: <span className="font-mono">{error.code}</span>
         {error.reference && (
@@ -224,6 +263,15 @@ function Failure({ error }: { error: NonNullable<Attempt["error"]> }) {
     </div>
   );
 }
+
+const OUTCOMES: Record<NonNullable<Attempt["outcome"]> | "running", string> = {
+  running: "running",
+  succeeded: "succeeded",
+  failed: "failed",
+  retry_scheduled: "failed, with a retry",
+  lost: "lost",
+  cancelled: "cancelled",
+};
 
 function StepData({ id, node }: { id: string; node: string }) {
   const polled = usePolling(
@@ -267,7 +315,7 @@ function StepData({ id, node }: { id: string; node: string }) {
               <ul className="mt-1 grid gap-1 text-sm">
                 {step.attempts.map((attempt) => (
                   <li key={attempt.attempt}>
-                    {attempt.attempt}: {attempt.outcome ?? "running"},{" "}
+                    {attempt.attempt}: {OUTCOMES[attempt.outcome ?? "running"]},{" "}
                     <span className="text-muted">
                       started {formatTime(attempt.started_at)}
                       {attempt.error && `. ${attempt.error.message}`}
@@ -309,9 +357,12 @@ const EVENTS: Record<string, string> = {
   run_started: "Execution started",
   run_recovered: "Execution completed after a restart",
   run_cancelled: "Execution cancelled",
+  run_expired: "Execution ended at its deadline",
   step_started: "started",
   step_succeeded: "succeeded",
   step_failed: "failed",
+  step_retry_scheduled: "failed, and waits for a retry",
+  step_retry_due: "waited long enough and is ready again",
   step_lost: "was lost, because its worker stopped",
 };
 

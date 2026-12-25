@@ -5,7 +5,7 @@
 | Web | Implemented, read only | Shows workflows and runs with data from the API | Reach PostgreSQL or Redis |
 | API | Implemented | Validates requests, manages workflows, publishes versions, accepts, shows and cancels runs | Execute steps or decide what runs next |
 | Migration job | Implemented | Upgrades the schema once, before the API starts | Run alongside requests |
-| Orchestrator | Implemented, a process. [One is active.](dispatcher-ownership.md) | Starts runs, gives up attempts of workers that disappeared, marks silent workers | Execute steps |
+| Orchestrator | Implemented, a process. [One is active.](dispatcher-ownership.md) | Starts runs, wakes steps whose retry is due, ends runs at their deadline, gives up attempts of workers that disappeared, marks silent workers | Execute steps |
 | Dispatcher | Implemented, in the orchestrator's process | Sends ready steps to Redis, and sends them again if nobody claims them. Limits the backlog and shares it fairly. | Decide which steps are ready |
 | Worker | Implemented, [any number of processes](distributed-workers.md) | Receives messages, claims the steps in PostgreSQL, executes them, records the results and reports how it is doing | Contain rules about what follows. The core decides that. |
 | Scheduler | Planned, milestone 2E | Creates runs at their scheduled time | Execute or order steps |

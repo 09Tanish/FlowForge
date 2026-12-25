@@ -24,11 +24,13 @@ router = APIRouter(tags=["operations"])
 class RunNumbers(BaseModel):
     pending: int
     running: int
+    parked: int = Field(description="Of the running ones: those that only wait for a retry")
 
 
 class StepNumbers(BaseModel):
     waiting: int = Field(description="Ready, but no worker has claimed them yet")
     oldest_waiting_seconds: float | None
+    waiting_for_retry: int = Field(description="Failed, and tried again at a certain time")
     active_leases: int = Field(description="Attempts that a worker is executing")
     expired_leases: int = Field(description="Attempts whose worker is gone, before the recovery")
     recovered_last_day: int = Field(description="Attempts that were lost and started again")
@@ -85,9 +87,11 @@ NUMBERS = text("""
             AND (classid::bigint << 32) + objid::bigint = :leader AND objsubid = 1
         ) AS orchestrator_active,
         (SELECT count(*) FROM runs WHERE state = 'pending') AS pending,
-        (SELECT count(*) FROM runs WHERE state = 'running') AS running,
+        running.runs AS running,
+        running.parked AS parked,
         waiting.steps AS waiting,
         extract(epoch FROM now() - waiting.since)::float AS oldest_waiting_seconds,
+        (SELECT count(*) FROM steps WHERE state = 'waiting') AS waiting_for_retry,
         leases.active AS active_leases,
         leases.expired AS expired_leases,
         (
@@ -95,6 +99,10 @@ NUMBERS = text("""
             WHERE outcome = 'lost' AND finished_at > now() - interval '1 day'
         ) AS recovered_last_day
     FROM
+        (
+            SELECT count(*) AS runs, count(*) FILTER (WHERE parked) AS parked
+            FROM runs WHERE state = 'running'
+        ) AS running,
         (SELECT count(*) AS steps, min(ready_at) AS since FROM steps WHERE state = 'ready')
             AS waiting,
         (

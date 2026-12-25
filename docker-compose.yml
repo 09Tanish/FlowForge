@@ -17,6 +17,7 @@ x-redis-environment: &redis-environment
 x-api-environment: &api-environment
   <<: [*common-environment, *redis-environment]
   CORS_ORIGINS: ${CORS_ORIGINS:-}
+  API_RETRIES_ENABLED: ${API_RETRIES_ENABLED:-false}
 
 x-engine-environment: &engine-environment
   <<: [*common-environment, *redis-environment]

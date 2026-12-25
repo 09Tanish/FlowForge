@@ -1,0 +1,24 @@
+# Only for retry.py. Paths start at the folder of docker-compose.yml.
+x-demo: &demo
+  - ./tests/demos/unreliable.py:/demo/unreliable.py:ro
+
+services:
+  api:
+    command: ["python", "/demo/unreliable.py", "api"]
+    volumes: *demo
+  orchestrator:
+    command: ["python", "/demo/unreliable.py", "engine"]
+    volumes: *demo
+  worker:
+    command: ["python", "/demo/unreliable.py", "engine"]
+    volumes: *demo
+  # Outside FlowForge. It uses this image only because it has Python.
+  service:
+    image: ${COMPOSE_PROJECT_NAME}-engine
+    command: ["python", "/demo/unreliable.py", "service"]
+    volumes: *demo
+    stop_grace_period: 1s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:9000')"]
+      interval: 1s
+      start_period: 10s

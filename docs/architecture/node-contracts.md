@@ -72,7 +72,8 @@ effect on. Validation warns if a policy names none of them.
 | `core.condition` | `invalid_input_type`, `missing_input` | `timeout`, `node_failed` |
 | `core.merge` | `input_too_large`, `output_too_large` | `timeout`, `node_failed` |
 
-No built-in type can have a temporary failure of a service, because none uses one.
+No built-in type can have a temporary failure of a service, because none uses one. `demo.call` in `tests/demos/unreliable.py` does, and exists only for the
+[demonstration](../demonstrations/phase-2c2.md).
 
 ## Adding or changing a type
 

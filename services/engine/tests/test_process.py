@@ -1,5 +1,7 @@
 import asyncio
+import gc
 import os
+import signal
 import time
 from pathlib import Path
 
@@ -7,7 +9,7 @@ import pytest
 
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.healthcheck import MAX_AGE_SECONDS, is_healthy
-from flowforge_engine.main import run_engine
+from flowforge_engine.main import run_engine, run_until_signal
 from flowforge_engine.storage import Cache
 
 
@@ -91,3 +93,18 @@ async def test_without_a_database_the_engine_waits_and_can_be_stopped(
     assert caplog.text.count("PostgreSQL did not answer") == 2
     assert caplog.text.count("Redis did not answer") == 1
     assert "hidden-password" not in caplog.text
+
+
+async def test_what_was_loaded_at_the_start_is_not_looked_through_again(
+    settings: EngineSettings,
+) -> None:
+    before = gc.get_freeze_count()
+    running = asyncio.create_task(run_until_signal(settings))
+    try:
+        await asyncio.sleep(0.1)
+        assert gc.get_freeze_count() > before + 10_000
+        os.kill(os.getpid(), signal.SIGTERM)
+        async with asyncio.timeout(5):
+            await running
+    finally:
+        gc.unfreeze()

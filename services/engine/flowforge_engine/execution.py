@@ -23,6 +23,7 @@ def execute_node(  # noqa: PLR0913 - each is a different part of the work
     received: Mapping[str, list[Any]],
     *,
     run_input: Any,
+    operation: str,
     max_bytes: int,
 ) -> Mapping[str, Any]:
     """Return the data for each output port that the node used.
@@ -46,7 +47,7 @@ def execute_node(  # noqa: PLR0913 - each is a different part of the work
             message = f"Nothing arrived at the input {port.name!r}."
             raise NodeError(FailureCode.MISSING_INPUT, message)
 
-    outputs = handler(Task(settings, inputs, run_input))
+    outputs = handler(Task(settings, inputs, run_input, operation))
     for name, value in outputs.items():
         _check_output(contract, name, value, max_bytes)
     return outputs

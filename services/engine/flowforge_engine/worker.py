@@ -13,6 +13,7 @@ from concurrent.futures import Future
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
+from random import random
 from threading import Thread
 from time import monotonic
 from typing import Any
@@ -25,11 +26,11 @@ from flowforge_core.definition import Edge
 from flowforge_core.failures import FailureCode, NodeError
 from flowforge_core.planning import (
     ExecutionPlan,
-    StepFailed,
     StepStarted,
     StepSucceeded,
     active_inputs,
 )
+from flowforge_core.retries import FinalReason, Retry
 from flowforge_core.states import RunState, StepState
 from flowforge_engine import registry
 from flowforge_engine.execution import execute_node
@@ -46,6 +47,7 @@ from flowforge_shared.runs import (
     load_locked_run,
     lock_run,
     save_event,
+    save_failure,
 )
 from flowforge_shared.tables import Run, Step, StepAttempt, StepOutput
 
@@ -65,6 +67,11 @@ class Claim:
     @property
     def key(self) -> tuple[UUID, str, int]:
         return self.run_id, self.node, self.attempt
+
+    @property
+    def operation(self) -> str:
+        """The identity of what the node does, for services outside. Not that of the attempt."""
+        return f"{self.run_id}/{self.node}"
 
     @property
     def about(self) -> dict[str, object]:
@@ -377,6 +384,7 @@ class Worker:
                     self.handlers,
                     received,
                     run_input=run_input,
+                    operation=claim.operation,
                     max_bytes=settings.engine_max_data_bytes,
                 )
                 outputs = await self._run_in_thread(claim, work)
@@ -434,17 +442,25 @@ class Worker:
         self, claim: Claim, outputs: Mapping[str, Any], failure: Failure | None
     ) -> None:
         """Save the result, the end of the attempt and everything that follows, all together."""
-        event = (
-            StepFailed(claim.node, claim.attempt)
-            if failure
-            else StepSucceeded(claim.node, claim.attempt, frozenset(outputs))
-        )
+        follows: Retry | FinalReason | None = None
         async with self.storage.transaction() as session:
             saved = await lock_run(session, claim.run_id, self.storage.states.get, claim.plan)
-            decision, saved = await save_event(
-                session, claim.plan, saved, event, outputs=outputs, failure=failure
-            )
+            if failure:
+                step = (claim.node, claim.attempt)
+                # A new random number for each try to save it. Only the one that is saved counts.
+                chance = random()  # noqa: S311 - it spreads retries, and isn't a secret
+                decision, saved, follows = await save_failure(
+                    session, claim.plan, saved, step, failure, chance=chance
+                )
+            else:
+                event = StepSucceeded(claim.node, claim.attempt, frozenset(outputs))
+                decision, saved = await save_event(
+                    session, claim.plan, saved, event, outputs=outputs
+                )
             self.storage.keep_when_committed(session, saved)
+        if failure and isinstance(follows, Retry):
+            about = claim.about | {"delay_seconds": round(follows.delay_seconds, 3)}
+            self.storage.monitor.report(Happened.RETRY_SCHEDULED, failure.code, about)
         if decision.ready:
             self.storage.dispatch.set()
         if decision.ignored:

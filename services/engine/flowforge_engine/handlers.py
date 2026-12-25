@@ -22,6 +22,9 @@ class Task:
     settings: Any  # The settings model of the node type.
     inputs: Mapping[str, Any]  # By port. A port that accepts several connections has a list.
     run_input: Any
+    # The same for every attempt, so that a service can recognise a repetition. That is all it does:
+    # it never proves that something outside FlowForge happened, or that it happened once.
+    operation: str
 
 
 Handler = Callable[[Task], Mapping[str, Any]]

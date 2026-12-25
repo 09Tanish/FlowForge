@@ -161,10 +161,12 @@ repeated.
 | 400 | `invalid_json` | Not JSON, or a key appears twice |
 | 404 | `workflow_not_found`, `version_not_found` | |
 | 409 | `workflow_archived` | An archived workflow doesn't change |
+| 409 | `retries_not_enabled` | A draft in [format 2](../architecture/workflow-definition.md#format-2) can't be published while [the switch](../architecture/phase-2c-readiness.md#the-switch) is closed |
+| 409 | `workers_outdated` | The same while it is open, but a worker can't read format 2 yet. Update the workers first. |
 | 412 | `revision_outdated` | Read the workflow again |
 | 413 | `content_too_large` | More than 10 MiB |
 | 415 | `unsupported_media_type` | The body isn't `application/json` |
-| 422 | `invalid_format` | The draft isn't well formed, so it wasn't saved |
+| 422 | `invalid_format` | The draft isn't well formed, so it wasn't saved. Format 2 is refused like this while the switch is closed. |
 | 422 | `invalid_workflow` | The draft has errors, so it wasn't published |
 | 422 | `unprocessable_content` | A parameter or header isn't valid |
 | 428 | `revision_required` | `If-Match` is missing |

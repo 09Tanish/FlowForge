@@ -49,15 +49,17 @@ step might have run, but the run ended first.
 
 ## Failure
 
+This is about a failure for good. With a [retry policy](retry-policy.md), a temporary one only makes the step wait, and everything else goes on.
+
 1. The step becomes `failed`.
-2. Every pending or ready step becomes `cancelled`, also on branches that don't depend on the failed one.
+2. Every pending, ready or waiting step becomes `cancelled`, also on branches that don't depend on the failed one.
 3. Steps that are running may finish, and their results are kept.
 4. When the last one has ended, the run becomes `failed`.
 
 If a running step loses its worker after a failure, it is cancelled and not started again.
 
-Not available yet: retries, whose [rules](retry-state-machine.md) exist in the core only, and continuing after an error. Continuing can become an
-additional output port, so the format doesn't have to change.
+Not available yet: continuing after an error. It can become an additional output port, so the format doesn't have to change. Retries are built, but [switched
+off](phase-2c-readiness.md#the-switch).
 
 ## Attempts and outside effects
 

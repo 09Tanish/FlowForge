@@ -1,7 +1,8 @@
 # Failed runs, reviews and recovery
 
-**Nothing on this page can be used yet.** Milestone 2C.1 built the rules of [recovery runs](#recovery-runs) in `recovery.py` in the core. Saving
-them, the API, the list and the reviews don't exist. Today a failed run can be read like any other, and nothing continues it: see [failure
+**Nothing on this page can be used yet**, except the reason why there was no further attempt: it is saved and shown since 2C.2. Milestone 2C.1 built the
+rules of [recovery runs](#recovery-runs) in `recovery.py` in the core. Saving them, the API, the list and the reviews don't exist. Today a failed run can be
+read like any other, and nothing continues it: see [failure
 semantics](failure-semantics.md). The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-9 and R-10.
 
@@ -9,7 +10,7 @@ A **dead letter** is work that nobody will try again automatically, so a person 
 
 ## Where everything is
 
-There is no second place for failures (P2-4). Two things are missing today: the reason why there was no further attempt, and what people did about it.
+There is no second place for failures (P2-4). One thing is missing today: what people did about it. The reason why there was no further attempt came with 2C.2.
 
 | Needed | Where | New |
 | --- | --- | --- |
@@ -89,7 +90,7 @@ A run is found if **one** of its failed steps fits. What is still to do is `GET 
 
 - `error_code` belongs to the run, and is `deadline_exceeded` or null.
 - `failed_steps` has the first 20. `failed_step_count` is the real number.
-- **`reason` is null for runs that failed before 2C.** It wasn't saved then, and isn't guessed now.
+- **`reason` is null for runs that failed before 2C.2.** It wasn't saved then, and isn't guessed now.
 
 ### Look at one
 

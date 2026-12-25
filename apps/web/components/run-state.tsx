@@ -6,6 +6,7 @@ import {
   CircleX,
   LoaderCircle,
   SkipForward,
+  Timer,
 } from "lucide-react";
 import type { StepState } from "@/lib/api";
 
@@ -13,6 +14,7 @@ const LOOK = {
   pending: { Icon: CircleDashed, word: "Pending", color: "text-muted" },
   ready: { Icon: CircleDot, word: "Ready", color: "text-wait" },
   running: { Icon: LoaderCircle, word: "Running", color: "text-wait" },
+  waiting: { Icon: Timer, word: "Waiting", color: "text-wait" },
   succeeded: { Icon: CircleCheck, word: "Succeeded", color: "text-ok" },
   failed: { Icon: CircleX, word: "Failed", color: "text-bad" },
   cancelled: { Icon: Ban, word: "Cancelled", color: "text-muted" },
@@ -37,6 +39,7 @@ const ORDER: StepState[] = [
   "failed",
   "running",
   "ready",
+  "waiting",
   "pending",
   "skipped",
   "cancelled",

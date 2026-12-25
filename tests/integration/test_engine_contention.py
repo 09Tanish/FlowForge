@@ -6,17 +6,28 @@ those in the queue in the order of their arrival, and to nobody who only looks w
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
 import pytest
-from engines import Parts, Runs, chain, expire, fan_out, give_effects, running
+from engines import (
+    QUEUE,
+    Parts,
+    Runs,
+    chain,
+    expire,
+    fan_out,
+    give_effects,
+    queued,
+    running,
+    using,
+)
 from losses import Losses
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_core.planning import StepLost, StepStarted
 from flowforge_engine.config import EngineSettings
@@ -26,11 +37,6 @@ from flowforge_shared.runs import Lease, lock_run, save_event
 
 pytestmark = pytest.mark.usefixtures("nothing_remains")
 
-LOCK = text("SELECT 1 FROM runs WHERE id = :id FOR UPDATE")
-QUEUE = """
-    SELECT count(*) FROM pg_stat_activity
-    WHERE datname = current_database() AND wait_event_type = 'Lock'
-"""
 ENGINE = "flowforge-orchestrator"  # What its connections are called.
 IN_TRANSACTION = """
     SELECT count(*) FROM pg_stat_activity
@@ -54,26 +60,6 @@ def patient(engine_settings: EngineSettings) -> EngineSettings:
 def impatient(engine_settings: EngineSettings) -> EngineSettings:
     """It queues for 0.2 seconds, and then for 0.5."""
     return engine_settings.model_copy(update={"database_timeout_seconds": 2})
-
-
-@asynccontextmanager
-async def using(runs: Runs, run_id: str) -> AsyncIterator[AsyncConnection]:
-    """Hold the lock on a run, as a worker does that saves something."""
-    async with runs.database.begin() as connection:
-        await connection.execute(LOCK, {"id": UUID(run_id)})
-        yield connection
-
-
-async def queued[T](runs: Runs, action: Coroutine[Any, Any, T], place: int = 1) -> asyncio.Task[T]:
-    """Begin something, and return when PostgreSQL has put it into the queue for the lock."""
-    task = asyncio.create_task(action)
-
-    async def is_waiting() -> bool:
-        return task.done() or await runs.rows(QUEUE) == [(place,)]
-
-    await runs.wait(is_waiting, 9)
-    assert not task.done(), "it didn't wait for its turn"
-    return task
 
 
 async def lost_one(
