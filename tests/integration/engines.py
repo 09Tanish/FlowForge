@@ -4,6 +4,8 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime
+from itertools import pairwise
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -154,8 +156,9 @@ class Runs:
 
         events = await pages(self.api, f"/runs/{run_id}/events", limit=100)
         assert [event["sequence"] for event in events] == list(range(1, len(events) + 1))
-        times = [event["occurred_at"] for event in events]
-        assert times == sorted(times)
+        # Not as text: a time without a fraction of a second has none in the answer.
+        times = [datetime.fromisoformat(event["occurred_at"]) for event in events]
+        assert [pair for pair in pairwise(times) if pair[0] > pair[1]] == []
         succeeded: set[str] = set()
         open_attempts: set[tuple[str, int]] = set()
         for event in events:
