@@ -130,6 +130,8 @@ jobs:
           tests/integration/test_engine_resources.py
       - name: Recover steps of a run that is always in use
         run: uv run pytest tests/integration/test_engine_contention.py -v
+      - name: Retries and deadlines
+        run: uv run pytest tests/integration/test_engine_retries.py -v
       - name: Kill and restart the containers
         run: uv run pytest tests/integration/test_engine_container.py -v
       - name: Demonstrations
@@ -184,12 +186,16 @@ jobs:
         run: uv run pytest tests/integration/test_distributed_contention.py -v
       - name: Stop workers, also during outages
         run: uv run pytest tests/integration/test_worker_shutdown.py -v
+      - name: Retries with several workers, crashes and outages
+        run: uv run pytest tests/integration/test_distributed_retries.py -v
       - name: Registry and operations
         run: uv run pytest tests/integration/test_worker_registry.py -v
       - name: Scale, restart and kill the containers
         run: uv run pytest tests/integration/test_distributed_container.py -v
       - name: Demonstrations
         run: uv run python tests/demos/distribute.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Demonstrations of retries, with the switch open
+        run: uv run python tests/demos/retry.py >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

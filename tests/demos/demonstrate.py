@@ -119,7 +119,7 @@ def timeline(run_id: str, *, most: int = 40) -> list[Any]:
             print(f"... {len(events) - 8} more events ...")
             continue
         about = f"{event['node_id']}, attempt {event['attempt']}" if event["node_id"] else ""
-        print(f"{event['occurred_at'][11:23]}  {event['type']:<15} {about}".rstrip())
+        print(f"{event['occurred_at'][11:23]}  {event['type']:<20} {about}".rstrip())
     print("```\n")
     return events
 
