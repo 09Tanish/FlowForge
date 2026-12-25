@@ -387,7 +387,7 @@ The dialog sends the steps that are in doubt instead of those that were ticked. 
 | 93 breakages | PASS, 92 noticed and one explained |
 | [T-1 to T-28](../acceptance/phase-2c-acceptance.md) | PASS |
 | Links between the documents | PASS |
-| CI for this branch | See the pull request |
+| CI for this branch | See [PR 16](https://github.com/09Tanish/FlowForge/pull/16) |
 | The demonstrations of earlier phases on this machine | NOT RUN: CI repeats them for every change |
 | Screen readers, other browsers than Chromium, several machines, Windows and Docker Desktop | NOT RUN: none is available |
 | Anything BLOCKED | Nothing |

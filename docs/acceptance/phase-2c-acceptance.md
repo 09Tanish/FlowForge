@@ -1,6 +1,6 @@
 # Phase 2C acceptance
 
-**Status: awaiting owner approval.** Milestones 2C.1, 2C.2 and 2C.3 are accepted. This record is about 2C.4 and 2C as a whole. It was written on 2026-12-25 in the pull request of 2C.4, so it can't
+**Status: awaiting owner approval.** Milestones 2C.1, 2C.2 and 2C.3 are accepted. This record is about 2C.4 and 2C as a whole. It was written on 2026-12-25 in [PR 16](https://github.com/09Tanish/FlowForge/pull/16), so it can't
 contain its own commit or its CI run.
 
 > **Limit on independence.** The same AI session designed, wrote and tested all of 2C. No other person or separate session has reviewed it.
