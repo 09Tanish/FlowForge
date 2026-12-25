@@ -166,7 +166,7 @@ repeated. The list is the only expectation of an earlier test that grew, besides
 | 101 breakages | PASS, 99 noticed and two explained |
 | The accepted release on the new tables | PASS |
 | Links between the documents | PASS |
-| CI for this branch | See @@PR@@ |
+| CI for this branch | See [PR 15](https://github.com/09Tanish/FlowForge/pull/15) |
 | T-18, T-24 and T-25, recovery runs | NOT RUN: they belong to 2C.4 |
 | The demonstrations of earlier phases on this machine | NOT RUN: CI repeats them for every change |
 | Screen readers, other browsers than Chromium, several machines, Windows and Docker Desktop | NOT RUN: none is available |
