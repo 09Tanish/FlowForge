@@ -24,8 +24,8 @@ only after the owner accepted the one before it and approved the next.
 | 2D | Observability, performance and reliability | Not started |
 | 2E | Scheduling of workflows | Not started |
 
-2C is built in [four parts](architecture/phase-2c-readiness.md#milestones), 2C.1 to 2C.4, each with its own approval. The correction of
-[F-24](TECHNICAL_DEBT.md#f-24-p2-in-a-busy-run-a-lost-attempt-is-noticed-late) comes before them.
+2C is built in [four parts](architecture/phase-2c-readiness.md#milestones), 2C.1 to 2C.4, each with its own approval.
+[F-24](reviews/f24-lock-starvation.md) had to be corrected before them. That is done, and waits for the approval of the owner.
 
 Planned technologies, by phase: React Flow in 3, and JWT sign-in, roles, Prometheus and Grafana in 5.
 WebSockets arrive with the first feature that needs live updates.

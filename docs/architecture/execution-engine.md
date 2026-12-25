@@ -11,6 +11,7 @@ flowchart LR
   subgraph one["Role orchestrator: one active process"]
     leadership["Leadership"]
     orchestrator["Orchestrator loop"]
+    recovery["Recovery loop"]
     dispatcher["Dispatcher loop"]
     listener["Listener"]
   end
@@ -22,7 +23,8 @@ flowchart LR
     worker --> threads
   end
   leadership ---|"advisory lock"| pg
-  orchestrator -->|"start runs, end lost attempts"| pg
+  orchestrator -->|"start runs"| pg
+  recovery -->|"end lost attempts"| pg
   dispatcher -->|"find ready steps"| pg
   dispatcher -->|"send"| redis[("Redis")]
   redis -->|"deliver"| worker
@@ -32,13 +34,15 @@ flowchart LR
   renewal -->|"extend leases"| pg
   reports -->|"heartbeats"| pg
   core["packages/core<br/>decides"] -.- orchestrator
+  core -.- recovery
   core -.- worker
 ```
 
 | Part | Role | Job | File |
 | --- | --- | --- | --- |
 | Leadership | Orchestrator | Makes sure that [one is active](dispatcher-ownership.md) | `leadership.py` |
-| Orchestrator | Orchestrator | Checks unfinished runs once after it became active. Starts pending runs. Ends attempts whose lease is over. | `orchestrator.py` |
+| Orchestrator | Orchestrator | Checks unfinished runs once after it became active. Starts pending runs. | `orchestrator.py` |
+| Recovery | Orchestrator | Ends attempts whose lease is over, also in [runs that are always in use](crash-recovery.md#when-a-lost-attempt-is-noticed). It may have to wait for a run, so it is a loop of its own. | `orchestrator.py` |
 | Dispatcher, listener | Orchestrator | [Sends](dispatch-reconciliation.md) ready steps to Redis, and again if nobody claims them. Listens for signals of workers. | `dispatcher.py` |
 | Worker | Worker | Receives messages, [claims](task-claiming.md) the steps, [executes](node-execution.md) them, saves the result | `worker.py` |
 | Renewal | Worker | Extends the [leases](execution-leases.md) of the steps in progress | `worker.py` |

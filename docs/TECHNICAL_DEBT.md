@@ -14,26 +14,6 @@ on the audit branch.
 | ID | Severity | Finding | Correct before |
 | --- | --- | --- | --- |
 | – | Owner's requirement | No approved policy for retention, sensitive data and credentials | **Several people use FlowForge** |
-| F-24 | P2 | In a busy run, a lost attempt is noticed late | **Milestone 2C.1**, decided with [0011](decisions/0011-retries-and-terminal-failures.md#r-12-in-which-order-is-it-built). |
-
-### F-24 (P2) In a busy run, a lost attempt is noticed late
-
-Found on 2026-12-24 while preparing milestone 2C, in the accepted code of 2B. **Nothing gets lost or is executed wrongly.** Only the repetition comes later than it should.
-
-- **What happens:** the lease of an attempt has ended, but the orchestrator doesn't give the attempt up as long as other workers keep using the same run.
-- **Measured** with the real processes and one run with 4,000 parallel steps. Seconds from the end of the lease to the notice:
-
-| Workers | Each measurement |
-| --- | --- |
-| 1 | 2.3, 0.5, 0.5, 13.7 |
-| 4 | 4.4, 11.2, 10.3 |
-| 8 | Not within 26 seconds, when the measurement ended |
-
-- **Reason:** `end_next_lost_attempt` in `orchestrator.py` looks twice a second for such an attempt, and skips it if its run is locked at that moment (`SKIP LOCKED`). Workers lock a busy run nearly all the time.
-  They wait in a queue for the lock, but the orchestrator never joins it.
-- **Not affected:** runs in which little happens at the same time, and all other runs. When the work of the busy run becomes less, the attempt is noticed.
-- **Possible correction:** if the only runs with such attempts are locked, wait for one of them, for a second at most. In a throwaway copy with this change, all 69 lost attempts were noticed within 0.6 seconds.
-- **Proof that is missing:** a test with real processes that fails without the correction.
 
 ### Retention, sensitive data and credentials
 
@@ -94,6 +74,9 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   could say so.
 - **A late result of the last allowed attempt is logged as an error**, although it is ignored correctly.
 - **One worker executes at most about 120 steps per second**, because Python uses one processor for each process. More workers help.
+- **A worker waits for a locked run with everything it has received.** If somebody keeps a run locked, the claim of one of its steps waits up to 10
+  seconds, and up to three other steps that this worker has received wait too. [Measured](benchmarks/f24-recovery.md#beside-a-run-that-stays-locked)
+  in 2B as well. The rules of F-24 would fit here.
 - **All types of nodes share one stream.** A worker that doesn't know a type leaves the step to others, which takes 10 seconds each time. Enough for updates,
   not for groups of workers that differ for good. See [decision 0010](decisions/0010-distributed-workers.md#alternatives).
 - **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A
@@ -108,6 +91,27 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **Production accepts one-character passwords** and `localhost` origins. Phase 5.
 - **`/docs` is public** and loads scripts from a CDN. Phase 5.
 - **GitHub Actions are pinned by tag**, not by commit. Phase 5.
+
+## Corrected before milestone 2C.1
+
+### F-24 (P2) In a busy run, a lost attempt is noticed late
+
+Found on 2026-12-24 while preparing milestone 2C, in the accepted code of 2B. The statement was the same since Phase 1. **Nothing got lost or was
+executed wrongly.** Only the repetition came later than it should.
+
+- **Reproduced before the correction** on 2026-12-25, with the real processes and one run of 4,000 parallel steps. Seconds from the end of the lease
+  until the loss was saved:
+
+  | Workers | Median, before and after | P95 | P99 | Longest | | --- | --- | --- | --- | --- | | 1 | 38.76 → 0.24 | 49.40 → 0.49 | 51.63 → 0.52 |
+  52.58 → 0.59 | | 2 | 34.96 → 0.24 | 43.48 → 0.52 | 44.66 → 0.56 | 45.27 → 0.59 | | 4 | 37.40 → 0.29 | 46.58 → 0.53 | 48.52 → 0.55 | 49.26 → 0.59 | |
+  8 | 39.09 → 0.34 | 51.74 → 0.64 | 55.25 → 0.74 | 56.04 → 0.80 |
+
+- **Reason:** the orchestrator only looked whether the run is free (`SKIP LOCKED`). Workers wait in a queue for a busy run, and it never joined that
+  queue.
+- **Correction:** it queues too, for one run at a time, with a limit of 1 second and then 2.5, in a loop of its own. With the lock it looks again, and
+  ends all lost attempts of the run.
+- **Proof:** `test_engine_contention.py` and `test_distributed_contention.py`. On the unchanged engine, all 33 tests fail.
+- Details, other ways to correct it, and what remains: [review](reviews/f24-lock-starvation.md) and [benchmark](benchmarks/f24-recovery.md).
 
 ## Corrected in milestone 2B
 

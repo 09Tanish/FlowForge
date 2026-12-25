@@ -1,6 +1,6 @@
 # Milestone 2C: compatibility, tests and plan
 
-**Decided, but nothing on this page is implemented yet.** It says how retries, failures and recovery can be added to what exists, how that is tested
+**Decided, but nothing on this page is implemented yet**, except the correction of F-24, which had to come first. It says how retries, failures and recovery can be added to what exists, how that is tested
 and in which steps it is built. The decisions are in [0011](../decisions/0011-retries-and-terminal-failures.md), and the design is in four pages:
 [states and counters](retry-state-machine.md), [policy and failures](retry-policy.md), [scheduling and storage](retry-scheduling.md), [failed runs and
 recovery](dead-letter-management.md).
@@ -136,7 +136,7 @@ Needed as well, because the design has these parts:
 | --- | --- | --- | --- |
 | T-19 | The deadline passes while steps wait, are ready or in progress, and while no orchestrator is active | Run `failed` with `deadline_exceeded`, everything else `cancelled`. Late results are ignored. | Integration |
 | T-20 | 1,001 waiting runs | A new run starts at once | Integration |
-| T-21 | A retry is due in a run that 8 workers use without a pause | It is woken within 2 seconds: [F-24](../TECHNICAL_DEBT.md#f-24-p2-in-a-busy-run-a-lost-attempt-is-noticed-late) | Processes |
+| T-21 | A retry is due in a run that 8 workers use without a pause | It is woken within 2 seconds, by [the rules](transaction-boundaries.md#when-a-run-is-always-in-use) that corrected F-24 | Processes |
 | T-22 | Switch closed, and an old worker while it is open | The answers of the [table above](#the-switch), and nothing is saved | Integration |
 | T-23 | Undoing the migrations with new data | Refused, and nothing has changed | Integration |
 | T-24 | Two people ask for a recovery at the same time | One run, and both get it | Integration |
@@ -201,7 +201,7 @@ end of 2C.4.
 
 | | Contents | Done when |
 | --- | --- | --- |
-| **Before 2C.1** | [F-24](../TECHNICAL_DEBT.md#f-24-p2-in-a-busy-run-a-lost-attempt-is-noticed-late): lost attempts in busy runs are noticed in time | The measurement of today is repeated, and a test fails without the correction |
+| **Before 2C.1**: implemented | [F-24](../reviews/f24-lock-starvation.md): lost attempts in busy runs are noticed in time | The measurement was [repeated](../benchmarks/f24-recovery.md), and tests fail without the correction. The owner reviews it. |
 | **2C.1** Rules | `repeatable` and the possible failures in the contract of each type. Four codes, the [matrix](retry-policy.md#which-failure-means-what), the decision about the next attempt. Format 2 beside 1 with its schema and checks. States `waiting` and `reused`, all events, `wake`. | T-1 to T-5, T-16, T-17 and T-26 in the core. Format 1 is compared with today's rules. Nothing changes for users: the API still refuses format 2. |
 | **2C.2** Execution | Migration 0005. Saving failures and retries, waking, parked runs, deadlines. The registry reports formats. Handlers get the identity of the operation. API and web interface can show waiting steps. The switch, closed. | T-1 to T-17, T-19 to T-23 and T-28 with real services and processes. Benchmarks. |
 | **2C.3** Failures | Migration 0006. List, details, attempt history, reviews, page in the web interface | The [contracts](dead-letter-management.md#api) are tested, with 100,000 failed runs |
@@ -232,7 +232,7 @@ handler. As the contract decides then, they need a type of node of their own. Wh
 | After an outage of FlowForge, everything that became due is due at once. Others wait for one turn of all these runs. | Backlog and rank. Measured in 2C.2, then decided. |
 | After such an outage, more runs than the limit are in progress | New ones wait until fewer are |
 | Many workflows together overload a service that has just come back | Jitter. A limit for each service comes with the connectors. |
-| A busy run delays its own retries | F-24, corrected before |
+| A busy run delays its own retries | The waking queues for the run, as the recovery does since [F-24](../reviews/f24-lock-starvation.md). Who waits holds nothing else, and has a limit. |
 | A node that hangs [keeps a place](retry-policy.md#which-failure-means-what) after each timeout, so with retries one step can hold several | The worker ends itself when all of its places are held, as today. Connectors need shorter time limits of their own. T-28. |
 | The numbers are from a prototype | Measured again with the real code |
 

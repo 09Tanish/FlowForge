@@ -98,7 +98,7 @@ sequenceDiagram
 | **Execute the node** | **No transaction is open** | |
 | Save a result | Run | Outputs, end of the attempt, all steps it decides, the end of the run if it was the last, the event |
 | Renew a lease | The attempt | The end of the lease |
-| Give up a lost attempt | Run, then the attempt | End of the attempt with its reason, the step as ready or failed, the event |
+| Give up the lost attempts of one run | Run, [with a limit](#when-a-run-is-always-in-use) for the wait, then these attempts | For each: its end with the reason, the step as ready or failed, the event |
 | Check after becoming active | Run | Nothing, or what `recover` completed, and `run_recovered` |
 | [Report](worker-registry.md) of a worker | Its own row in `workers` | That row |
 | Mark silent workers and forget old ones | Those rows | Their state |
@@ -124,6 +124,20 @@ A transaction locks one workflow or one run, never two of the same kind. Creatin
 first, and events lock only the run, before its steps and attempts. Renewing a lease locks one attempt and nothing
 else. The dispatcher locks steps without their run, but never waits for a lock. Nothing that locks a run or a step also locks a row in `workers`. No two of
 them can wait for each other.
+
+### When a run is always in use
+
+Whoever needs a busy run has to **queue** for it. `SKIP LOCKED` never joins the queue, so in a busy run it may find nothing for as long as the run is
+busy. That was [F-24](../reviews/f24-lock-starvation.md). These rules follow from it, also for the due retries and deadlines of milestone 2C:
+
+| Rule | Reason |
+| --- | --- |
+| `SKIP LOCKED` only for work that anybody may do later, never as the only way to something that is due | Otherwise nobody ever does it in a busy run |
+| Search without locks, then lock **one** run | Who waits holds nothing that others need, so nothing can deadlock and no other run is affected |
+| Every wait has a limit, `lock_timeout` for this transaction | A run that stays locked must not keep the others waiting |
+| After the wait, look again | What was found before is only a hint |
+| A wait that was too long is no fault of the run | It isn't [set aside](execution-engine.md#a-run-that-cant-continue), and has another turn |
+| The next turn comes after those who were waiting, not after everybody who comes later | Otherwise new work could postpone it forever |
 
 The [leadership](dispatcher-ownership.md) is a lock of another kind. It belongs to a connection and not to a transaction, and nobody waits for it: who
 doesn't get it asks again later.

@@ -50,13 +50,25 @@ accepted. For 2C, retries and failed runs, the architecture is accepted. Nothing
 
 ### Milestone 2C, architecture
 
-- The owner accepted decision 0011 with all twelve recommendations on 2026-12-25, with five [clarifications](decisions/0011-retries-and-terminal-failures.md#clarifications-of-the-owner).
-  Next comes the correction of F-24. 2C.1 needs an approval of its own.
+- The owner accepted decision 0011 with all twelve recommendations on 2026-12-25, with five
+  [clarifications](decisions/0011-retries-and-terminal-failures.md#clarifications-of-the-owner). The correction of F-24 comes first: see below. 2C.1
+  needs an approval of its own.
+- Merged on 2026-12-25 as `f4d3856`, from `ff4f9da`. All eight CI jobs passed [before](https://github.com/09Tanish/FlowForge/actions/runs/51698448092)
+  and [after](https://github.com/09Tanish/FlowForge/actions/runs/51699494917) the merge.
 - Only documents: [decision 0011](decisions/0011-retries-and-terminal-failures.md) with twelve questions and their answers, [states and counters](architecture/retry-state-machine.md),
   [policy and failures](architecture/retry-policy.md), [scheduling and storage](architecture/retry-scheduling.md), [failed runs and recovery](architecture/dead-letter-management.md),
   [compatibility, tests and plan](architecture/phase-2c-readiness.md). No application code, no migration and no test was changed.
 - The design was tried with a [throwaway prototype](architecture/phase-2c-readiness.md#evidence) outside the repository. That proves nothing about code that doesn't exist yet.
-- One finding about the accepted code of 2B came out of it: [F-24](TECHNICAL_DEBT.md#f-24-p2-in-a-busy-run-a-lost-attempt-is-noticed-late).
+- One finding about the accepted code of 2B came out of it, F-24.
+
+### F-24, corrected before milestone 2C.1
+
+- In a run that several workers use without a pause, the orchestrator noticed a lost attempt very late. Now it queues for the run like the workers do.
+  With 1 to 8 workers on one run, the longest delay after the end of the lease was 45 to 56 s before, and is 0.6 to 0.8 s now.
+- [Review](reviews/f24-lock-starvation.md) with the reason, the alternatives and what remains. [Benchmark](benchmarks/f24-recovery.md) before and
+  after.
+- No migration, no new setting, no change of the API or of the workflow format. The orchestrator uses 4 connections instead of 3.
+- Nothing of 2C was built with it. The correction waits for the review of the owner.
 
 ### Milestone 2B
 
@@ -126,5 +138,4 @@ The architecture is recorded in [decisions](decisions/README.md) 0002 to 0008.
 
 ## Open findings
 
-6 findings are open: F-10 to F-12, F-14, F-16 and F-24. F-17 was corrected in milestone 2A. See
-[technical debt](TECHNICAL_DEBT.md).
+5 findings are open: F-10 to F-12, F-14 and F-16. F-17 was corrected in milestone 2A, and F-24 before 2C.1. See [technical debt](TECHNICAL_DEBT.md).

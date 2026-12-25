@@ -8,9 +8,9 @@
 | `apps/api/tests` | Nothing | Endpoints without a database, request checks, configuration, errors, logging, timeouts, request IDs, CORS |
 | `apps/web/tests` | Nothing | Rendering, navigation, API client, loading and error states |
 | `tests/integration` | Docker | Workflows, versions, runs and their storage, constraints, rollback, simultaneous requests, migrations, real connections, simultaneous upgrades, stopped and hung dependencies, recovery, shutdown |
-| `tests/integration/test_engine_*.py` | Docker | Real runs, claims, fairness, leases, cancellation, engines that kill themselves at chosen points, killed containers, database outages, hanging handlers, missing node types |
+| `tests/integration/test_engine_*.py` | Docker | Real runs, claims, fairness, leases, [recovery in runs that are always in use](../reviews/f24-lock-starvation.md), cancellation, engines that kill themselves at chosen points, killed containers, database outages, hanging handlers, missing node types |
 | `tests/integration/test_delivery_*.py` | Docker | [Failures between PostgreSQL and Redis](../architecture/delivery-failure-matrix.md), limits of the connection, backpressure, fairness |
-| `tests/integration/test_distributed_*.py` | Docker | Several orchestrators and workers as processes: [leadership](../architecture/dispatcher-ownership.md#proof), [sharing the work](../architecture/distributed-claiming.md#proof), [every way to disappear](../architecture/distributed-recovery.md#failure-matrix), and the same with containers |
+| `tests/integration/test_distributed_*.py` | Docker | Several orchestrators and workers as processes: [leadership](../architecture/dispatcher-ownership.md#proof), [sharing the work](../architecture/distributed-claiming.md#proof), [every way to disappear](../architecture/distributed-recovery.md#failure-matrix), recovery while up to 8 workers use one run, and the same with containers |
 | `tests/integration/test_worker_*.py` | Docker | [Stopping in time](../architecture/graceful-shutdown.md#proof), also during outages, and the [registry](../architecture/worker-registry.md#proof) |
 | `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
 
@@ -39,8 +39,8 @@ uv run pytest packages/core --cov=flowforge_core --cov-branch --cov-report=term-
 ```
 
 The benchmarks of the [core](../benchmarks/phase-1b.md), the [engine](../benchmarks/phase-1c-engine.md) and the engine
-[under load](../benchmarks/phase-1-load.md), of the [delivery](../benchmarks/phase-2a.md) and of [several workers](../benchmarks/phase-2b.md) aren't part of the
-tests, because their times depend on the machine.
+[under load](../benchmarks/phase-1-load.md), of the [delivery](../benchmarks/phase-2a.md), of [several workers](../benchmarks/phase-2b.md) and of
+[recovery in busy runs](../benchmarks/f24-recovery.md) aren't part of the tests, because their times depend on the machine.
 
 ## Integration, from the root
 
