@@ -26,13 +26,14 @@ from flowforge_api.requests import (
     json_body,
     read_json_object,
 )
-from flowforge_api.workflows import check_not_archived, find_workflow
+from flowforge_api.workflows import check_format_allowed, check_not_archived, find_workflow
 from flowforge_core.builtin import BUILTIN_TYPES
-from flowforge_core.definition import Identifier, WorkflowDefinition
-from flowforge_core.failures import FailureCode
+from flowforge_core.definition import Identifier, read_definition
+from flowforge_core.failures import FailureCode, RunFailureCode
 from flowforge_core.issues import InvalidWorkflowError
 from flowforge_core.json_values import JsonObject, parse_strictly, thaw
 from flowforge_core.planning import ExecutionPlan, Ignored, plan_execution
+from flowforge_core.retries import FinalReason
 from flowforge_core.serialization import canonical_json
 from flowforge_core.states import RunState, StepState
 from flowforge_shared.runs import RunNotFoundError, create_run
@@ -81,6 +82,12 @@ class RunSummary(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    deadline_at: datetime | None = Field(
+        description="When it is ended, if its workflow has a deadline"
+    )
+    error_code: RunFailureCode | None = Field(
+        description="Why it failed, if that wasn't because of a step"
+    )
     step_counts: dict[StepState, int] = Field(description="Steps in each state that occurs")
 
 
@@ -101,12 +108,15 @@ class FailureDetail(BaseModel):
 
 class AttemptResponse(BaseModel):
     attempt: int
-    outcome: Literal["succeeded", "failed", "lost", "cancelled"] | None = Field(
+    outcome: Literal["succeeded", "failed", "retry_scheduled", "lost", "cancelled"] | None = Field(
         description="Null while it is running"
     )
     started_at: datetime
     finished_at: datetime | None
     error: FailureDetail | None
+    reason: FinalReason | None = Field(
+        description="Why there was no other attempt after a failure. Null for older failures"
+    )
 
 
 class StepResponse(BaseModel):
@@ -115,6 +125,8 @@ class StepResponse(BaseModel):
     type: str
     state: StepState
     attempt: int
+    retries: int = Field(description="Failures that were followed by another attempt")
+    retry_at: datetime | None = Field(description="When the next attempt is due, while it waits")
     last_attempt: AttemptResponse | None
 
 
@@ -225,7 +237,7 @@ async def submit_run(
         run = await _find_by_key(session, workflow_id, idempotency_key)
         if run is None:
             check_not_archived(workflow)
-            plan = await _plan(session, workflow_id, wanted.version)
+            plan = await _plan(request, session, workflow_id, wanted.version)
             created = await create_run(
                 session, plan, run_input=thaw(wanted.input), key=idempotency_key
             )
@@ -311,7 +323,7 @@ async def list_steps(
     async with transaction(request) as session:
         await _check_run_exists(session, run_id)
         rows = (await session.execute(query.order_by(Step.node_id).limit(limit + 1))).all()
-        nodes = await _find_nodes(session, run_id, [row.node_id for row in rows[:limit]])
+        nodes = await _find_nodes(session, run_id, [row.Step.node_id for row in rows[:limit]])
     items = [StepResponse(**_describe_step(row, nodes)) for row in rows[:limit]]
     more = len(rows) > limit
     return StepPage(items=items, next_cursor=encode_cursor(items[-1].node_id) if more else None)
@@ -390,18 +402,14 @@ async def _count_steps(session: AsyncSession, run_ids: list[UUID]) -> dict[UUID,
     return counts
 
 
-def _steps(run_id: UUID) -> Select[str, str, int, StepAttempt]:
+def _steps(run_id: UUID) -> Select[Step, StepAttempt]:
     # The attempt with the number of the step is the latest one.
     is_latest = (
         (StepAttempt.run_id == Step.run_id)
         & (StepAttempt.node_id == Step.node_id)
         & (StepAttempt.attempt == Step.attempt)
     )
-    return (
-        select(Step.node_id, Step.state, Step.attempt, StepAttempt)
-        .outerjoin(StepAttempt, is_latest)
-        .where(Step.run_id == run_id)
-    )
+    return select(Step, StepAttempt).outerjoin(StepAttempt, is_latest).where(Step.run_id == run_id)
 
 
 async def _find_nodes(
@@ -412,16 +420,17 @@ async def _find_nodes(
     return {node: {"name": name, "type": kind} for node, name, kind in found}
 
 
-def _describe_step(
-    row: Row[str, str, int, StepAttempt], nodes: dict[str, dict[str, str]]
-) -> dict[str, Any]:
+def _describe_step(row: Row[Step, StepAttempt], nodes: dict[str, dict[str, str]]) -> dict[str, Any]:
+    step: Step = row.Step
     latest: StepAttempt | None = row.StepAttempt  # None before the first one.
     return {
-        "node_id": row.node_id,
-        "state": row.state,
-        "attempt": row.attempt,
+        "node_id": step.node_id,
+        "state": step.state,
+        "attempt": step.attempt,
+        "retries": step.retries,
+        "retry_at": step.retry_at,
         "last_attempt": _describe_attempt(latest) if latest else None,
-        **nodes[row.node_id],
+        **nodes[step.node_id],
     }
 
 
@@ -440,11 +449,14 @@ def _describe_attempt(attempt: StepAttempt) -> AttemptResponse:
             "started_at": attempt.started_at,
             "finished_at": attempt.finished_at,
             "error": error,
+            "reason": attempt.final_reason,
         }
     )
 
 
-async def _plan(session: AsyncSession, workflow_id: UUID, version: int | None) -> ExecutionPlan:
+async def _plan(
+    request: Request, session: AsyncSession, workflow_id: UUID, version: int | None
+) -> ExecutionPlan:
     query = select(WorkflowVersion.definition).where(WorkflowVersion.workflow_id == workflow_id)
     if version is None:
         query = query.order_by(WorkflowVersion.version.desc()).limit(1)
@@ -456,8 +468,10 @@ async def _plan(session: AsyncSession, workflow_id: UUID, version: int | None) -
     if document is None:
         raise ApiError(404, "version_not_found", "This version doesn't exist.")
 
+    await check_format_allowed(request, session, document)
+
     def prepare() -> ExecutionPlan:
-        return plan_execution(parse_strictly(WorkflowDefinition, document), BUILTIN_TYPES)
+        return plan_execution(read_definition(document), BUILTIN_TYPES)
 
     try:
         return await asyncio.to_thread(prepare)

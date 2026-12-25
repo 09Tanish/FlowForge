@@ -16,6 +16,9 @@ class ApiSettings(RedisSettings):
     cors_origins: Annotated[tuple[str, ...], NoDecode] = ()
 
     database_pool_size: int = Field(default=15, ge=1, le=100)  # Requests at the same time.
+    # Whether workflows may use format 2, with retries and deadlines. Once it was used, there is
+    # no way back to an older release: docs/architecture/phase-2c-readiness.md#updating
+    api_retries_enabled: bool = False
     shutdown_timeout_seconds: int = Field(default=10, ge=1, le=300)
 
     @field_validator("cors_origins", mode="before")
