@@ -124,6 +124,8 @@ jobs:
         run: >-
           uv run pytest -v tests/integration/test_engine_invariants.py
           tests/integration/test_engine_resources.py
+      - name: Recover steps of a run that is always in use
+        run: uv run pytest tests/integration/test_engine_contention.py -v
       - name: Kill and restart the containers
         run: uv run pytest tests/integration/test_engine_container.py -v
       - name: Demonstrations
@@ -174,6 +176,8 @@ jobs:
         run: uv run pytest tests/integration/test_distributed_workers.py -v
       - name: Kill, freeze and cut off workers and orchestrators
         run: uv run pytest tests/integration/test_distributed_recovery.py -v
+      - name: Recover steps while 1 to 8 workers use the same run
+        run: uv run pytest tests/integration/test_distributed_contention.py -v
       - name: Stop workers, also during outages
         run: uv run pytest tests/integration/test_worker_shutdown.py -v
       - name: Registry and operations

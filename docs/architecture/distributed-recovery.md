@@ -45,6 +45,7 @@ If the node isn't `repeatable`, the third arrow is `StepFailed` with `outcome_un
 | A worker or the orchestrator freezes, or loses its network, **in the middle of a transaction** | Nothing of this transaction | PostgreSQL [ends it](transaction-boundaries.md#when-a-transaction-doesnt-end) after 10 s. Until then, whoever needs the same run waits. | `test_a_process_that_freezes_with_locks_does_not_stop_the_others` |
 | Several workers die together | Their attempts are open | Each lease ends, and the others repeat the steps | `test_several_workers_end_together` |
 | All workers disappear, others come later | The same | Steps wait in PostgreSQL. New workers continue. | `test_all_workers_disappear_and_later_others_come` |
+| It dies, freezes, stops or loses its leadership **while it waits for a busy run** | Attempt 1 is open | The next one finds the attempt again | `test_the_orchestrator_ends_while_its_recovery_waits` in `test_distributed_contention.py` |
 | The orchestrator dies while workers continue | – | Workers finish what is in Redis. The next orchestrator sends the rest. | `test_the_orchestrator_restarts_while_workers_continue` |
 | Everything dies at once, and one run is cancelled just before | – | All runs continue, except the cancelled one | `test_everything_ends_at_the_same_time` |
 | Redis loses everything | – | [Everything ready is sent again](dispatch-reconciliation.md#loss-of-everything) | `test_redis_restarts_while_steps_are_sent` in `test_distributed_leadership.py` |
@@ -70,7 +71,7 @@ and compares events, attempts and outputs.
 | What has to be noticed | After | Setting |
 | --- | --- | --- |
 | A message that a dead worker had received but not claimed | 10 s | `ENGINE_REDELIVERY_SECONDS` |
-| A step that a dead worker executed | The rest of its lease: 20 to 30 s | `ENGINE_LEASE_SECONDS` |
+| A step that a dead worker executed | The rest of its lease: 20 to 30 s, and [a moment](crash-recovery.md#when-a-lost-attempt-is-noticed) until it is noticed | `ENGINE_LEASE_SECONDS` |
 | A dead orchestrator, if a standby runs | 0.5 s | `ENGINE_POLL_SECONDS` |
 | An orchestrator that can't be reached | 10 s | `ENGINE_LEADER_SECONDS` |
 | Locks of a process that can't be reached | 10 s | `DATABASE_TIMEOUT_SECONDS` |

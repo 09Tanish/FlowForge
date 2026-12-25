@@ -105,11 +105,13 @@ deadlock.
 ### Runs that are always locked
 
 `SKIP LOCKED` has a weakness: a run that is constantly in use may be skipped again and again. This was found for lost attempts in the accepted code of
-2B: [F-24](../TECHNICAL_DEBT.md#f-24-p2-in-a-busy-run-a-lost-attempt-is-noticed-late). PostgreSQL's
+2B, and is corrected there: [F-24](../reviews/f24-lock-starvation.md). PostgreSQL's
 [documentation](https://www.postgresql.org/docs/17/sql-update.html) names the same problem, and asks for a last step without `SKIP LOCKED`.
 
 So if something is due but its run is locked, the orchestrator waits for that **one** run, for a second at most, and holds nothing else meanwhile.
-PostgreSQL puts it into the queue for the lock, so it gets its turn. Lost attempts, due retries and deadlines all use this rule.
+PostgreSQL puts it into the queue for the lock, so it gets its turn. If a second wasn't enough, the next wait may take 2.5 seconds. Lost attempts, due
+retries and deadlines all use this rule. For lost attempts it exists: see [the rules](transaction-boundaries.md#when-a-run-is-always-in-use). Retries
+and deadlines follow in 2C.2.
 
 ## Parked runs
 

@@ -42,6 +42,33 @@ sequenceDiagram
 A restarted worker doesn't take over the leases of the old one, not even on the same machine. It can't
 know whether the old process is really gone.
 
+## When a lost attempt is noticed
+
+**A lease decides whether an attempt is lost, and the orchestrator has to notice it.** These are two different times. Nothing happens before the lease
+has ended, and what comes on top should be short.
+
+| | How long | What decides it |
+| --- | --- | --- |
+| Until the lease ends | 20 to 30 s after a crash | `ENGINE_LEASE_SECONDS` |
+| Until the orchestrator looks | Up to 0.5 s | `ENGINE_POLL_SECONDS` |
+| Until it gets the run | Its turn in the queue of those who use the run | How many workers use it. [Measured](../benchmarks/f24-recovery.md) |
+
+A part of the orchestrator does nothing else, so that new runs never wait for it. It works like this:
+
+1. **Search** the open attempt whose lease ended first. That locks nothing.
+2. **Queue for the lock on its run**, and only on this one. It holds nothing else meanwhile. After 1 second it gives up, and the next time after 2.5
+   seconds: a tenth and a quarter of `DATABASE_TIMEOUT_SECONDS`.
+3. **Look again, with the lock.** What the search has found doesn't count any more. An attempt that has ended, was renewed or was replaced is left
+   alone.
+4. **End all lost attempts of this run**, 100 at most, in one transaction.
+
+If the run wasn't free in time, the transaction is rolled back and the log says `Recovery postponed`. The run gets its next turn after all those that
+were waiting at that moment. New losses don't push it back any further.
+
+**Why it queues:** workers wait for the lock on a busy run, and PostgreSQL passes it from one to the next. Until F-24 was corrected, the orchestrator
+only looked whether the run was free at that moment, and with several workers it hardly ever was. The [review](../reviews/f24-lock-starvation.md) has
+the details.
+
 ## Steps that must not be repeated
 
 Every handler says whether it is `repeatable`. All built-in ones are, because they only calculate. If an attempt
@@ -81,6 +108,9 @@ are saved together. If it does complete something, it adds the event `run_recove
 | A broken connection before and after the commit of a result | `test_the_connection_breaks_while_a_result_is_saved` |
 | No part of a result after a rollback | `test_a_rollback_leaves_no_part_of_a_result` |
 | Cancelling during recovery and during a renewal | `test_cancelling_at_the_same_time` |
+| A lost attempt is noticed in a run that is never free | `test_a_lost_attempt_in_a_run_that_is_never_free`, `test_one_large_run_that_is_always_in_use` with 1, 2, 4 and 8 workers |
+| A renewal, a result, a cancellation or a newer attempt while the recovery waits | `test_engine_contention.py` |
+| Neither a run that stays locked nor new losses keep another run from its recovery | `test_a_run_that_stays_locked_does_not_hold_up_the_others`, `test_new_losses_do_not_keep_a_run_from_its_next_turn` |
 | Outages, stolen leases and cancellations at random | `test_everything_at_once` |
 | Killed and restarted container | `test_a_killed_engine_continues_after_a_restart` |
 

@@ -214,7 +214,7 @@ async def test_lost_attempts_and_expired_leases_are_counted(
     await runs.rows("UPDATE step_attempts SET lease_expires_at = now() - interval '1 s'")
     steps = (await operations(runs))["steps"]
     assert (steps["active_leases"], steps["expired_leases"]) == (0, 1)
-    await parts.orchestrator.work()
+    assert await parts.orchestrator.end_next_lost_attempt()
     steps = (await operations(runs))["steps"]
     assert (steps["expired_leases"], steps["recovered_last_day"], steps["waiting"]) == (0, 1, 1)
     await runs.rows("UPDATE step_attempts SET finished_at = now() - interval '25 h'")

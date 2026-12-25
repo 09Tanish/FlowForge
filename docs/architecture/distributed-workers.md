@@ -9,7 +9,7 @@ flowchart LR
   client["Client"] --> api["API"]
   api -->|"runs, cancellations"| pg[("PostgreSQL<br/>the truth")]
   subgraph active["Orchestrator, active"]
-    orchestrator["Orchestrator loop"]
+    orchestrator["Orchestrator and recovery loops"]
     dispatcher["Dispatcher loop"]
     listener["Listener"]
     listener -.->|"wake up"| dispatcher
@@ -111,10 +111,10 @@ Nothing grows with the amount of work, only with the number of workers.
 | Steps waiting in Redis | `ENGINE_DISPATCH_BACKLOG` | 20 |
 | Runs in progress | `ENGINE_MAX_ACTIVE_RUNS` | 1,000 |
 | Connections to PostgreSQL, for each worker | `ENGINE_DATABASE_POOL_SIZE` | 7: one for each place, and one each to claim, to renew and to report |
-| Connections of the orchestrator | Fixed | 3: two loops and the leadership |
+| Connections of the orchestrator | Fixed | 4: starting runs, recovery, the dispatcher and the leadership |
 | Connections of the API | `DATABASE_POOL_SIZE` | 15 |
 
-**PostgreSQL accepts 100 connections by default.** With the defaults that is enough for 11 workers: 11 × 7 + 3 + 15 = 95. For more, raise
+**PostgreSQL accepts 100 connections by default.** With the defaults that is enough for 11 workers: 11 × 7 + 4 + 15 = 96. For more, raise
 `max_connections`, or lower `ENGINE_DATABASE_POOL_SIZE`. A smaller pool only makes steps wait for a connection. A test runs
 workers with more steps than connections.
 

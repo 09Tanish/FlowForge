@@ -11,7 +11,8 @@ orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
 The architecture of 2C is accepted, but nothing of it exists: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages describe what will be
 built, in four milestones. **Don't start 2C.1, 2C.2, 2C.3, 2C.4, 2D or 2E before the owner approves that milestone.** So no automatic retries of failed
-steps, retry policies, failure list, recovery runs, metrics endpoint, dashboard or scheduler yet. F-24 comes first, on a branch of its own.
+steps, retry policies, failure list, recovery runs, metrics endpoint, dashboard or scheduler yet. F-24 is corrected and accepted:
+`docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 
 **Phase approval policy**
@@ -50,7 +51,6 @@ Don't change these silently. A change needs the owner's agreement and a record i
 Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 
 - A policy for retention, sensitive data and credentials, approved by the owner: before several people use FlowForge.
-- F-24, lost attempts in busy runs are noticed late: before 2C.1.
 
 ## Layout
 
@@ -87,6 +87,8 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   `docs/architecture/transaction-boundaries.md`.
 - Never execute a node inside a transaction, or before its `StepStarted` is committed. Lock the run before its steps and
   attempts. Change a run only together with an event, because the engine recognises changes by the last event.
+- Whoever has to do something that is due queues for the run, with `lock_timeout` and holding nothing else, and looks again with the lock. `SKIP LOCKED` alone
+  never reaches a busy run: see `docs/architecture/transaction-boundaries.md#when-a-run-is-always-in-use`.
 - Only the dispatcher sends steps, and only it creates the stream or the group. Never send inside a transaction, or before the
   commit that made the step ready. Record `dispatched_at` only after Redis has confirmed, and only for the same attempt.
 - Only a lease decides that an attempt is lost, never a heartbeat or the registry. The leadership saves work and isn't needed for correctness: whatever an

@@ -6,11 +6,11 @@ import time
 from pathlib import Path
 
 MAX_AGE_SECONDS = 30
-PARTS = {"orchestrator": ("orchestrator", "dispatcher"), "worker": ("worker",)}
+PARTS = {"orchestrator": ("orchestrator", "recovery", "dispatcher"), "worker": ("worker",)}
 
 
 def is_healthy(directory: Path, role: str = "all") -> bool:
-    parts = PARTS.get(role, ("orchestrator", "dispatcher", "worker"))
+    parts = PARTS.get(role, (*PARTS["orchestrator"], *PARTS["worker"]))
     files = [directory / name for name in parts]
     try:
         return all(time.time() - file.stat().st_mtime < MAX_AGE_SECONDS for file in files)
