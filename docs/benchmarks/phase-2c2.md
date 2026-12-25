@@ -1,7 +1,7 @@
 # Benchmark of retries, milestone 2C.2
 
 Measured on 2026-12-25 on **one machine with 4 virtual cores** (Intel Xeon, 2.1 GHz) and 15 GiB. PostgreSQL 17.12 and Redis 8.12.2 run in Docker with the settings of the tests, and
-share the cores with all workers. Nothing else ran meanwhile. These are measurements, not guarantees.
+share the cores with all workers. Nothing else ran meanwhile, with [one short exception](#ten-thousand-retries-at-the-same-moment). These are measurements, not guarantees.
 
 ```bash
 uv run python tests/benchmarks/retries.py [waiting] [waking] [cancelling] [latency] [storm]
