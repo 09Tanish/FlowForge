@@ -368,7 +368,7 @@ def play(outcomes: str, retry: dict[str, Any] | None, max_losses: int = 3) -> tu
     """Start a step again and again. F is a reported failure, L a lost attempt."""
     plan = planned(retry=retry)
     step = Step(StepState.RUNNING, 1)
-    for outcome in itertools.cycle(outcomes):
+    for outcome in itertools.islice(itertools.cycle(outcomes), 100):
         state = State(RunState.RUNNING, {"a": step, "b": Step(StepState.SUCCEEDED, 1)})
         reason: Retry | FinalReason | None
         if outcome == "F":
@@ -379,7 +379,7 @@ def play(outcomes: str, retry: dict[str, Any] | None, max_losses: int = 3) -> tu
             step = Step(StepState.RUNNING, step.attempt + 1, retries=step.retries)
         if isinstance(reason, FinalReason):
             return state.steps["a"].attempt, str(reason)
-    raise AssertionError
+    raise AssertionError("it never ends")
 
 
 @pytest.mark.parametrize(
