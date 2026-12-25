@@ -70,7 +70,10 @@ accepted. For 2C, retries and failed runs, the architecture is accepted. Nothing
 - 878 tests: 464 without services, 358 integration (33 of them new), 39 frontend, 17 end-to-end. Before: 845, which all still exist. All new ones fail
   without the correction. 11 protections were broken on purpose, and a test fails for each.
 - No migration, no new setting, no change of the API or of the workflow format. The orchestrator uses 4 connections instead of 3.
-- Nothing of 2C was built with it. The correction waits for the review of the owner.
+- Nothing of 2C was built with it.
+- The owner accepted the correction on 2026-12-25, and with it that the target of two seconds [isn't met beside a run that somebody keeps
+  locked](benchmarks/f24-recovery.md#beside-a-run-that-stays-locked). A weakness that was found on the way stays open: a worker that waits for such a run delays the other
+  steps that it has received, by up to 8.5 seconds. It is recorded in the [technical debt](TECHNICAL_DEBT.md#planned-improvements).
 
 ### Milestone 2B
 

@@ -11,7 +11,7 @@ orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
 The architecture of 2C is accepted, but nothing of it exists: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages describe what will be
 built, in four milestones. **Don't start 2C.1, 2C.2, 2C.3, 2C.4, 2D or 2E before the owner approves that milestone.** So no automatic retries of failed
-steps, retry policies, failure list, recovery runs, metrics endpoint, dashboard or scheduler yet. F-24 is corrected on a branch of its own:
+steps, retry policies, failure list, recovery runs, metrics endpoint, dashboard or scheduler yet. F-24 is corrected and accepted:
 `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 

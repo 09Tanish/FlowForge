@@ -201,7 +201,7 @@ end of 2C.4.
 
 | | Contents | Done when |
 | --- | --- | --- |
-| **Before 2C.1**: implemented | [F-24](../reviews/f24-lock-starvation.md): lost attempts in busy runs are noticed in time | The measurement was [repeated](../benchmarks/f24-recovery.md), and tests fail without the correction. The owner reviews it. |
+| **Before 2C.1**: accepted | [F-24](../reviews/f24-lock-starvation.md): lost attempts in busy runs are noticed in time | The measurement was [repeated](../benchmarks/f24-recovery.md), and tests fail without the correction. The owner accepted it on 2026-12-25. |
 | **2C.1** Rules | `repeatable` and the possible failures in the contract of each type. Four codes, the [matrix](retry-policy.md#which-failure-means-what), the decision about the next attempt. Format 2 beside 1 with its schema and checks. States `waiting` and `reused`, all events, `wake`. | T-1 to T-5, T-16, T-17 and T-26 in the core. Format 1 is compared with today's rules. Nothing changes for users: the API still refuses format 2. |
 | **2C.2** Execution | Migration 0005. Saving failures and retries, waking, parked runs, deadlines. The registry reports formats. Handlers get the identity of the operation. API and web interface can show waiting steps. The switch, closed. | T-1 to T-17, T-19 to T-23 and T-28 with real services and processes. Benchmarks. |
 | **2C.3** Failures | Migration 0006. List, details, attempt history, reviews, page in the web interface | The [contracts](dead-letter-management.md#api) are tested, with 100,000 failed runs |

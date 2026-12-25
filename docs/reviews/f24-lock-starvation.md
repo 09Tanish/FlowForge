@@ -6,6 +6,9 @@ accepted code of milestone 2B, and older: Phase 1 had the same statement.
 > **Limit on independence.** The same AI session wrote the engine, found the defect and corrected it. No other person or separate session has
 > reviewed the correction.
 
+**The owner accepted the correction on 2026-12-25**, with the [limits that remain](#limits-that-remain). One of them: beside a run that somebody keeps
+locked, the target of two seconds isn't met.
+
 ## In short
 
 | | |
