@@ -5,6 +5,7 @@ The core decides about each step, and what needs a confirmation.
 """
 
 import logging
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -82,6 +83,8 @@ class DoubtfulStep(PlannedStep):
 class RecoveryDetail(RecoveryPreview):
     run_id: UUID
     state: RunState
+    started_at: datetime | None
+    finished_at: datetime | None
     recovered_by_run_id: UUID | None = Field(description="The run that continues this one already")
     doubtful_steps: list[DoubtfulStep] = Field(description="Those that need a confirmation")
     reused_steps: list[PlannedStep] = Field(description=f"At most {MAX_STEPS_SHOWN}")
@@ -172,6 +175,8 @@ async def describe_recovery(
     return RecoveryDetail(
         run_id=run_id,
         state=run.state,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
         recovered_by_run_id=run.recovered_by_run_id,
         possible=obstacle is None and run.recovered_by_run_id is None,
         obstacle=obstacle,
@@ -214,9 +219,14 @@ def _describe_steps(plan: ExecutionPlan, ended: EndedRun) -> dict[str, Any]:
 
 
 async def _find_run(session: AsyncSession, run_id: UUID) -> Row[*tuple[Any, ...]]:
-    query = select(Run.workflow_id, Run.state, RECOVERED_BY, WorkflowVersion.definition).join(
-        WorkflowVersion, VERSION_OF_RUN
-    )
+    query = select(
+        Run.workflow_id,
+        Run.state,
+        Run.started_at,
+        Run.finished_at,
+        RECOVERED_BY,
+        WorkflowVersion.definition,
+    ).join(WorkflowVersion, VERSION_OF_RUN)
     run = (await session.execute(query.where(Run.id == run_id))).one_or_none()
     if run is None:
         raise run_not_found()

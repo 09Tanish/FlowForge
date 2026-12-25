@@ -2,7 +2,11 @@ import { CircleCheck, CircleHelp, CircleX, LoaderCircle } from "lucide-react";
 import type { State } from "@/lib/system-status";
 
 const LOOK = {
-  checking: { Icon: LoaderCircle, color: "text-wait", spin: "motion-safe:animate-spin" },
+  checking: {
+    Icon: LoaderCircle,
+    color: "text-wait",
+    spin: "motion-safe:animate-spin",
+  },
   ok: { Icon: CircleCheck, color: "text-ok", spin: "" },
   unavailable: { Icon: CircleX, color: "text-bad", spin: "" },
   unknown: { Icon: CircleHelp, color: "text-muted", spin: "" },

@@ -4,10 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FailuresPage from "@/app/failures/page";
 import { FailureDetail } from "@/components/failure-detail";
 import { RunDetail } from "@/components/run-detail";
-import { EVENT, page, RUN, STEP, stubPaths } from "./helpers";
+import { EVENT, page, PLAN, RUN, STEP, stubPaths } from "./helpers";
 
 const address = vi.hoisted(() => ({ query: "" }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(address.query) }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(address.query),
+  useRouter: () => ({ push: vi.fn() }),
+}));
 
 beforeEach(() => void (address.query = ""));
 afterEach(() => {
@@ -37,8 +40,11 @@ const FAILURE = {
   failed_step_count: 1,
   failed_steps: [SEND],
   review: OPEN,
+  recovers_run_id: null,
+  recovered_by_run_id: null,
 };
 const PATH = `/failures/${RUN.id}`;
+const RECOVERY = `/runs/${RUN.id}/recovery`;
 const cells = (row: HTMLElement) =>
   within(row)
     .getAllByRole("cell")
@@ -156,6 +162,7 @@ describe("failure", () => {
     const attempt = { ...STEP.last_attempt, outcome: "failed", error: SEND.error };
     const { fetchStub } = stubPaths({
       [PATH]: { body: FAILURE },
+      [RECOVERY]: { body: { ...PLAN, reused_step_count: null } },
       [`/runs/${RUN.id}/steps/send/attempts`]: page([
         { ...attempt, attempt: 4, reason: "retries_exhausted" },
         { ...attempt, attempt: 3, outcome: "lost", error: null },
@@ -168,7 +175,7 @@ describe("failure", () => {
     expect(step).toHaveTextContent("The service said no. All of its retries are used up.");
     expect(step).toHaveTextContent("ref-1");
     expect(step).toHaveTextContent("4 attempts, with 1 retry and 2 lost");
-    expect(requests(fetchStub)).toEqual([PATH]);
+    expect(requests(fetchStub)).toEqual([PATH, RECOVERY]);
     const button = screen.getByRole("button", { name: "Show the attempts of Send" });
     expect(button).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(button);
@@ -223,7 +230,7 @@ describe("failure", () => {
       [`/runs/${RUN.id}/events`]: page([EVENT]),
     });
     render(<RunDetail id={RUN.id} />);
-    const link = await screen.findByRole("link", { name: "Failure and review" });
+    const link = await screen.findByRole("link", { name: "Failure, review and continuing it" });
     expect(link).toHaveAttribute("href", PATH);
   });
 });
@@ -231,7 +238,10 @@ describe("failure", () => {
 describe("review", () => {
   const save = () => screen.getByRole("button", { name: "Save the review" });
   const show = async (review: object = OPEN) => {
-    const stub = stubPaths({ [PATH]: { body: { ...FAILURE, review } } });
+    const stub = stubPaths({
+      [PATH]: { body: { ...FAILURE, review } },
+      [RECOVERY]: { body: PLAN },
+    });
     render(<FailureDetail id={RUN.id} />);
     await screen.findByRole("heading", { name: "Review" });
     return stub;

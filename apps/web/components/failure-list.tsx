@@ -5,16 +5,16 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useId } from "react";
 import { EmptyState } from "@/components/empty-state";
-import { CODES, REASON_NAMES, REVIEWS, ReviewLabel } from "@/components/failure-text";
+import { CODES, REASON_NAMES, REVIEWS, ReviewLabel, WhatHappened } from "@/components/failure-text";
 import { LoadState } from "@/components/load-state";
 import { Pager, usePages } from "@/components/pager";
 import { Cell, Table } from "@/components/table";
-import { getFailures, REVIEW_STATUSES, type Failure } from "@/lib/api";
-import { formatDate, plural } from "@/lib/format";
+import { getFailures, REVIEW_STATUSES } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 import { usePolling } from "@/lib/polling";
 
 const rarely = () => 15_000;
-const NAMES = ["review", "reason", "code", "workflow_id"] as const;
+const NAMES = ["review", "reason", "code", "recovered", "workflow_id"] as const;
 
 const LINK = "text-accent text-sm underline";
 
@@ -53,6 +53,15 @@ export function FailureList() {
           value={filter.get("code")}
           options={CODES.map((code) => [code, code])}
           onChange={(value) => change("code", value)}
+        />
+        <Choice
+          label="Continued"
+          value={filter.get("recovered")}
+          options={[
+            ["true", "In a new execution"],
+            ["false", "Not continued"],
+          ]}
+          onChange={(value) => change("recovered", value)}
         />
         {workflow && (
           <p className="text-sm">
@@ -163,6 +172,14 @@ function FailurePage({ filter, pages }: { filter: string; pages: ReturnType<type
                   <Cell name="Failed">{formatDate(failure.failed_at)}</Cell>
                   <Cell name="What happened">
                     <WhatHappened failure={failure} />
+                    {failure.recovered_by_run_id && (
+                      <Link
+                        href={`/executions/${failure.recovered_by_run_id}`}
+                        className={`${LINK} block`}
+                      >
+                        Continued in {failure.recovered_by_run_id.slice(0, 8)}
+                      </Link>
+                    )}
                   </Cell>
                   <Cell name="Review">
                     <ReviewLabel status={failure.review.status} />
@@ -175,28 +192,5 @@ function FailurePage({ filter, pages }: { filter: string; pages: ReturnType<type
         )
       }
     </LoadState>
-  );
-}
-
-/** The first step that failed is the cause, or the deadline. */
-function WhatHappened({ failure }: { failure: Failure }) {
-  const { error_code, failed_steps, failed_step_count } = failure;
-  const first = failed_steps[0];
-  return (
-    <>
-      {error_code && (
-        <span className="block">{REASON_NAMES[error_code] ?? `Code: ${error_code}`}</span>
-      )}
-      {first && (
-        <>
-          <span className="font-semibold">{first.name}</span>: {first.error.message}
-          <span className="text-muted block">
-            {first.reason && `${REASON_NAMES[first.reason] ?? first.reason}. `}
-            {failed_step_count > 1 &&
-              `${plural(failed_step_count - 1, "other step")} failed as well.`}
-          </span>
-        </>
-      )}
-    </>
   );
 }

@@ -6,6 +6,7 @@ import { useCallback, useId, useState } from "react";
 import { OUTCOMES, RunError, StepError } from "@/components/failure-text";
 import { LoadState } from "@/components/load-state";
 import { Pager, usePages } from "@/components/pager";
+import { Chain, Recovery } from "@/components/recovery";
 import { describeCounts, RunStateLabel } from "@/components/run-state";
 import {
   getEvents,
@@ -54,6 +55,12 @@ export function RunDetail({ id }: { id: string }) {
               <InputText input={run.input} />
             </section>
             <Steps id={id} active={isActive(run)} />
+            {run.state === "cancelled" && (
+              <Recovery id={id} title={`${run.workflow_name}, version ${run.workflow_version}`}>
+                Somebody cancelled it.
+              </Recovery>
+            )}
+            {(run.recovers_run_id || run.recovered_by_run_id) && <Chain id={id} />}
             <Timeline id={id} active={isActive(run)} />
           </>
         )}
@@ -95,9 +102,11 @@ function Summary({ run }: { run: Run }) {
           href={`/failures/${run.id}`}
           className="text-accent mt-1 inline-block text-sm underline"
         >
-          Failure and review
+          Failure, review and continuing it
         </Link>
       )}
+      <RunLink id={run.recovers_run_id}>Continues</RunLink>
+      <RunLink id={run.recovered_by_run_id}>Continued in</RunLink>
       <dl className="mt-3 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
         {facts.map(([name, value]) => (
           <div key={name}>
@@ -107,6 +116,21 @@ function Summary({ run }: { run: Run }) {
         ))}
       </dl>
     </section>
+  );
+}
+
+function RunLink({ id, children }: { id: string | null; children: string }) {
+  if (!id) return null;
+  return (
+    <p className="mt-1 text-sm">
+      {children}{" "}
+      <Link
+        href={`/executions/${id}`}
+        className="text-accent font-mono text-xs break-all underline"
+      >
+        {id}
+      </Link>
+    </p>
   );
 }
 
@@ -151,7 +175,11 @@ function Steps({ id, active }: { id: string; active: boolean }) {
   );
 }
 
-type PageProps = { id: string; active: boolean; pages: ReturnType<typeof usePages> };
+type PageProps = {
+  id: string;
+  active: boolean;
+  pages: ReturnType<typeof usePages>;
+};
 
 function StepsPage({ id, active, pages }: PageProps) {
   const { cursor } = pages;
@@ -205,6 +233,18 @@ function StepRow({ id, step }: { id: string; step: Step }) {
       </button>
       {step.state === "skipped" && (
         <p className="text-muted mt-2 text-sm">The execution took a different path.</p>
+      )}
+      {step.reused_from_run_id && (
+        <p className="text-muted mt-2 text-sm">
+          Not executed here. Its result comes from{" "}
+          <Link
+            href={`/executions/${step.reused_from_run_id}`}
+            className="text-accent font-mono text-xs underline"
+          >
+            {step.reused_from_run_id.slice(0, 8)}
+          </Link>{" "}
+          and may be out of date.
+        </p>
       )}
       {step.retry_at && (
         <p className="mt-2 text-sm">

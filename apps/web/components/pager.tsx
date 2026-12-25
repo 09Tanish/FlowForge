@@ -13,7 +13,11 @@ export function usePages() {
   };
 }
 
-type Props = { pages: ReturnType<typeof usePages>; next: string | null; label: string };
+type Props = {
+  pages: ReturnType<typeof usePages>;
+  next: string | null;
+  label: string;
+};
 
 const BUTTON =
   "border-line bg-surface hover:bg-canvas rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50";
