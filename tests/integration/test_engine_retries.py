@@ -6,6 +6,7 @@ FlowForge. Runs.finish() compares the saved events, attempts and states after ea
 
 import asyncio
 import random
+import re
 from collections import Counter
 from contextlib import suppress
 from datetime import datetime, timedelta
@@ -839,16 +840,29 @@ async def test_choosing_what_to_send_after_very_many_were_woken(runs: Runs, part
     await runs.rows("UPDATE runs SET claimed_at = now() - interval '1 h' * random()")
     await runs.rows("ANALYZE runs, steps")
     await runs.rows(ALL_DUE)
-    while await parts.orchestrator.wake_due_steps():
-        pass
-    assert len(await parts.dispatcher.find()) == 20
-    values = {"interval": 30.0, "aside": [], "batch": 20, "places": 20}
-    query = f"EXPLAIN (ANALYZE, FORMAT JSON) {WAITING.text}"
-    ((explained,),) = await runs.rows(query, **values)
+    names = {":interval": "$1", ":aside": "$2", ":batch": "$3", ":places": "$4"}
+    query = re.sub("|".join(names), lambda name: names[name[0]], WAITING.text)
 
     def compared(plan: dict[str, Any]) -> float:
-        removed: float = plan.get("Rows Removed by Join Filter", 0) * plan["Actual Loops"]
-        return removed + sum(compared(part) for part in plan.get("Plans", []))
+        removed = ("Rows Removed by Join Filter", "Rows Removed by Filter")
+        here: float = sum(plan.get(name, 0) for name in removed) * plan["Actual Loops"]
+        return here + sum(compared(part) for part in plan.get("Plans", []))
 
-    # Comparing all of them with each of the 40 runs that are looked at would be about 40,000.
-    assert compared(explained[0]["Plan"]) < 2000
+    # A plan is kept for the next times. Which one it is depends on when it is made.
+    async with runs.database.connect() as connection:
+        await connection.exec_driver_sql("SET plan_cache_mode = force_generic_plan")
+        plans: list[str] = []
+        while await parts.orchestrator.wake_due_steps():
+            plans.append(f"plan_{len(plans)}")
+            await connection.exec_driver_sql(
+                f"PREPARE {plans[-1]} (float8, uuid[], integer, integer) AS {query}"
+            )
+            execute = f"EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE {plans[-1]} (30, '{{}}', 20, 20)"
+            await connection.exec_driver_sql(execute)
+        assert len(plans) == 20
+        for plan in plans:
+            execute = f"EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE {plan} (30, '{{}}', 20, 20)"
+            ((explained,),) = await connection.exec_driver_sql(execute)
+            # Reading all of them for each of the 40 runs that are looked at would be about 80,000.
+            assert compared(explained[0]["Plan"]) <= 2000, plan
+    assert len(await parts.dispatcher.find()) == 20

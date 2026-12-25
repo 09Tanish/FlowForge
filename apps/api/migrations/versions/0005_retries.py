@@ -5,6 +5,7 @@ Revises: 0004
 """
 
 from collections.abc import Sequence
+from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
@@ -38,6 +39,8 @@ ERROR = (
     "AND (error_code IS NULL) = (error_message IS NULL)"
 )
 RUNNING = "state = 'running'"
+READY = "state = 'ready'"
+CLAIM = [sa.text("claimed_at NULLS FIRST"), "created_at", "id"]
 
 # What the release before this one can't read. Without a workflow of format 2 there is none of the
 # others, unless somebody added a type of node. Finished runs count too, because its API lists them.
@@ -69,6 +72,9 @@ def upgrade() -> None:
         ["retry_at", "run_id", "node_id"],
         postgresql_where=sa.text("state = 'waiting'"),
     )
+    _set_index(
+        "ix_steps_ready", "steps", ["dispatched_at"], f"{READY} AND dispatched_at IS NOT NULL"
+    )
 
     op.add_column("step_attempts", sa.Column("final_reason", sa.Text))
     _set_values("step_attempts", "outcome", OUTCOMES[0].format(OUTCOMES[1]))
@@ -93,7 +99,7 @@ def upgrade() -> None:
         "runs",
         "error_code IS NULL OR (error_code IN ('deadline_exceeded') AND state = 'failed')",
     )
-    _set_claim_index(f"{RUNNING} AND NOT parked")
+    _set_index("ix_runs_claim", "runs", CLAIM, f"{RUNNING} AND NOT parked")
     op.create_index(
         "ix_runs_deadline",
         "runs",
@@ -119,13 +125,14 @@ def downgrade() -> None:
     op.drop_column("workers", "schema_versions")
     _set_values("run_events", "type", EVENTS[0].format("", ""))
     op.drop_index("ix_runs_deadline", "runs")
-    _set_claim_index(RUNNING)
+    _set_index("ix_runs_claim", "runs", CLAIM, RUNNING)
     for column in ("error_code", "deadline_at", "parked"):  # With their constraints.
         op.drop_column("runs", column)
     op.drop_column("step_attempts", "final_reason")
     _set_check("step_attempts", "error", ERROR.format(""))
     _set_values("step_attempts", "error_code", CODES[0].format(""))
     _set_values("step_attempts", "outcome", OUTCOMES[0].format(""))
+    _set_index("ix_steps_ready", "steps", ["dispatched_at"], READY)
     op.drop_index("ix_steps_retry_at", "steps")
     for column in ("retry_at", "retries"):
         op.drop_column("steps", column)
@@ -159,11 +166,6 @@ def _set_check(table: str, name: str, condition: str) -> None:
     op.create_check_constraint(op.f(f"ck_{table}_{name}"), table, condition)
 
 
-def _set_claim_index(condition: str) -> None:
-    op.drop_index("ix_runs_claim", "runs")
-    op.create_index(
-        "ix_runs_claim",
-        "runs",
-        [sa.text("claimed_at NULLS FIRST"), "created_at", "id"],
-        postgresql_where=sa.text(condition),
-    )
+def _set_index(name: str, table: str, columns: list[Any], condition: str) -> None:
+    op.drop_index(name, table)
+    op.create_index(name, table, columns, postgresql_where=sa.text(condition))

@@ -179,7 +179,13 @@ class Step(Base):
         CheckConstraint("attempt >= 0", "attempt"),
         CheckConstraint("retries >= 0 AND retries <= attempt", "retries"),
         CheckConstraint("(state = 'waiting') = (retry_at IS NOT NULL)", "retry_at"),
-        Index("ix_steps_ready", "dispatched_at", postgresql_where=text("state = 'ready'")),
+        # Only what was sent. With all ready steps in it, PostgreSQL sometimes used it to look at
+        # the steps of one run, and read those of all runs.
+        Index(
+            "ix_steps_ready",
+            "dispatched_at",
+            postgresql_where=text("state = 'ready' AND dispatched_at IS NOT NULL"),
+        ),
         Index("ix_steps_claim", "run_id", "node_id", postgresql_where=text("state = 'ready'")),
         Index(
             "ix_steps_retry_at",
