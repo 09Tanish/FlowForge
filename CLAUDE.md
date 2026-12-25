@@ -5,14 +5,14 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 2, distributed execution. Milestone 2B, distributed workers, is accepted
+## Current phase: 2, distributed execution. Milestone 2C.1, the rules for retries, is in review
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
-The architecture of 2C is accepted, but nothing of it exists: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages describe what will be
-built, in four milestones. **Don't start 2C.1, 2C.2, 2C.3, 2C.4, 2D or 2E before the owner approves that milestone.** So no automatic retries of failed
-steps, retry policies, failure list, recovery runs, metrics endpoint, dashboard or scheduler yet. F-24 is corrected and accepted:
-`docs/reviews/f24-lock-starvation.md`.
+The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1 is built in the core
+only: `docs/reviews/phase-2c1-verification.md`. **Don't start 2C.2, 2C.3, 2C.4, 2D or 2E before the owner approves that milestone.** So format 2 stays
+refused outside the core, and there are no migration 0005, automatic retries, deadlines, failure list, recovery runs, metrics endpoint, dashboard or
+scheduler yet. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 
 **Phase approval policy**
@@ -101,8 +101,11 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - Tests that stop or empty Redis use the fixture `own_redis`, never a shared or a developer's Redis. Tests of several processes use the fixture `cluster`.
 - Cancelling must work without the definition, an orchestrator or a worker. Don't make it depend on a plan.
 - A handler can't be interrupted. Start it only with `Worker._run_in_thread`, which limits their number.
-- A node handler raises `NodeError` with a stable code and no data in the message, and says honestly whether it is
-  `repeatable`.
+- A node handler raises `NodeError` with a stable code and no data in the message. Its contract in the core says honestly whether it is `repeatable`,
+  and lists the failures it reports. Neither the handler nor a workflow can say something else.
+- What a failure means is decided in `FAILURE_RULES`, `decide_failure` and `decide_loss` only. The caller passes times and random numbers.
+- The core knows more states, events and codes than the tables. Extend `STEP_STATES`, `ERROR_CODES` and `Event` in `packages/shared` only with a migration.
+- Format 1 must behave as in the accepted release: `packages/core/tests/compatibility.py` compares them.
 - Every schema change is a migration with a working downgrade. Never edit a merged migration.
 - The interface never shows invented data, and says so when something isn't built.
 - Status is never shown by colour alone. Everything works by keyboard and at 360 px wide.

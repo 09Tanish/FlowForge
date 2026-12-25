@@ -96,6 +96,8 @@ def test_the_limits_themselves_are_allowed(fields: dict[str, Any]) -> None:
         ({"initial_delay_seconds": 60, "max_delay_seconds": 30}, "max_delay_seconds"),
         ({"initial_delay_seconds": 600}, "max_delay_seconds"),  # The default is shorter.
         ({"initial_delay_seconds": 60, "give_up_after_seconds": 30}, "give_up_after_seconds"),
+        # Here the default is shorter.
+        ({"initial_delay_seconds": 7200, "max_delay_seconds": 7200}, "give_up_after_seconds"),
         ({"give_up_after_seconds": 604_801}, "give_up_after_seconds"),
         ({"give_up_after_seconds": inf}, "give_up_after_seconds"),
         ({"multiplier": 0}, "multiplier"),

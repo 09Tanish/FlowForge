@@ -61,7 +61,7 @@ class RetryPolicy(BaseModel):
     @classmethod
     def name_each_code_once(cls, codes: tuple[str, ...]) -> tuple[str, ...]:
         if len(set(codes)) != len(codes):
-            raise ValueError("a failure code is listed twice")
+            raise ValueError("A failure code is listed twice")
         return codes
 
 

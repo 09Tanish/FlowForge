@@ -89,6 +89,15 @@ def test_a_reused_step_is_never_executed_again() -> None:
             apply_event(CHAIN, state, StepStarted("a", 1))
 
 
+@pytest.mark.parametrize("before", ["+", "*", "R", "p"])
+def test_only_results_of_the_same_run_before_come_before_a_reused_step(before: str) -> None:
+    """Otherwise it might have got other inputs."""
+    record = ended(CHAIN, RunState.RUNNING, f"{before}=R=")
+    with pytest.raises(ExecutionError) as caught:
+        recover(CHAIN, record.execution)
+    assert (caught.value.code, caught.value.node) == ("inconsistent_state", "b")
+
+
 def test_attempts_and_retries_begin_anew() -> None:
     plan = plan_execution(workflow_2("a:load_first", retry={"max_retries": 1}), SERVICES)
     record = ended(plan, RunState.FAILED, "!", a=Step(StepState.FAILED, 2, retries=1))

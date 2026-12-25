@@ -232,6 +232,17 @@ def test_other_branches_go_on_and_a_merge_waits() -> None:
     assert run.states == "+++R"
 
 
+def test_a_run_is_parked_only_while_a_step_waits() -> None:
+    run = Run("a:load_first b", "a>b")
+    assert not is_parked(initial_execution(run.plan))
+    assert not is_parked(run.execution)
+    run.play("a*", "aw")
+    assert is_parked(run.execution)
+    run.play("aR", "a*", "a+", "b*", "b+")
+    assert not is_parked(run.execution)
+    assert plan_execution(workflow("a:start"), SERVICES).policies == {}
+
+
 def test_an_exhausted_policy_leaves_only_the_failure() -> None:
     run = Run("a:load_first b", "a>b")
     run.play("a*", "aw", "aR", "a*", "aw", "aR", "a*")
@@ -410,6 +421,19 @@ def test_impossible_numbers_are_refused(step: Step) -> None:
     assert (caught.value.code, caught.value.node) == ("inconsistent_state", "a")
 
 
+def test_a_skipped_step_was_never_started() -> None:
+    plan = plan_execution(workflow_2("s:start a:branch b", "s>a", "a.yes>b"), SERVICES)
+    steps = {
+        "s": Step(StepState.SUCCEEDED, 1, MAIN),
+        "a": Step(StepState.SUCCEEDED, 1, frozenset({"no"})),
+        "b": Step(StepState.SKIPPED),
+    }
+    recover(plan, Execution(RunState.SUCCEEDED, steps))
+    steps["b"] = Step(StepState.SKIPPED, 1)
+    with pytest.raises(ExecutionError):
+        recover(plan, Execution(RunState.SUCCEEDED, steps))
+
+
 def test_format_1_has_no_waiting_steps_and_no_deadline() -> None:
     plan = plan_execution(workflow("a:load_first"), SERVICES)
     for run, step in (
@@ -430,6 +454,12 @@ def test_a_run_that_failed_without_a_failed_step_needs_a_deadline() -> None:
     done = Execution(RunState.FAILED, {"a": Step(StepState.SUCCEEDED, 1, MAIN)})
     with pytest.raises(ExecutionError):
         recover(Run("a:load_first", deadline=60).plan, done)
+    # A deadline cancels everything at once, so nothing goes on beside a cancelled step.
+    halfway = {"a": Step(StepState.CANCELLED, 1), "b": Step(StepState.RUNNING, 1)}
+    with pytest.raises(ExecutionError):
+        recover(
+            Run("a:load_first b:load_first", deadline=60).plan, Execution(RunState.RUNNING, halfway)
+        )
 
 
 # Counting

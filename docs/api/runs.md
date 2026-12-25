@@ -141,7 +141,8 @@ lost. Its codes are in [error handling](../architecture/error-handling.md#codes)
 }
 ```
 
-[State machines](../architecture/state-machines.md) explains the states.
+[State machines](../architecture/state-machines.md) explains the states. `/openapi.json` also lists the states `waiting` and `reused` and four failure codes for
+services. They belong to milestone 2C.2, and no answer contains them before.
 
 ## Cancel a run
 

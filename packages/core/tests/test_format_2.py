@@ -195,11 +195,17 @@ def test_a_policy_without_effect_is_a_warning() -> None:
     assert code == "retry_without_effect"
     assert hint == "Available: dependency_unavailable, rate_limited."
     assert "has effects outside FlowForge" in message
+    (example,) = (path for path in INVALID if path.stem == "without-effect")
+    (issue,) = validate_text(example.read_bytes(), BUILTIN_TYPES, formats=BOTH).issues
+    assert issue.message == (
+        "'load' is never tried again after these failures, because it can't fail that way."
+    )
 
 
 def test_a_type_that_is_unknown_does_not_hide_wrong_codes() -> None:
     codes = [code for code, _, _ in issues_of("nothing", "timeuot")]
     assert codes == ["unknown_failure_code", "unknown_node_type"]
+    assert [code for code, _, _ in issues_of("nothing", "timeout")] == ["unknown_node_type"]
 
 
 def test_problems_next_to_an_unreadable_part_are_still_found() -> None:
