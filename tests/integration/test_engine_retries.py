@@ -176,6 +176,7 @@ async def test_the_retries_are_used_up(runs: Runs, parts: Parts, outside: Outsid
     ]
     assert outside.of(run_id, "call") == 3
     assert (await step(runs, run_id))[:3] == ("failed", 3, 2)
+    assert (await runs.step(run_id, "call"))["last_attempt"]["reason"] == "retries_exhausted"
     assert parts.storage.monitor.counts[Happened.RETRY_SCHEDULED, "rate_limited"] == 2
     assert parts.storage.monitor.total(Happened.RETRY_DUE) == 2
 
@@ -716,12 +717,13 @@ async def test_very_many_due_steps_of_a_run_that_others_use(runs: Runs, patient:
 async def test_what_is_shown_of_a_waiting_step(runs: Runs, parts: Parts) -> None:
     """Waiting for a retry isn't waiting for a worker, and both have a number of their own."""
     run_id, _ = await until_waiting(runs, parts, one("rate_limited", max_retries=3) | HOUR)
-    other = await runs.submit(one())
-    await parts.orchestrator.start_next_run()
+    others = [await runs.submit(one()) for _ in range(2)]
+    while await parts.orchestrator.start_next_run():
+        pass
     shown = (await runs.api.get("/operations")).json()
-    assert shown["runs"] == {"pending": 0, "running": 2, "parked": 1}
+    assert shown["runs"] == {"pending": 0, "running": 3, "parked": 1}
     steps = shown["steps"]
-    assert (steps["waiting"], steps["waiting_for_retry"], steps["active_leases"]) == (1, 1, 0)
+    assert (steps["waiting"], steps["waiting_for_retry"], steps["active_leases"]) == (2, 1, 0)
     ((due, deadline),) = await runs.rows(
         "SELECT retry_at, deadline_at FROM steps JOIN runs ON id = run_id WHERE retry_at > now()"
     )
@@ -729,7 +731,7 @@ async def test_what_is_shown_of_a_waiting_step(runs: Runs, parts: Parts) -> None
     assert datetime.fromisoformat(run["deadline_at"]) == deadline
     assert run["step_counts"] == {"pending": 1, "succeeded": 1, "waiting": 1}
     listed = (await runs.api.get("/runs")).json()["items"]
-    assert [item["deadline_at"] is None for item in listed] == [True, False]
+    assert [item["deadline_at"] is None for item in listed] == [True, True, False]
     (waiting,) = (
         item
         for item in (await runs.api.get(f"/runs/{run_id}/steps")).json()["items"]
@@ -742,7 +744,8 @@ async def test_what_is_shown_of_a_waiting_step(runs: Runs, parts: Parts) -> None
     assert waiting["last_attempt"]["outcome"] == "retry_scheduled"
     events = (await runs.api.get(f"/runs/{run_id}/events")).json()["items"]
     assert (events[-1]["type"], events[-1]["attempt"]) == ("step_retry_scheduled", 1)
-    assert await play(runs, parts, other) == "succeeded"
+    for other in others:
+        assert await play(runs, parts, other) == "succeeded"
 
 
 async def test_waiting_runs_do_not_keep_others_from_starting(
