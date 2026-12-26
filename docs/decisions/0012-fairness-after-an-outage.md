@@ -101,6 +101,6 @@ Added on 2026-12-26. The rules are those of option D. These details are differen
 | A run that is active anyway needs no place for its retry | It has one already, and would otherwise wait behind thousands of others |
 | The kinds also take turns if a single place is free, because the dispatcher remembers the last one | The prototype preferred ordinary steps then, so retries could have starved |
 | Only the next step of a run decides about its kind | Looking for retries among all ready steps of large runs [was too slow](../architecture/dispatch-reconciliation.md#which-steps-first) |
-| Retries are only looked for while there are some | Otherwise [all passes](../architecture/dispatch-reconciliation.md#which-steps-first) would take longer |
+| Without retries, the dispatcher uses the simple query as before | Otherwise [all passes](../architecture/dispatch-reconciliation.md#which-steps-first) would take longer |
 
 As expected, there is no migration, no setting and no change of the API.
