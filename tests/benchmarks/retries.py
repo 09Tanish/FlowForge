@@ -102,8 +102,8 @@ async def times(action: Callable[[], Awaitable[Any]], number: int = 300) -> str:
 
 
 @asynccontextmanager
-async def parts_of_engine() -> AsyncIterator[Parts]:
-    settings = EngineSettings()
+async def parts_of_engine(**limits: int) -> AsyncIterator[Parts]:
+    settings = EngineSettings().model_copy(update=limits)
     database = create_engine(settings, "flowforge-orchestrator")
     parts = Parts(database, settings, {**BUILTIN_HANDLERS, **outside().handlers()})
     try:
@@ -207,7 +207,8 @@ async def waking(runs: Runs) -> None:
         await waiting_runs(runs, number, steps=steps)
         await runs.rows(LATER.format("now()"))
         await tidy(runs)
-        async with parts_of_engine() as parts:
+        # With the usual limit, only 1,000 runs would be woken.
+        async with parts_of_engine(engine_max_active_runs=10_000) as parts:
             watch.ms.clear()
             begun = time.perf_counter()
             while await parts.orchestrator.wake_due_steps():

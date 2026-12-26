@@ -84,7 +84,7 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A
   shared pool in front of PostgreSQL would need a direct connection for the leadership.
 - **The registry and the operations API have no history.** Metrics over time are milestone 2D.
-- **After their retry, runs are ordinary ones.** If many of them have several steps left, a new run waits for one turn of up to 1,000 active runs for each of its steps. @@LONGDEBT@@ See the
+- **After their retry, runs are ordinary ones.** If many of them have several steps left, a new run waits for one turn of up to 1,000 active runs for each of its steps. With 3,000 such runs, a small new run took 8 seconds. See the
   [measurement](benchmarks/phase-2c5.md#runs-with-several-steps). Fairness between workflows or people would need weights: [option H](decisions/0012-fairness-after-an-outage.md#options), not before Phase 5.
 - **A handler can't say when a service wants to be asked again** (`Retry-After`). The rule in the core accepts such a time, but nothing passes it on. The
   first connector in Phase 4 needs it.

@@ -175,14 +175,15 @@ Both are needed. New runs that start but wait behind the storm for their second 
 | What becomes due at once | What others notice |
 | --- | --- |
 | 10,000 steps of one run | Hardly anything. That run gets one place at a time. |
-| One step each in 10,000 runs | @@STORM@@ |
+| One step each in 10,000 runs | **Hardly anything.** With four workers, all of them have ended after about 70 seconds. [Small runs](../benchmarks/phase-2c5.md#storm) that are created meanwhile take 0.6 seconds, and at most 1. Before 2C.5 it was 35, and up to 68. |
 
 The second case needs more than one failing service, because jitter spreads those. It happens **after an outage of FlowForge itself**: whatever became
 due in the meantime is due at once then.
 
 This is the fairness that FlowForge has: between runs, and between retries and everything else. Not between workflows or people.
 
-**What still waits:** after its retry, a run is an ordinary one. If many of them have several steps left, a new run waits for one turn of those that are active, at most 1,000. @@LONG@@
+**What still waits:** after its retry, a run is an ordinary one. If many of them have several steps left, a new run waits for one turn of those that are active, at most 1,000. With 3,000 runs of four more
+steps each, a small new run [took](../benchmarks/phase-2c5.md#runs-with-several-steps) 8 seconds in the middle and up to 12.5. Before, it was 48, and up to 95.
 
 **There is no limit for each service.** Ten workflows that call the same service each have their own policies, and together they may still be too
 much. That belongs to the connectors, which know the service.
