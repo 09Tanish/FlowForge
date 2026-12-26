@@ -47,6 +47,7 @@ T-8, T-13 to T-15, T-20 and T-21 again, all with this code:
 | --- | --- | --- |
 | `test_waiting_runs_do_not_keep_others_from_starting` | After waking, 4 runs aren't parked instead of 11: the 3 that the limit allows, and one that waits to start | It expected that woken runs pass the limit. This is what the decision changes. |
 | `test_choosing_what_to_send_after_very_many_were_woken` | A limit of 2,000 active runs. It checks both queries now: the simple one with its old limit of 2,000 compared rows, the one with turns with 5,000. | It needs 2,000 woken runs. With turns, each run is looked at twice: 4,040 rows. Without the protection it would be about 80,000, so the test still notices that. |
+| `test_what_is_shown_of_a_waiting_step`, `test_a_run_is_parked_only_while_nothing_else_can_be_done` | A fixed delay instead of a random one | Changed after the acceptance. They need a step that still waits. The random delay can be a few milliseconds, and then they fail, as the first one did in CI. They check the same as before. |
 
 No other existing test was changed.
 

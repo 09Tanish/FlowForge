@@ -717,7 +717,9 @@ async def test_very_many_due_steps_of_a_run_that_others_use(runs: Runs, patient:
 
 async def test_what_is_shown_of_a_waiting_step(runs: Runs, parts: Parts) -> None:
     """Waiting for a retry isn't waiting for a worker, and both have a number of their own."""
-    run_id, _ = await until_waiting(runs, parts, one("rate_limited", max_retries=3) | HOUR)
+    run_id, _ = await until_waiting(
+        runs, parts, one("rate_limited", max_retries=3, jitter="none") | HOUR
+    )
     others = [await runs.submit(one()) for _ in range(2)]
     while await parts.orchestrator.start_next_run():
         pass
@@ -777,7 +779,7 @@ async def test_a_run_is_parked_only_while_nothing_else_can_be_done(
 ) -> None:
     body = workflow(
         call("a", "service_failed", max_retries=3),
-        call("b", "service_failed", max_retries=3),
+        call("b", "service_failed", max_retries=3, jitter="none"),
         node("c"),
         edges=["start a", "start b", "b c"],
     )
