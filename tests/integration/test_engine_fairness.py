@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from engines import ALL_DUE, Parts, Runs, chain, copy_run, fan_out, node, play, workflow
+from engines import ALL_DUE, Parts, Runs, chain, copy_run, fan_out, node, play, using, workflow
 from nodes import Outside, call
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -49,6 +49,24 @@ async def parked(runs: Runs, parts: Parts, number: int) -> None:
     await copy_run(runs, run_id, number - 1)
     await runs.rows(ALL_DUE)
     assert await runs.rows("SELECT count(*) FROM runs WHERE parked") == [(number,)]
+
+
+async def active_and_due(runs: Runs, parts: Parts) -> str:
+    """A run with a due retry that is active anyway, because of another step."""
+    body = workflow(
+        call("call", "service_failed", max_retries=1),
+        node("other"),
+        edges=["start call", "start other"],
+    )
+    run_id = await runs.submit(body)
+    assert await parts.orchestrator.start_next_run()
+    for name in ("start", "call"):
+        claim = await parts.worker.claim(StepMessage(run_id=UUID(run_id), node_id=name, attempt=1))
+        assert claim
+        await parts.worker._handle(claim)
+    due = "UPDATE steps SET retry_at = now() WHERE state = 'waiting' AND run_id = :id"
+    await runs.rows(due, id=UUID(run_id))
+    return run_id
 
 
 async def active(runs: Runs) -> int:
@@ -126,6 +144,89 @@ async def test_nobody_saves_up_places(runs: Runs, limited: Limited) -> None:
     assert await runs.rows(pending) == [(1,)], "two of four places again"
 
 
+async def test_whoever_was_ahead_owes_nothing_after_the_others_have_gone(
+    runs: Runs, limited: Limited
+) -> None:
+    parts = limited(engine_max_active_runs=4)
+    pending = "SELECT count(*) FROM runs WHERE state = 'pending'"
+    await parked(runs, parts, 12)
+    await runs.submit(chain(1))
+    while await parts.orchestrator.work():  # Two for parked runs, one for the new one.
+        pass
+    await parts.orchestrator.wake_due_steps()  # The last one, because nobody new waits.
+    assert await active(runs) == 4
+    for _ in range(2):
+        await runs.submit(chain(1))
+        await cancel_one(runs)
+    while await parts.orchestrator.work():
+        pass
+    assert await runs.rows(pending) == [(1,)], "one of two places"
+
+
+async def test_the_retry_of_an_active_run_is_no_place_for_a_parked_one(
+    runs: Runs, limited: Limited
+) -> None:
+    parts = limited(engine_max_active_runs=4)
+    pending = "SELECT count(*) FROM runs WHERE state = 'pending'"
+    await parked(runs, parts, 9)
+    await active_and_due(runs, parts)
+    for _ in range(6):
+        await runs.submit(chain(1))
+    while await parts.orchestrator.work():
+        pass
+    assert await active(runs) == 4
+    assert await runs.rows(pending) == [(4,)], "one place for a parked run, and two for new ones"
+    await cancel_one(runs)
+    await parts.orchestrator.work()
+    assert await runs.rows(pending) == [(4,)], "now it is the turn of a parked one"
+
+
+async def test_looking_behind_parked_runs(
+    runs: Runs, limited: Limited, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It takes what is due in active runs, one after the other, and leaves everything else."""
+    monkeypatch.setattr("flowforge_engine.orchestrator.MAX_WOKEN_TOGETHER", 1)
+    parts = limited(engine_max_active_runs=5, engine_poll_seconds=0)
+    await parked(runs, parts, 3)
+    names = ("busy", "due", "later", "expired", "next")
+    ids = {name: await active_and_due(runs, parts) for name in names}
+    due = "UPDATE steps SET retry_at = now() - make_interval(secs => :ago) WHERE state = 'waiting'"
+    await runs.rows(due, ago=1000)
+    ago = {"busy": 50, "due": 40, "later": -3600, "expired": 45, "next": 30}
+    for name, seconds in ago.items():
+        await runs.rows(f"{due} AND run_id = :id", ago=seconds, id=UUID(ids[name]))
+    expired = "UPDATE runs SET deadline_at = now() WHERE id = :id"
+    await runs.rows(expired, id=UUID(ids["expired"]))
+
+    async def ready() -> set[str]:
+        states = {name: (await runs.steps(run_id))["call"][0] for name, run_id in ids.items()}
+        return {name for name, state in states.items() if state == "ready"}
+
+    async with using(runs, ids["busy"]):
+        assert not await parts.orchestrator.wake_due_steps()
+        assert set(parts.orchestrator._overdue) == {UUID(ids["busy"])}
+        assert await ready() == set()
+        await parts.orchestrator.wake_due_steps()
+        assert await ready() == {"due"}
+        parts.storage.settings = parts.storage.settings.model_copy(
+            update={"engine_poll_seconds": 60}
+        )
+        await parts.orchestrator.wake_due_steps()
+        assert await ready() == {"due", "next"}
+    again = await active_and_due(runs, limited(engine_max_active_runs=50))
+    await parts.orchestrator.wake_due_steps()  # Not in every round, because this search is slow.
+    assert (await runs.steps(again))["call"][0] == "waiting"
+    parts.orchestrator._look_in_active_at = 0
+    await parts.orchestrator.wake_due_steps()
+    assert (await runs.steps(again))["call"][0] == "ready"
+    parts.orchestrator._look_in_active_at = 0
+    await parts.orchestrator.wake_due_steps()
+    async with using(runs, ids["later"]):
+        parts.orchestrator._look_in_active_at = 0
+        await parts.orchestrator.wake_due_steps()
+        assert set(parts.orchestrator._overdue) == {UUID(ids["busy"])}
+
+
 async def test_a_new_run_that_cannot_start_takes_no_places(runs: Runs, limited: Limited) -> None:
     parts = limited(engine_max_active_runs=4)
     await parked(runs, parts, 6)
@@ -139,16 +240,10 @@ async def test_an_active_run_needs_no_place_for_its_retry(runs: Runs, limited: L
     parts = limited(engine_max_active_runs=1)
     await parked(runs, parts, 150)
     await runs.rows("UPDATE steps SET retry_at = now() - interval '1 h' WHERE state = 'waiting'")
-    body = workflow(
-        call("call", "service_failed", max_retries=1), node("other"),
-        edges=["start call", "start other"],
-    )  # fmt: skip
-    run_id = await runs.submit(body)
-    assert await parts.orchestrator.start_next_run()
-    await parts.complete("start", "call")
-    await runs.rows("UPDATE steps SET retry_at = now() WHERE retry_at > now()")
+    run_id = await active_and_due(runs, parts)
     assert await active(runs) == 1
-    await parts.orchestrator.wake_due_steps()
+    more = await parts.orchestrator.wake_due_steps()
+    assert not more, "nothing can be done before a run has ended"
     assert (await runs.steps(run_id))["call"] == ("ready", 1)
     assert await active(runs) == 1
 
@@ -224,6 +319,7 @@ async def test_a_run_with_both_kinds_of_steps(runs: Runs, limited: Limited) -> N
     await parts.orchestrator.wake_due_steps()
     found = [waiting.message.node_id for waiting in await parts.dispatcher.find()]
     assert found == ["a0", "a1", "a2", "b0", "b1", "b2"], "each once, in the order of the run"
+    assert parts.storage.has_retries, "its next step is tried again"
     assert await play(runs, parts, run_id) == "succeeded"
 
 
