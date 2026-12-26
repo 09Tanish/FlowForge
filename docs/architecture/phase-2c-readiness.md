@@ -1,7 +1,8 @@
 # Milestone 2C: compatibility, tests and plan
 
-**Milestones 2C.1, the rules in the core, 2C.2, their execution, and 2C.3, the [list of failures with reviews](../reviews/phase-2c3-verification.md), are accepted.
-Milestone 2C.4, recovery runs, is approved and not built yet.** The [switch](#the-switch) is closed, so retries and deadlines can't be used yet. The list of failures doesn't need it. This page says how retries, failures and recovery can be added to what exists, how that is tested
+**All four milestones are accepted, and [2C as a whole](../acceptance/phase-2c-acceptance.md)**: 2C.1, the rules in the core, 2C.2, their execution, 2C.3, the
+[list of failures with reviews](../reviews/phase-2c3-verification.md), and 2C.4, [recovery runs](linked-recovery.md). The [switch](#the-switch) is closed, so retries,
+deadlines and recovery runs can't be used yet. The list of failures doesn't need it. This page says how retries, failures and recovery can be added to what exists, how that is tested
 and in which steps it is built. The decisions are in [0011](../decisions/0011-retries-and-terminal-failures.md), and the design is in four pages:
 [states and counters](retry-state-machine.md), [policy and failures](retry-policy.md), [scheduling and storage](retry-scheduling.md), [failed runs and
 recovery](dead-letter-management.md).
@@ -50,7 +51,7 @@ The order is the one that [exists already](distributed-workers.md#updating-to-a-
 | 2 | Migrations | New processes can't work, because columns are missing. Old ones work on the new tables. |
 | 3 | Workers | They would leave runs of format 2 alone |
 | 4 | Orchestrator | It wouldn't wake anything. Such runs would wait. |
-| 5 | API, then web interface | See the table below: the old API can't show a waiting step |
+| 5 | API, then web interface | See the table below: the old API can't show a waiting step, and an old web interface can't show a reused one. The new web interface needs the new API. |
 | 6 | **Open the switch** | Before that, no data exists that 2B can't read |
 
 With Docker Compose on one machine, 2 to 5 are one command.
@@ -74,9 +75,13 @@ against it.
 **What the check can't see:** the orchestrator isn't in the registry, and an old worker can be started later. Both leave such runs alone and do no
 harm, but the runs wait. Closing the switch again stops new use. Runs that exist go on.
 
+**Corrected in 2C.4:** for recovery runs that was only true of processes of 2B, with which it had been tested. Those of 2C.1 to 2C.3 know the state `reused`, but not where the results are.
+They would have skipped every step after a reused one and called the run a success. Migration `0007` therefore has a [trigger that refuses them](linked-recovery.md#old-processes), so it is true of all.
+
 ### Old processes and new data
 
-Tested with the real processes of 2B on the proposed tables. This is what would happen without the switch:
+Tested with the real processes of 2B on the proposed tables. This is what would happen without the switch. With the real tables, and 2C.3 as well, it was [repeated in
+2C.4](../reviews/phase-2c4-verification.md#the-update-from-2b).
 
 | Old process | A run of format 2 | One step that is `waiting` or `reused` |
 | --- | --- | --- |
@@ -164,7 +169,7 @@ Expected before anything was built. What the real code needs is [measured](../be
 ### Benchmarks
 
 2C.2 to 2C.4 measure these with the real processes, on the machine and with the method of [2B](../benchmarks/phase-2b.md). A missed goal is reported
-and not hidden. Results so far: [2C.2](../benchmarks/phase-2c2.md), and [2C.3](../benchmarks/phase-2c3.md) for the page of failures.
+and not hidden. Results so far: [2C.2](../benchmarks/phase-2c2.md), [2C.3](../benchmarks/phase-2c3.md) for the page of failures, and [2C.4](../benchmarks/phase-2c4.md) for recovery runs and all of them once more.
 
 | Measurement | Goal |
 | --- | --- |
@@ -208,7 +213,7 @@ end of 2C.4.
 | **2C.1** Rules: accepted | `repeatable` and the possible failures in the contract of each type. Four codes, the [matrix](retry-policy.md#which-failure-means-what), the decision about the next attempt. Format 2 beside 1 with its schema and checks. States `waiting` and `reused`, all events, `wake`. | T-1 to T-5, T-16, T-17 and T-26 in the core. Format 1 is compared with today's rules. Nothing changes for users: the API still refuses format 2. The owner accepted it on 2026-12-25. |
 | **2C.2** Execution: accepted | Migration 0005. Saving failures and retries, waking, parked runs, deadlines. The registry reports formats. Handlers get the identity of the operation. API and web interface can show waiting steps. The switch, closed. | T-1 to T-17, T-19 to T-23 and T-28 with real services and processes. Benchmarks. The owner accepted it on 2026-12-25. |
 | **2C.3** Failures: accepted | Migration 0006. List, details, attempt history, reviews, page in the web interface | The [contracts](dead-letter-management.md#api) are tested, with 100,000 failed runs |
-| **2C.4** Recovery and acceptance | Migration 0007. Recovery runs with confirmation, in API and web interface. Then everything together: update from 2B with old and new processes, all scenarios, all benchmarks, demonstrations. | T-1 to T-28. The owner accepts 2C and decides about the switch. |
+| **2C.4** Recovery and acceptance: [accepted](../reviews/phase-2c4-verification.md) | Migration 0007. Recovery runs with confirmation, in API and web interface. Then everything together: update from 2B with old and new processes, all scenarios, all benchmarks, demonstrations. | T-1 to T-28. The owner accepts 2C and decides about the switch. |
 
 **Changed from the suggested three:** recovery runs get a milestone of their own, because they touch the start of a run, the loading of inputs, the
 API and the web interface. Together with the list, reviews and the acceptance they would be too much for one review.

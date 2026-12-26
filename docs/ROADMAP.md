@@ -20,7 +20,7 @@ only after the owner accepted the one before it and approved the next.
 | --- | --- | --- |
 | 2A | Reliable delivery of steps through Redis. Still one engine process. | Accepted, merged on 2026-12-24 |
 | 2B | [Distributed workers](architecture/distributed-workers.md) and one active orchestrator | Accepted, merged on 2026-12-24 |
-| 2C | Retry policies and management of failed steps | [Architecture accepted](decisions/0011-retries-and-terminal-failures.md) on 2026-12-25. 2C.1, the rules in the core, 2C.2, their execution, and 2C.3, the [list of failures](reviews/phase-2c3-verification.md), are accepted. 2C.4, recovery runs, is approved and not built yet. |
+| 2C | Retry policies and management of failed steps | [Architecture accepted](decisions/0011-retries-and-terminal-failures.md) on 2026-12-25. [Accepted as a whole](acceptance/phase-2c-acceptance.md) on 2026-12-26, switched off: 2C.1, the rules in the core, 2C.2, their execution, 2C.3, the [list of failures](reviews/phase-2c3-verification.md), and 2C.4, [recovery runs](reviews/phase-2c4-verification.md). A small milestone 2C.5 is only [proposed](decisions/0012-fairness-after-an-outage.md). |
 | 2D | Observability, performance and reliability | Not started |
 | 2E | Scheduling of workflows | Not started |
 

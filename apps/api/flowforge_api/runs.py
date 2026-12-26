@@ -8,10 +8,11 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Path, Request, Response
+from fastapi import APIRouter, Header, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Row, Select, Text, cast, func, select, text, tuple_
+from sqlalchemy import Row, Select, Text, cast, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from flowforge_api.database import transaction
 from flowforge_api.errors import ApiError
@@ -88,6 +89,11 @@ class RunSummary(BaseModel):
     error_code: RunFailureCode | None = Field(
         description="Why it failed, if that wasn't because of a step"
     )
+    recovers_run_id: UUID | None = Field(description="The run that this one continues")
+    recovered_by_run_id: UUID | None = Field(description="The run that continues this one")
+    origin_run_id: UUID | None = Field(
+        description="The first run of the chain, if this one continues another"
+    )
     step_counts: dict[StepState, int] = Field(description="Steps in each state that occurs")
 
 
@@ -132,6 +138,9 @@ class StepResponse(BaseModel):
     attempt: int
     retries: int = Field(description="Failures that were followed by another attempt")
     retry_at: datetime | None = Field(description="When the next attempt is due, while it waits")
+    reused_from_run_id: UUID | None = Field(
+        description="The run that executed it, if this one only uses its result"
+    )
     last_attempt: AttemptResponse | None
 
 
@@ -172,8 +181,20 @@ class EventPage(BaseModel):
     next_cursor: str | None
 
 
+_Following = aliased(Run)
+RECOVERED_BY = (
+    select(_Following.id)
+    .where(_Following.recovers_run_id == Run.id)
+    .correlate(Run)
+    .scalar_subquery()
+    .label("recovered_by_run_id")
+)
+_ELSEWHERE: dict[str, Any] = {
+    "workflow_name": WorkflowVersion.name.label("workflow_name"),
+    "recovered_by_run_id": RECOVERED_BY,
+}
 SUMMARY = tuple(
-    WorkflowVersion.name.label(name) if name == "workflow_name" else getattr(Run, name)
+    _ELSEWHERE[name] if name in _ELSEWHERE else getattr(Run, name)
     for name in RunSummary.model_fields
     if name != "step_counts"
 )
@@ -194,7 +215,7 @@ NODES = text("""
         json_array_elements(v.definition -> 'nodes') node
     WHERE runs.id = :run_id AND node ->> 'id' = ANY(:node_ids)
 """)
-# A connection was active if there is an output at its source.
+# A connection was active if there is an output at its source. A reused step has it in another run.
 ARRIVED = text(f"""
     SELECT edge ->> 'target_port' AS port, edge ->> 'source' AS source,
         edge ->> 'source_port' AS source_port, octet_length(data::text) AS size_bytes,
@@ -203,8 +224,9 @@ ARRIVED = text(f"""
     FROM runs
     JOIN workflow_versions v ON v.workflow_id = runs.workflow_id AND v.version = workflow_version
     CROSS JOIN json_array_elements(v.definition -> 'edges') WITH ORDINALITY AS edges (edge, place)
-    JOIN step_outputs o ON o.run_id = runs.id AND o.node_id = edge ->> 'source'
-        AND o.port = edge ->> 'source_port'
+    JOIN steps source ON source.run_id = runs.id AND source.node_id = edge ->> 'source'
+    JOIN step_outputs o ON o.run_id = coalesce(source.reused_from_run_id, runs.id)
+        AND o.node_id = source.node_id AND o.port = edge ->> 'source_port'
     WHERE runs.id = :run_id AND edge ->> 'target' = :node_id
     ORDER BY place LIMIT {MAX_INPUTS_SHOWN}
 """)  # noqa: S608 - only constants of this module
@@ -242,7 +264,7 @@ async def submit_run(
             run = await _find_by_key(session, workflow_id, idempotency_key)
         else:
             created = None
-        described = await _describe(session, run.id) if run else None
+        described = await describe_run(session, run.id) if run else None
     assert run and described  # noqa: S101 - it was found, or created just now by this or another request
     if created is None:
         same_version = wanted.version in (None, run.workflow_version)
@@ -257,12 +279,16 @@ async def submit_run(
 
 
 @router.get("/runs", summary="List runs, newest first")
-async def list_runs(
+async def list_runs(  # noqa: PLR0913 - the parameters of the request
     request: Request,
+    *,
     limit: Limit = 50,
     cursor: Cursor = None,
     workflow_id: UUID | None = None,
     state: RunState | None = None,
+    chain_of: Annotated[
+        UUID | None, Query(description="Only this run and those that continue each other with it")
+    ] = None,
 ) -> RunPage:
     order = (Run.created_at, Run.id)
     query = (
@@ -276,6 +302,11 @@ async def list_runs(
         query = query.where(Run.state == state)
     if after := decode_cursor(cursor, tuple[Moment, UUID]):
         query = query.where(tuple_(*order) < after)
+    if chain_of:
+        one = aliased(Run)
+        first = select(func.coalesce(one.origin_run_id, one.id)).where(one.id == chain_of)
+        origin = first.scalar_subquery()
+        query = query.where(or_(Run.id == origin, Run.origin_run_id == origin))
     async with transaction(request) as session:
         rows = (await session.execute(query.limit(limit + 1))).all()
         counts = await _count_steps(session, [row.id for row in rows[:limit]])
@@ -290,7 +321,7 @@ async def list_runs(
 @router.get("/runs/{run_id}", summary="Read a run")
 async def read_run(request: Request, run_id: UUID) -> RunResponse:
     async with transaction(request) as session:
-        return await _describe(session, run_id)
+        return await describe_run(session, run_id)
 
 
 @router.post("/runs/{run_id}/cancel", summary="Cancel a run")
@@ -304,11 +335,11 @@ async def cancel_run(request: Request, run_id: UUID) -> RunResponse:
         try:
             decision = await cancel_saved_run(session, run_id)
         except RunNotFoundError:
-            raise _run_not_found() from None
+            raise run_not_found() from None
         if decision.ignored is Ignored.LATE:
             message = f"This run has already {decision.execution.run}."
             raise ApiError(409, "run_finished", message)
-        return await _describe(session, run_id)
+        return await describe_run(session, run_id)
 
 
 @router.get("/runs/{run_id}/steps", summary="List the steps of a run by node ID")
@@ -335,9 +366,11 @@ async def read_step(request: Request, run_id: UUID, node_id: NodeId) -> StepDeta
         .order_by(StepAttempt.attempt.desc())
         .limit(MAX_ATTEMPTS_SHOWN)
     )
+    has_result = func.coalesce(Step.reused_from_run_id, Step.run_id)
     outputs = (
         select(StepOutput.port, *PREVIEW)
-        .where(StepOutput.run_id == run_id, StepOutput.node_id == node_id)
+        .join(Step, (StepOutput.run_id == has_result) & (StepOutput.node_id == Step.node_id))
+        .where(Step.run_id == run_id, Step.node_id == node_id)
         .order_by(StepOutput.port)
     )
     async with transaction(request) as session:
@@ -396,11 +429,11 @@ async def list_events(
     return EventPage(items=items, next_cursor=encode_cursor(items[-1].sequence) if more else None)
 
 
-async def _describe(session: AsyncSession, run_id: UUID) -> RunResponse:
+async def describe_run(session: AsyncSession, run_id: UUID) -> RunResponse:
     query = select(*SUMMARY, Run.input).join(WorkflowVersion, VERSION_OF_RUN)
     row = (await session.execute(query.where(Run.id == run_id))).one_or_none()
     if row is None:
-        raise _run_not_found()
+        raise run_not_found()
     counts = await _count_steps(session, [run_id])
     return RunResponse(**row._mapping, step_counts=counts[run_id])
 
@@ -445,6 +478,7 @@ def _describe_step(row: Row[Step, StepAttempt], nodes: dict[str, dict[str, str]]
         "attempt": step.attempt,
         "retries": step.retries,
         "retry_at": step.retry_at,
+        "reused_from_run_id": step.reused_from_run_id,
         "last_attempt": _describe_attempt(latest) if latest else None,
         **nodes[step.node_id],
     }
@@ -485,7 +519,10 @@ async def _plan(
         raise ApiError(404, "version_not_found", "This version doesn't exist.")
 
     await check_format_allowed(request, session, document)
+    return await prepare_plan(document)
 
+
+async def prepare_plan(document: dict[str, Any]) -> ExecutionPlan:
     def prepare() -> ExecutionPlan:
         return plan_execution(read_definition(document), BUILTIN_TYPES)
 
@@ -503,7 +540,7 @@ async def _find_by_key(session: AsyncSession, workflow_id: UUID, key: str) -> Ru
 
 async def _check_run_exists(session: AsyncSession, run_id: UUID) -> None:
     if not await session.scalar(select(func.count()).where(Run.id == run_id)):
-        raise _run_not_found()
+        raise run_not_found()
 
 
 async def _step_not_found(session: AsyncSession, run_id: UUID) -> ApiError:
@@ -511,5 +548,5 @@ async def _step_not_found(session: AsyncSession, run_id: UUID) -> ApiError:
     return ApiError(404, "step_not_found", "This run has no such step.")
 
 
-def _run_not_found() -> ApiError:
+def run_not_found() -> ApiError:
     return ApiError(404, "run_not_found", "This run doesn't exist.")

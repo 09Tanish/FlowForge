@@ -55,6 +55,9 @@ export const RUN = {
   finished_at: AT(3),
   deadline_at: null,
   error_code: null,
+  recovers_run_id: null,
+  recovered_by_run_id: null,
+  origin_run_id: null,
   step_counts: { succeeded: 4, skipped: 1 },
   input: { total: 80 },
 };
@@ -66,6 +69,7 @@ export const STEP = {
   attempt: 1,
   retries: 0,
   retry_at: null,
+  reused_from_run_id: null,
   last_attempt: {
     attempt: 1,
     outcome: "succeeded",
@@ -81,6 +85,26 @@ export const EVENT = {
   node_id: null,
   attempt: null,
   occurred_at: AT(0),
+};
+export const PLAN = {
+  run_id: RUN.id,
+  state: "failed",
+  started_at: AT(1),
+  finished_at: AT(3),
+  recovered_by_run_id: null,
+  possible: true,
+  obstacle: null,
+  reused_step_count: 2,
+  skipped_step_count: 1,
+  repeated_step_count: 1,
+  needs_confirmation: [],
+  doubtful_steps: [],
+  reused_steps: [
+    { node_id: "start", name: "Start", type: "core.manual_start" },
+    { node_id: "check", name: "Check the total", type: "core.condition" },
+  ],
+  skipped_steps: [{ node_id: "high", name: "Ask a person", type: "core.pass_through" }],
+  repeated_steps: [{ node_id: "send", name: "Send", type: "test.call" }],
 };
 export const page = (items: unknown[], next_cursor: string | null = null): Reply => ({
   body: { items, next_cursor },

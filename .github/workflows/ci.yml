@@ -188,6 +188,8 @@ jobs:
         run: uv run pytest tests/integration/test_worker_shutdown.py -v
       - name: Retries with several workers, crashes and outages
         run: uv run pytest tests/integration/test_distributed_retries.py -v
+      - name: Recovery runs with several workers, crashes and outages
+        run: uv run pytest tests/integration/test_distributed_recovery_runs.py -v
       - name: Registry and operations
         run: uv run pytest tests/integration/test_worker_registry.py -v
       - name: Scale, restart and kill the containers
@@ -196,6 +198,8 @@ jobs:
         run: uv run python tests/demos/distribute.py >> "$GITHUB_STEP_SUMMARY"
       - name: Demonstrations of retries, with the switch open
         run: uv run python tests/demos/retry.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Demonstrations of recovery runs
+        run: uv run python tests/demos/recover.py >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -226,6 +230,11 @@ jobs:
       - name: End-to-end tests
         working-directory: tests/e2e
         run: npm test
+      - name: Recovery runs, with the switch open
+        run: |
+          API_RETRIES_ENABLED=true docker compose up -d --wait api
+          cd tests/e2e
+          E2E_RECOVERY=1 npm test
       - name: Show container logs
         if: failure()
         run: docker compose logs --no-color

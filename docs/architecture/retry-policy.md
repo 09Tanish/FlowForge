@@ -2,7 +2,7 @@
 
 **Built, and switched off.** The policy, its checks and the decision are in the core: `retries.py`, `failures.py` and `decide_failure` in `planning.py`.
 Since milestone 2C.2 the engine acts on them, for workflows in format 2. Those can't be created until [the switch](phase-2c-readiness.md#the-switch) is
-opened, at the end of 2C.4 at the earliest. The reasons and alternatives are in [decision
+opened, which the owner decides after 2C.4. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-2, R-3, R-4 and R-8.
 
 ## Example

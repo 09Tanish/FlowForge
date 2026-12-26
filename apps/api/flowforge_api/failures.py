@@ -12,12 +12,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ColumnElement, Row, delete, func, select, text, tuple_
+from sqlalchemy import ColumnElement, Row, delete, exists, func, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from flowforge_api.database import transaction
 from flowforge_api.errors import ApiError
+from flowforge_api.recovery import RecoveryPreview, describe_recovery
 from flowforge_api.requests import (
     Cursor,
     Limit,
@@ -28,7 +30,7 @@ from flowforge_api.requests import (
     parse_body,
     read_json_object,
 )
-from flowforge_api.runs import VERSION_OF_RUN, FailureDetail
+from flowforge_api.runs import RECOVERED_BY, VERSION_OF_RUN, FailureDetail
 from flowforge_core.failures import FailureCode, RunFailureCode
 from flowforge_core.json_values import StorableText
 from flowforge_core.retries import FinalReason
@@ -91,6 +93,12 @@ class FailureResponse(BaseModel):
         description=f"At most {MAX_STEPS_SHOWN}, those that failed first"
     )
     review: ReviewResponse
+    recovers_run_id: UUID | None = Field(description="The run that this one continues")
+    recovered_by_run_id: UUID | None = Field(description="The run that continues this one")
+
+
+class FailureWithRecovery(FailureResponse):
+    recovery: RecoveryPreview = Field(description="What continuing it would do")
 
 
 class FailurePage(BaseModel):
@@ -110,6 +118,8 @@ FAILURES = (
         RunReview.status,
         RunReview.note,
         RunReview.updated_at,
+        Run.recovers_run_id,
+        RECOVERED_BY,
     )
     .join(WorkflowVersion, VERSION_OF_RUN)
     .outerjoin(RunReview, RunReview.run_id == Run.id)
@@ -150,9 +160,12 @@ async def list_failures(  # noqa: PLR0913 - the parameters of the request
     ] = None,
     code: Annotated[FailureCode | None, Query(description="What went wrong in a step")] = None,
     review: ReviewStatus | None = None,
+    recovered: Annotated[
+        bool | None, Query(description="Whether another run continues it already")
+    ] = None,
 ) -> FailurePage:
     """With a reason and a code, one step has to have both."""
-    query = FAILURES.where(*_conditions(workflow_id, reason, code, review))
+    query = FAILURES.where(*_conditions(workflow_id, reason, code, review, recovered))
     if after := decode_cursor(cursor, tuple[Moment, UUID]):
         query = query.where(tuple_(*ORDER) < after)
     query = query.order_by(*(column.desc() for column in ORDER))
@@ -167,12 +180,14 @@ async def list_failures(  # noqa: PLR0913 - the parameters of the request
 
 
 @router.get("/{run_id}", summary="Read a failed run")
-async def read_failure(request: Request, run_id: UUID) -> FailureResponse:
+async def read_failure(request: Request, run_id: UUID) -> FailureWithRecovery:
     async with transaction(request) as session:
         rows = (await session.execute(FAILURES.where(Run.id == run_id))).all()
         if not rows:
             raise _failure_not_found()
-        return (await _describe(session, rows))[0]
+        failure = (await _describe(session, rows))[0]
+        recovery = await describe_recovery(request, session, run_id)
+    return FailureWithRecovery(**failure.model_dump(), recovery=recovery.model_dump())
 
 
 @router.put(
@@ -211,6 +226,7 @@ def _conditions(
     reason: FinalReason | RunFailureCode | None,
     code: FailureCode | None,
     review: ReviewStatus | None,
+    recovered: bool | None,
 ) -> list[ColumnElement[bool]]:
     conditions: list[ColumnElement[bool]] = []
     if workflow_id:
@@ -219,6 +235,10 @@ def _conditions(
         conditions.append(RunReview.run_id.is_(None))
     elif review:
         conditions.append(RunReview.status == review)
+    if recovered is not None:
+        following = aliased(Run)
+        is_recovered = exists().where(following.recovers_run_id == Run.id)
+        conditions.append(is_recovered if recovered else ~is_recovered)
     of_step = []
     if isinstance(reason, RunFailureCode):
         conditions.append(Run.error_code == reason)
@@ -262,6 +282,8 @@ async def _describe(
                 note=row.note or "",
                 updated_at=row.updated_at,
             ),
+            recovers_run_id=row.recovers_run_id,
+            recovered_by_run_id=row.recovered_by_run_id,
         )
         for row in rows
     ]

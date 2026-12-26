@@ -50,6 +50,9 @@ def create_engine(settings: Settings, name: str = "flowforge") -> AsyncEngine:
             "timeout": settings.dependency_timeout_seconds,
             "server_settings": {
                 "application_name": name,
+                # This release knows where reused steps have their results. PostgreSQL lets nobody
+                # else execute a recovery run: migration 0007 says why.
+                "flowforge.recovery": "on",
                 # A process that is frozen or cut off can't end its transaction any more, and its
                 # locks would stop everybody else. PostgreSQL ends it after the same time.
                 "idle_in_transaction_session_timeout": str(

@@ -19,6 +19,8 @@ export class ApiError extends Error {
     message: string,
     readonly status?: number,
     readonly requestId?: string,
+    /** The API's own name for the problem, such as "run_not_found". */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -51,6 +53,7 @@ async function request<T>(
       `Unexpected answer from ${API_URL} (HTTP ${response.status}).`,
       response.status,
       response.headers.get("X-Request-ID") ?? undefined,
+      isRefusal(body) ? body.error.code : undefined,
     );
   }
   return body;
@@ -82,6 +85,7 @@ const shape =
 const pageOf = <T>(isT: (value: unknown) => value is T) =>
   shape<Page<T>>({ items: listOf(isT), next_cursor: orNull(isString) });
 
+const isRefusal = shape<{ error: { code: string } }>({ error: shape({ code: isString }) });
 const isCheck = oneOf<CheckStatus>("ok", "unavailable");
 const isHealth = shape<Health>({ status: oneOf("ok"), version: isString });
 const isReadiness = shape<Readiness>({
@@ -95,7 +99,7 @@ export const getReadiness = () => request("/ready", isReadiness, { acceptedStatu
 
 export type Page<T> = { items: T[]; next_cursor: string | null };
 export type RunState = "pending" | "running" | "succeeded" | "failed" | "cancelled";
-export type StepState = RunState | "ready" | "waiting" | "skipped";
+export type StepState = RunState | "ready" | "waiting" | "skipped" | "reused";
 
 export type WorkflowItem = {
   id: string;
@@ -116,6 +120,9 @@ export type Run = {
   deadline_at: string | null;
   /** Why it failed, if that wasn't because of a step. */
   error_code: string | null;
+  /** The run that this one continues, and the one that continues this one. */
+  recovers_run_id: string | null;
+  recovered_by_run_id: string | null;
   step_counts: Partial<Record<StepState, number>>;
 };
 export type RunWithInput = Run & { input: Record<string, unknown> };
@@ -136,6 +143,8 @@ export type Step = {
   attempt: number;
   /** When the next attempt is due. Only while the step waits for it. */
   retry_at: string | null;
+  /** The run that executed it, if this one only uses its result. */
+  reused_from_run_id: string | null;
   last_attempt: Attempt | null;
 };
 export type Preview = { port: string; size_bytes: number; text: string; is_complete: boolean };
@@ -172,6 +181,29 @@ export type Failure = {
   failed_step_count: number;
   failed_steps: FailedStep[];
   review: Review;
+  /** The run that this one continues, and the one that continues this one. */
+  recovers_run_id: string | null;
+  recovered_by_run_id: string | null;
+};
+export type PlannedStep = { node_id: string; name: string; type: string };
+/** What continuing a run would do. The numbers are null if they can't be worked out. */
+export type Recovery = {
+  state: RunState;
+  started_at: string | null;
+  finished_at: string | null;
+  recovered_by_run_id: string | null;
+  possible: boolean;
+  /** Why it isn't possible: an error code of the API. */
+  obstacle: string | null;
+  reused_step_count: number | null;
+  skipped_step_count: number | null;
+  repeated_step_count: number | null;
+  /** Nobody knows whether these had their effect. */
+  doubtful_steps: (PlannedStep & { cause: "failed" | "interrupted" })[];
+  /** The first ones of each kind. */
+  reused_steps: PlannedStep[];
+  skipped_steps: PlannedStep[];
+  repeated_steps: PlannedStep[];
 };
 export type RunEvent = {
   sequence: number;
@@ -183,7 +215,7 @@ export type RunEvent = {
 
 const RUN_STATES = ["pending", "running", "succeeded", "failed", "cancelled"] as const;
 const isRunState = oneOf<RunState>(...RUN_STATES);
-const isStepState = oneOf<StepState>(...RUN_STATES, "ready", "waiting", "skipped");
+const isStepState = oneOf<StepState>(...RUN_STATES, "ready", "waiting", "skipped", "reused");
 const isCounts = (value: unknown): value is Run["step_counts"] =>
   isObject(value) &&
   Object.entries(value).every(([state, count]) => isStepState(state) && isNumber(count));
@@ -206,6 +238,8 @@ const RUN = {
   finished_at: orNull(isString),
   deadline_at: orNull(isString),
   error_code: orNull(isString),
+  recovers_run_id: orNull(isString),
+  recovered_by_run_id: orNull(isString),
   step_counts: isCounts,
 };
 const isError = shape<NonNullable<Attempt["error"]>>({
@@ -228,6 +262,7 @@ const STEP = {
   state: isStepState,
   attempt: isNumber,
   retry_at: orNull(isString),
+  reused_from_run_id: orNull(isString),
   last_attempt: orNull(isAttempt),
 };
 const isReview = shape<Review>({
@@ -256,6 +291,24 @@ const isFailure = shape<Failure>({
     }),
   ),
   review: isReview,
+  recovers_run_id: orNull(isString),
+  recovered_by_run_id: orNull(isString),
+});
+const PLANNED = { node_id: isString, name: isString, type: isString };
+const isRecovery = shape<Recovery>({
+  state: isRunState,
+  started_at: orNull(isString),
+  finished_at: orNull(isString),
+  recovered_by_run_id: orNull(isString),
+  possible: isBoolean,
+  obstacle: orNull(isString),
+  reused_step_count: orNull(isNumber),
+  skipped_step_count: orNull(isNumber),
+  repeated_step_count: orNull(isNumber),
+  doubtful_steps: listOf(shape({ ...PLANNED, cause: oneOf("failed", "interrupted") })),
+  reused_steps: listOf(shape<PlannedStep>(PLANNED)),
+  skipped_steps: listOf(shape<PlannedStep>(PLANNED)),
+  repeated_steps: listOf(shape<PlannedStep>(PLANNED)),
 });
 const PREVIEW = { port: isString, size_bytes: isNumber, text: isString, is_complete: isBoolean };
 const isRunEvent = shape<RunEvent>({
@@ -276,6 +329,12 @@ export const getWorkflows = (cursor: string | null) =>
   request(`${page("/workflows", 20, cursor)}&include_archived=true`, pageOf(isWorkflow));
 export const getRuns = (cursor: string | null) =>
   request(page("/runs", 20, cursor), pageOf(shape<Run>(RUN)));
+/** This run and all that continue each other with it, the latest first. */
+export const getChain = (id: string, cursor: string | null) =>
+  request(
+    `${page("/runs", 20, cursor)}&chain_of=${encodeURIComponent(id)}`,
+    pageOf(shape<Run>(RUN)),
+  );
 export const getRun = (id: string) =>
   request(runPath(id), shape<RunWithInput>({ ...RUN, input: isObject }));
 export const getSteps = (id: string, cursor: string | null) =>
@@ -304,4 +363,13 @@ export const saveReview = (id: string, status: ReviewStatus, note: string) =>
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ status, note }),
+  });
+export const getRecovery = (id: string) => request(`${runPath(id)}/recovery`, isRecovery);
+/** Repeating it is safe: each run is continued once, and 200 is the run that does so already. */
+export const recoverRun = (id: string, confirm: string[]) =>
+  request(`${runPath(id)}/recovery`, shape<{ id: string }>({ id: isString }), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirm }),
+    acceptedStatuses: [200, 201],
   });

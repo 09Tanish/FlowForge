@@ -5,7 +5,7 @@ these tables raises `ExecutionError` with the code `illegal_transition`.
 
 This page has the states of every run. A run of a workflow in format 2 can also have the step `Waiting`, a retry and a deadline: see [retries: states and
 counters](retry-state-machine.md). They work since milestone 2C.2, but format 2 is still [switched off](phase-2c-readiness.md#the-switch). The step `Reused`
-belongs to recovery runs, 2C.4.
+belongs to [recovery runs](linked-recovery.md), also of format 1, behind the same switch.
 
 ## Run
 

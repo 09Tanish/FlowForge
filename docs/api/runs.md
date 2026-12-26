@@ -163,7 +163,7 @@ off](../architecture/phase-2c-readiness.md#the-switch).
 ```
 
 [State machines](../architecture/state-machines.md) explains the states. The events of retries and deadlines are `step_retry_scheduled`, `step_retry_due` and
-`run_expired`. `/openapi.json` also lists the state `reused`, which belongs to milestone 2C.4. No answer contains it before.
+`run_expired`. The state `reused` belongs to [recovery runs](recovery.md#where-the-links-appear), and so do `recovers_run_id`, `recovered_by_run_id`, `origin_run_id` and `reused_from_run_id`.
 
 ## Cancel a run
 

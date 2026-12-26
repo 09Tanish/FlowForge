@@ -4,9 +4,9 @@
 | --- | --- |
 | Why there was no further attempt | Built in 2C.2 |
 | The list of failures, all attempts of a step, reviews, the page **Failures** | Built in 2C.3: [API](../api/failures.md) |
-| [Recovery runs](#recovery-runs) | **Can't be used yet.** Their rules exist in `recovery.py` in the core since 2C.1. Saving them, their API and their button are planned for 2C.4. |
+| [Recovery runs](#recovery-runs) | Built in 2C.4 and **switched off**: [how](linked-recovery.md), [lineage](recovery-lineage.md), [safety](recovery-safety.md), [API](../api/recovery.md) |
 
-So a failed run can be found and reviewed, but nothing continues it. The reasons and alternatives are in [decision
+With the closed [switch](phase-2c-readiness.md#the-switch), a failed run can be found and reviewed, and people see what continuing it would do. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-9 and R-10.
 
 A **dead letter** is work that nobody will try again automatically, so a person has to look at it. In FlowForge that is a **failed run**.
@@ -23,25 +23,26 @@ There is no second place for failures (P2-4). The list is worked out from the ru
 | **Why there was no further attempt** | `step_attempts.final_reason`: [all reasons](retry-policy.md#the-decision-step-by-step) | 2C.2 |
 | Every attempt before | `step_attempts`: one row for each, never changed or deleted | Phase 1 |
 | Details that are safe to show | A message without data, and a reference for the log. No input, output, exception text or stack trace. | Phase 1 |
-| Whether it can be continued | Not saved. Worked out from the states when someone asks. | Planned, 2C.4 |
+| Whether it can be continued | Not saved. Worked out from the states when someone asks. | 2C.4 |
 | **What a person did about it** | `run_reviews` | 2C.3 |
-| What continues it | `runs.recovers_run_id` of the new run | Planned, 2C.4 |
+| What continues it | `runs.recovers_run_id` of the new run | 2C.4 |
 
 **The list has one entry for each failed run**, not for each step. A run can have several failed steps, and one that missed its deadline has none.
 Cancelled runs aren't in the list, because a person ended them on purpose. They can be continued as well.
 
 ## API
 
-Under `/api/v1`, with the [rules for every request](../api/workflows.md#rules-for-every-request). What works today is described exactly in the [failures API](../api/failures.md). This
-section is the design, including what 2C.4 adds.
+Under `/api/v1`, with the [rules for every request](../api/workflows.md#rules-for-every-request). The exact descriptions are the [failures API](../api/failures.md) and the [recovery API](../api/recovery.md).
+This section explains the design.
 
 | Request | Purpose | Success | State |
 | --- | --- | --- | --- |
 | `GET /failures` | List failed runs, the latest first | 200 | Built |
-| `GET /failures/{run_id}` | One of them, and in 2C.4 what a recovery would do | 200 | Built without the recovery |
+| `GET /failures/{run_id}` | One of them, and what a recovery would do | 200 | Built |
+| `GET /runs/{id}/recovery` | The same with the steps | 200 | Built. An addition to the design, for the web interface. |
 | `PUT /failures/{run_id}/review` | Save what people found out | 200 | Built |
 | `GET /runs/{id}/steps/{node_id}/attempts` | All attempts of a step, the newest first | 200 | Built |
-| `POST /runs/{id}/recovery` | Continue a failed or cancelled run with a new one | 201, or 200 if it exists already | Planned |
+| `POST /runs/{id}/recovery` | Continue a failed or cancelled run with a new one | 201, or 200 if it exists already | Built, behind the switch |
 
 ### List failures
 
@@ -51,11 +52,11 @@ section is the design, including what 2C.4 adds.
 | `reason` | The category: `permanent`, `not_in_policy`, `outcome_unknown`, `retries_exhausted`, `time_exhausted`, `losses_exhausted`, `run_already_failed` or `deadline_exceeded` |
 | `code` | One code, such as `service_failed` |
 | `review` | `open`, `investigating`, `resolved` or `ignored` |
-| `recovered` | Planned, 2C.4. `true` or `false`: whether another run continues it |
+| `recovered` | `true` or `false`: whether another run continues it |
 | `limit`, `cursor` | As in every list |
 
-A run is found if **one** of its failed steps fits. With a reason and a code, the same step must have both. What is still to do is `GET /failures?review=open`, and with 2C.4
-`GET /failures?recovered=false&review=open`. The last two fields of this example come with 2C.4 as well:
+A run is found if **one** of its failed steps fits. With a reason and a code, the same step must have both. What is still to do is
+`GET /failures?recovered=false&review=open`.
 
 ```json
 {
@@ -99,7 +100,7 @@ A run is found if **one** of its failed steps fits. With a reason and a code, th
 
 ### Look at one
 
-`GET /failures/{run_id}` has the same fields. **Planned for 2C.4:** what a recovery would do, without creating it:
+`GET /failures/{run_id}` has the same fields, and what a recovery would do, without creating it:
 
 ```json
 {
@@ -107,6 +108,7 @@ A run is found if **one** of its failed steps fits. With a reason and a code, th
     "possible": true,
     "obstacle": null,
     "reused_step_count": 1,
+    "skipped_step_count": 0,
     "repeated_step_count": 1,
     "needs_confirmation": []
   }
@@ -140,8 +142,8 @@ Existing answers get new fields, and none of the old ones changes:
 
 | Answer | New |
 | --- | --- |
-| Run | `deadline_at`, `error_code`. In 2C.4: `recovers_run_id`, `recovered_by_run_id` |
-| Step | `retries`, `retry_at` and the state `waiting`. In 2C.4: `reused_from_run_id` and the state `reused` |
+| Run | `deadline_at`, `error_code`, `recovers_run_id`, `recovered_by_run_id`, `origin_run_id` |
+| Step | `retries`, `retry_at` and the state `waiting`, `reused_from_run_id` and the state `reused` |
 | Attempt | `reason`, and the outcome `retry_scheduled` |
 | Operations | `steps.waiting_for_retry` and `runs.parked`. The existing `steps.waiting` keeps its meaning: ready, but not claimed. |
 
@@ -167,7 +169,7 @@ curl -X PUT http://localhost:8000/api/v1/failures/3f7f0c52-8a51-4bd0-9f0c-0d6a4c
 
 ## Recovery runs
 
-**Planned for 2C.4. None of it can be used yet.**
+**Built in 2C.4, behind the closed switch.** This is the design that was accepted. [Linked recovery](linked-recovery.md) describes what was built.
 
 A run that has ended is never opened again. A recovery is a **new run** with a link to the old one. It takes over what succeeded, and executes
 everything else.
@@ -206,6 +208,7 @@ curl -i -X POST http://localhost:8000/api/v1/runs/3f7f0c52-8a51-4bd0-9f0c-0d6a4c
   "error_code": null,
   "recovers_run_id": "3f7f0c52-8a51-4bd0-9f0c-0d6a4c1b7e11",
   "recovered_by_run_id": null,
+  "origin_run_id": "3f7f0c52-8a51-4bd0-9f0c-0d6a4c1b7e11",
   "step_counts": { "reused": 1, "pending": 1 },
   "input": { "customer": "C-1003" }
 }
@@ -227,7 +230,7 @@ curl -i -X POST http://localhost:8000/api/v1/runs/3f7f0c52-8a51-4bd0-9f0c-0d6a4c
 | Also for runs of format 1 | Nothing in the format is needed for it |
 
 The core has these rules in `continue_run`. It refuses results of another workflow or version, and a saved state that contradicts the workflow. "Once
-for each run" can only be ensured by whoever saves the new run, so it belongs to 2C.4.
+for each run" is ensured by a [unique index](recovery-lineage.md#why-it-is-a-chain).
 
 **Skipped steps are taken over before the new run starts.** Otherwise a run that is cancelled at once would have a `reused` step behind a `cancelled`
 one, which no rule allows.
@@ -276,7 +279,7 @@ with the connectors.
 | Status | Code | When |
 | --- | --- | --- |
 | 404 | `run_not_found` | |
-| 409 | `run_not_recoverable` | It succeeded, or hasn't ended |
+| 409 | `run_not_recoverable` | It succeeded, hasn't ended, or its saved data is damaged |
 | 409 | `confirmation_required` | See above |
 | 409 | `workflow_archived` | An archived workflow gets no new runs |
 | 409 | `version_not_runnable` | This release lacks one of its types of nodes |
@@ -285,7 +288,7 @@ with the connectors.
 
 ## What a person does
 
-The column "Then" needs 2C.4 wherever it says recovery run. Until then only a new run is possible, which repeats everything.
+The column "Then" needs the open switch wherever it says recovery run. Until then only a new run is possible, which repeats everything.
 
 | Reason | First question | Then |
 | --- | --- | --- |
@@ -319,6 +322,8 @@ Before anything was built, it was measured with the [prototype](phase-2c-readine
 | Workflow with 20 failures among 106,000 | 12 ms. Another index of 6 MB would make it 0.4 ms. It isn't worth it yet. |
 | 13 attempts of a step | 0.1 ms |
 
+What was built is [measured](../benchmarks/phase-2c4.md). The prototype:
+
 | Recovery run | Time |
 | --- | --- |
 | Referring to the results | Not measurable: one ID in each reused step |
@@ -330,5 +335,6 @@ Before anything was built, it was measured with the [prototype](phase-2c-readine
 The page **Failures** has the list with its filters. The page of one failure shows its failed steps, all attempts, and a form for the review. If somebody else changed the
 review while the form was open, it says so instead of replacing it silently. A waiting step shows when it will be tried again.
 
-**Planned for 2C.4:** the button **Continue in a new run** with a dialog that names each step to be confirmed, and links in both directions between the runs. The rules of [CLAUDE.md](../../CLAUDE.md)
+The pages of a failure and of a cancelled run show what would be reused, skipped and executed. The button **Continue in a new run** opens a dialog that asks about each step in doubt, and every run of a chain
+links to the others. With the closed switch the page says why the button doesn't work. The rules of [CLAUDE.md](../../CLAUDE.md)
 apply: nothing by colour alone, everything by keyboard and at 360 px.

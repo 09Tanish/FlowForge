@@ -22,6 +22,9 @@ Nothing of it is implemented yet.** Each of the four milestones still needs its 
 5. PostgreSQL keeps statistics about codes and reasons together.
 6. The form warns if somebody else has changed the review meanwhile.
 
+**Accepted with milestone 2C.4 on 2026-12-26:** the [additions for recovery runs](../reviews/phase-2c4-verification.md#what-is-more-than-the-design). The most important one corrects this
+decision: engines of 2C.1 to 2C.3 don't leave recovery runs alone, so PostgreSQL refuses them.
+
 ## Context
 
 Today every failed step ends its run at once. A service that is away for ten seconds has the same effect as a typing error in the workflow. Only lost

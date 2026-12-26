@@ -13,6 +13,7 @@
 | `tests/integration/test_distributed_*.py` | Docker | Several orchestrators and workers as processes: [leadership](../architecture/dispatcher-ownership.md#proof), [sharing the work](../architecture/distributed-claiming.md#proof), [every way to disappear](../architecture/distributed-recovery.md#failure-matrix), recovery while up to 8 workers use one run, and the same with containers |
 | `tests/integration/test_engine_retries.py`, `test_distributed_retries.py` | Docker | [Retries and deadlines](../architecture/retry-scheduling.md) with nodes that exist only in the tests: every way a failure can end, waking, parked runs, busy runs, crashes at each point, outages of both services |
 | `tests/integration/test_workflow_formats.py` | Docker | Format 2, [the switch](../architecture/phase-2c-readiness.md#the-switch), old workers, and what the API shows of a waiting step |
+| `tests/integration/test_recovery_runs.py`, `test_distributed_recovery_runs.py` | Docker | [Recovery runs](../architecture/linked-recovery.md#proof): what is reused, confirmations, chains, simultaneous requests, damaged data, lost connections, old engines, crashes |
 | `tests/integration/test_failed_runs.py` | Docker | [List of failures and reviews](../api/failures.md): filters, pages, simultaneous reviews, all attempts of a step |
 | `tests/integration/test_worker_*.py` | Docker | [Stopping in time](../architecture/graceful-shutdown.md#proof), also during outages, and the [registry](../architecture/worker-registry.md#proof) |
 | `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
@@ -43,7 +44,7 @@ uv run pytest packages/core --cov=flowforge_core --cov-branch --cov-report=term-
 
 The benchmarks of the [core](../benchmarks/phase-1b.md), the [engine](../benchmarks/phase-1c-engine.md) and the engine
 [under load](../benchmarks/phase-1-load.md), of the [delivery](../benchmarks/phase-2a.md), of [several workers](../benchmarks/phase-2b.md), of
-[recovery in busy runs](../benchmarks/f24-recovery.md), of the [rules for retries](../benchmarks/phase-2c1.md), of [retries](../benchmarks/phase-2c2.md) and of the [list of failures](../benchmarks/phase-2c3.md) aren't part of the tests, because their times depend on the machine.
+[recovery in busy runs](../benchmarks/f24-recovery.md), of the [rules for retries](../benchmarks/phase-2c1.md), of [retries](../benchmarks/phase-2c2.md), of the [list of failures](../benchmarks/phase-2c3.md) and of [recovery runs](../benchmarks/phase-2c4.md) aren't part of the tests, because their times depend on the machine.
 
 ## Integration, from the root
 
@@ -105,6 +106,19 @@ A fourth one calls a real service that refuses, with a type of node that exists 
 uv run python tests/demos/retry.py
 ```
 
+A fifth one, with the same options and ten letters, continues failed runs in the same stack: [recovery runs](../demonstrations/phase-2c4.md).
+
+```bash
+uv run python tests/demos/recover.py
+```
+
+The last one repeats [the whole update from milestone 2B](../reviews/phase-2c4-verification.md#the-update-from-2b) with containers of three releases. It needs a checkout of each old one, which
+its first lines explain, so it isn't part of CI.
+
+```bash
+uv run python tests/demos/upgrade.py /path/to/2b /path/to/2c3
+```
+
 ## Frontend, from `apps/web`
 
 ```bash
@@ -150,6 +164,12 @@ npm test
 ```
 
 Set `E2E_BASE_URL` and `E2E_API_URL` to test other addresses. The tests leave their workflows and runs behind.
+
+Continuing a run needs a stack with the [switch](../architecture/phase-2c-readiness.md#the-switch) open, which must be a throwaway one:
+
+```bash
+E2E_RECOVERY=1 npm test
+```
 
 ## CI
 

@@ -14,6 +14,7 @@ is sent. Any error rolls everything back.
 | Publish | Workflow, for change | The version, the next draft, revision and time |
 | Archive | Workflow, for change | Time of archiving and revision |
 | Create run | Workflow, shared | The run, **all** of its steps, and the event `run_created` |
+| [Continue a run](linked-recovery.md#how-a-run-is-created) | Workflow, shared. Not the run, because it has ended. | The new run with both links, **all** of its steps, and the event `run_created` |
 | Cancel run | Run | Its state, all unfinished steps, open attempts, the event |
 | Reading and validating | – | Nothing |
 

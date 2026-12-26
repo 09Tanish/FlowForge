@@ -1,7 +1,7 @@
 # Retries: scheduling and storage
 
 **Built in milestone 2C.2, and switched off**: only a workflow in format 2 uses it, and none can be created until [the switch](phase-2c-readiness.md#the-switch)
-is opened. The parts for the [list of failures](dead-letter-management.md) were built in 2C.3 and need no switch. Everything about recovery runs is still planned, for 2C.4. The reasons and alternatives are in [decision
+is opened. The parts for the [list of failures](dead-letter-management.md) were built in 2C.3 and need no switch. [Recovery runs](linked-recovery.md) were built in 2C.4, behind the same switch. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-3, R-6 and R-7.
 
 Numbers from the [throwaway prototype](phase-2c-readiness.md#evidence) are marked. All others were [measured](../benchmarks/phase-2c2.md) with the real code.
@@ -161,9 +161,8 @@ Three things keep many retries from hurting a service or other workflows:
 The second case needs more than one failing service, because jitter spreads those. It happens **after an outage of FlowForge itself**: whatever became
 due in the meantime is due at once then.
 
-This is the fairness that FlowForge has: between runs, not between workflows. If that isn't enough, the orchestrator could wake only as many
-runs as the limit allows, and the dispatcher could prefer runs by workflow. Neither is built. The [measurement](../benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment)
-is there for the owner to decide.
+This is the fairness that FlowForge has: between runs, not between workflows. [Decision 0012](../decisions/0012-fairness-after-an-outage.md) proposes a change that lets new
+runs pass, with prototypes and measurements. It isn't accepted, and nothing of it is built.
 
 **There is no limit for each service.** Ten workflows that call the same service each have their own policies, and together they may still be too
 much. That belongs to the connectors, which know the service.

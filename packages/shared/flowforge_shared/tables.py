@@ -46,8 +46,6 @@ EVENT_TYPES = (
     "step_lost",
 )
 ATTEMPT_OUTCOMES = ("succeeded", "failed", "retry_scheduled", "lost", "cancelled")
-# The core already knows one more, for recovery runs. A migration has to allow it first.
-STEP_STATES = tuple(state for state in StepState if state is not StepState.REUSED)
 ERROR_CODES = tuple(FailureCode)
 
 Timestamp = DateTime(timezone=True)
@@ -146,6 +144,25 @@ class Run(Base):
             f"error_code IS NULL OR ({_one_of('error_code', RunFailureCode)} AND state = 'failed')",
             "error_code",
         ),
+        CheckConstraint(
+            "(recovers_run_id IS NULL) = (origin_run_id IS NULL) "
+            "AND (recovers_run_id IS NULL) = (idempotency_key IS NOT NULL)",
+            "recovery",
+        ),
+        # Each run is continued at most once, so that recovery runs form a chain.
+        Index(
+            "uq_runs_recovers_run_id",
+            "recovers_run_id",
+            unique=True,
+            postgresql_where=text("recovers_run_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_runs_origin",
+            "origin_run_id",
+            "created_at",
+            "id",
+            postgresql_where=text("origin_run_id IS NOT NULL"),
+        ),
         Index("ix_runs_created_at_id", "created_at", "id"),
         Index("ix_runs_workflow_id_created_at_id", "workflow_id", "created_at", "id"),
         Index("ix_runs_state_created_at_id", "state", "created_at", "id"),
@@ -169,7 +186,8 @@ class Run(Base):
     workflow_version: Mapped[int]
     state: Mapped[str] = mapped_column(Text)
     input: Mapped[dict[str, Any]] = mapped_column(JSON)
-    idempotency_key: Mapped[str] = mapped_column(Text)
+    # A recovery run has none, because the run that it continues identifies it.
+    idempotency_key: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(Timestamp)
     finished_at: Mapped[datetime | None] = mapped_column(Timestamp)
@@ -181,6 +199,9 @@ class Run(Base):
     deadline_at: Mapped[datetime | None] = mapped_column(Timestamp)
     # Why it failed, if that wasn't because of a step.
     error_code: Mapped[str | None] = mapped_column(Text)
+    # The run that this one continues, and the first run of that chain. A trigger checks them.
+    recovers_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("runs.id"))
+    origin_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("runs.id"))
 
 
 class Step(Base):
@@ -188,10 +209,26 @@ class Step(Base):
 
     __tablename__ = "steps"
     __table_args__ = (
-        CheckConstraint(_one_of("state", STEP_STATES), "state"),
+        CheckConstraint(_one_of("state", StepState), "state"),
         CheckConstraint("attempt >= 0", "attempt"),
         CheckConstraint("retries >= 0 AND retries <= attempt", "retries"),
         CheckConstraint("(state = 'waiting') = (retry_at IS NOT NULL)", "retry_at"),
+        CheckConstraint(
+            "(state = 'reused') = (reused_from_run_id IS NOT NULL)", "reused_from_run_id"
+        ),
+        # Without CASCADE, so that a result can't disappear while another run needs it.
+        ForeignKeyConstraint(
+            ["reused_from_run_id", "node_id"],
+            ["steps.run_id", "steps.node_id"],
+            name="fk_steps_reused_from",
+        ),
+        # Only for that check, when somebody deletes the run that has the result.
+        Index(
+            "ix_steps_reused_from",
+            "reused_from_run_id",
+            "node_id",
+            postgresql_where=text("reused_from_run_id IS NOT NULL"),
+        ),
         # Only what was sent. With all ready steps in it, PostgreSQL sometimes used it to look at
         # the steps of one run, and read those of all runs.
         Index(
@@ -223,6 +260,8 @@ class Step(Base):
     retries: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
     # When the next attempt may start, by the clock of PostgreSQL. Only while the step waits.
     retry_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    # The run that has the result, if this one only uses it. Never a run that reused it itself.
+    reused_from_run_id: Mapped[UUID | None]
 
 
 class StepAttempt(Base):
@@ -379,6 +418,8 @@ class Worker(Base):
     node_types: Mapped[list[str]] = mapped_column(ARRAY(Text))  # Such as core.merge@1.
     # The versions of the workflow format that it can read. Older workers don't say it.
     schema_versions: Mapped[list[int]] = mapped_column(ARRAY(Integer), server_default=text("'{1}'"))
+    # Whether it can execute recovery runs. Workers from before milestone 2C.4 don't say it.
+    recovers_runs: Mapped[bool] = mapped_column(server_default=text("false"))
     capacity: Mapped[int]  # Steps that it executes at the same time.
     busy: Mapped[int]  # Places in use, also by handlers that nobody waits for any more.
     state: Mapped[str] = mapped_column(Text)

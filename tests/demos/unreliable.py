@@ -28,17 +28,16 @@ CALLS: Counter[str] = Counter()  # Of the service, for each operation.
 
 class Call(NodeSettings):
     refusals: int = 0  # How often the service refuses before it answers.
+    silences: int = 0  # How often it does its work, and then hangs up without an answer.
     seconds: float = 0
 
 
-CALL = NodeType(
-    "demo.call",
-    1,
-    "Calls a service",
-    settings=Call,
-    repeatable=True,
-    failures=frozenset({FailureCode.DEPENDENCY_UNAVAILABLE, *CODES.values()}),
-)
+FAILURES = frozenset({FailureCode.DEPENDENCY_UNAVAILABLE, *CODES.values()})
+TYPES = [
+    NodeType("demo.call", 1, "Calls a service", settings=Call, repeatable=True, failures=FAILURES),
+    # The same call. But this one has an effect that must not happen twice.
+    NodeType("demo.charge", 1, "Charges a customer", settings=Call, failures=FAILURES),
+]
 
 
 class Service(BaseHTTPRequestHandler):
@@ -53,6 +52,8 @@ class Service(BaseHTTPRequestHandler):
         CALLS[operation] += 1
         number = CALLS[operation]
         time.sleep(settings["seconds"])
+        if number <= settings["silences"]:
+            return
         self._answer(429 if number <= settings["refusals"] else 200, {"calls": number})
 
     def _answer(self, status: int, body: object) -> None:
@@ -76,6 +77,8 @@ def call(task: Any) -> Mapping[str, Any]:
     except urllib.error.URLError:
         code = FailureCode.DEPENDENCY_UNAVAILABLE
         raise NodeError(code, "The service can't be reached.") from None
+    except ConnectionError:
+        raise NodeError(FailureCode.SERVICE_FAILED, "The service hung up.") from None
 
 
 def main(role: str) -> None:
@@ -83,7 +86,7 @@ def main(role: str) -> None:
         ThreadingHTTPServer(("", 9000), Service).serve_forever()
     known = builtin.BUILTIN_TYPES
     # Before anything else imports it.
-    builtin.BUILTIN_TYPES = NodeRegistry([*map(known.latest, known.names), CALL])
+    builtin.BUILTIN_TYPES = NodeRegistry([*map(known.latest, known.names), *TYPES])
     if role == "api":
         from flowforge_api.__main__ import main as serve  # noqa: PLC0415
 
@@ -94,7 +97,7 @@ def main(role: str) -> None:
         from flowforge_engine.main import run_until_signal  # noqa: PLC0415
 
         configure_logging()
-        handlers = {**BUILTIN_HANDLERS, ("demo.call", 1): call}
+        handlers = {**BUILTIN_HANDLERS, **{(kind.name, 1): call for kind in TYPES}}
         asyncio.run(run_until_signal(EngineSettings(), handlers))
 
 

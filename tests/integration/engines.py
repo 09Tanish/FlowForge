@@ -4,6 +4,8 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime
+from itertools import pairwise
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,9 +22,11 @@ from flowforge_core.planning import (
     CancelRun,
     Decision,
     Event,
+    Execution,
     ExecutionPlan,
     RunExpired,
     StartRun,
+    Step,
     StepFailed,
     StepLost,
     StepRetryDue,
@@ -35,6 +39,7 @@ from flowforge_core.planning import (
     plan_execution,
     recover,
 )
+from flowforge_core.states import RunState, StepState
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.dispatcher import Dispatcher
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers
@@ -151,8 +156,9 @@ class Runs:
 
         events = await pages(self.api, f"/runs/{run_id}/events", limit=100)
         assert [event["sequence"] for event in events] == list(range(1, len(events) + 1))
-        times = [event["occurred_at"] for event in events]
-        assert times == sorted(times)
+        # Not as text: a time without a fraction of a second has none in the answer.
+        times = [datetime.fromisoformat(event["occurred_at"]) for event in events]
+        assert [pair for pair in pairwise(times) if pair[0] > pair[1]] == []
         succeeded: set[str] = set()
         open_attempts: set[tuple[str, int]] = set()
         for event in events:
@@ -160,7 +166,7 @@ class Runs:
             if event["type"] == "step_started":
                 sources = {e.source for e in plan.definition.edges if e.target == name}
                 assert sources <= succeeded | {
-                    n for n, s in execution.steps.items() if s.state == "skipped"
+                    n for n, s in execution.steps.items() if s.state in ("skipped", "reused")
                 }, f"{name} started before its dependencies"
                 assert name not in succeeded
                 open_attempts.add((name, attempt))
@@ -170,16 +176,24 @@ class Runs:
                     succeeded.add(name)
         if execution.run != "cancelled" and run["error_code"] is None:
             assert not open_attempts
-        with_output = {n for n, s in execution.steps.items() if s.outputs}
+        with_output = {n for n, s in execution.steps.items() if s.outputs and s.state != "reused"}
         assert with_output <= succeeded, "an output without a success"
         await self._replay(run_id, plan, events)
+
+    async def _beginning(self, run_id: str, plan: ExecutionPlan) -> Execution:
+        ended = (await self.read(run_id))["recovers_run_id"]
+        if ended is None:
+            return initial_execution(plan)
+        async with AsyncSession(self.database) as session:
+            before = (await load_execution(session, UUID(ended))).steps
+        return Execution(RunState.PENDING, {n: _taken_over(step) for n, step in before.items()})
 
     async def _replay(self, run_id: str, plan: ExecutionPlan, events: list[dict[str, Any]]) -> None:
         """The core has to reach the saved state from the saved events alone."""
         key = UUID(run_id)
         async with AsyncSession(self.database) as session:
             saved = await load_execution(session, key)
-        execution = initial_execution(plan)
+        execution = await self._beginning(run_id, plan)
         assert events[0]["type"] == "run_created"
         for event in events[1:]:
             name, attempt = event["node_id"], event["attempt"]
@@ -228,6 +242,17 @@ class Runs:
         assert not ends, "an event without an attempt"
         accepted = [name for name, _, outcome, _ in attempts if outcome in ("succeeded", "failed")]
         assert len(accepted) == len(set(accepted))
+
+
+def _taken_over(step: Step) -> Step:
+    """What a recovery run begins with, written down again for the tests."""
+    match step.state:
+        case StepState.SUCCEEDED | StepState.REUSED:
+            return Step(StepState.REUSED, 0, step.outputs)
+        case StepState.SKIPPED:
+            return Step(StepState.SKIPPED)
+        case _:
+            return Step(StepState.PENDING)
 
 
 def replacing(run: Any, *, kind: str = "pass_through") -> Handlers:
@@ -374,9 +399,10 @@ class Parts:
 
 async def play(runs: Runs, parts: Parts, run_id: str) -> str:
     """Execute everything that becomes ready, and don't wait for the delays before retries."""
-    while not await runs.has_ended(run_id):
-        await runs.rows(ALL_DUE)
-        await parts.orchestrator.work()
-        while claim := await parts.next_claim():
-            await parts.worker._handle(claim)
+    async with asyncio.timeout(60):  # A run that can't go on fails its test, instead of hanging.
+        while not await runs.has_ended(run_id):
+            await runs.rows(ALL_DUE)
+            await parts.orchestrator.work()
+            while claim := await parts.next_claim():
+                await parts.worker._handle(claim)
     return await runs.finish(run_id)

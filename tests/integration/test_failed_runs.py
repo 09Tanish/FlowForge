@@ -130,7 +130,8 @@ async def test_every_kind_of_failure(runs: Runs, parts: Parts) -> None:
     assert full.json()["next_cursor"] is None, "there is nothing after a page that is just full"
 
     found = {name: await failure(runs, run_id) for name, run_id in made.items()}
-    assert await failures(runs) == list(reversed(found.values()))
+    listed = [{k: v for k, v in shown.items() if k != "recovery"} for shown in found.values()]
+    assert await failures(runs) == list(reversed(listed))
     steps = {
         name: [
             (s["node_id"], s["attempts"], s["retries"], s["lost_attempts"], s["reason"])

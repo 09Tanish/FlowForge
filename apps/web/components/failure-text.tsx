@@ -1,5 +1,6 @@
-import { CircleAlert, CircleCheck, EyeOff, Search } from "lucide-react";
-import type { Attempt, ReviewStatus } from "@/lib/api";
+import { CircleAlert, CircleCheck, CircleQuestionMark, EyeOff, Search } from "lucide-react";
+import type { Attempt, Failure, ReviewStatus } from "@/lib/api";
+import { plural } from "@/lib/format";
 
 /** Why a run failed, if that wasn't because of a step. */
 const RUN_ERRORS: Record<string, string> = {
@@ -61,6 +62,16 @@ export const CODES = [
   "internal_error",
 ];
 
+/** For what may or may not have happened. It is neither a success nor a failure. */
+export function UnknownOutcome() {
+  return (
+    <span className="text-wait inline-flex items-center gap-1.5 text-sm font-medium">
+      <CircleQuestionMark aria-hidden className="size-4 shrink-0" />
+      Outcome unknown
+    </span>
+  );
+}
+
 export function StepError({
   error,
   reason,
@@ -70,6 +81,7 @@ export function StepError({
 }) {
   return (
     <div className="border-bad mt-3 border-l-2 pl-3 text-sm">
+      {reason === "outcome_unknown" && <UnknownOutcome />}
       <p>
         {error.message} {reason && (REASONS[reason] ?? `Not tried again: ${reason}.`)}
       </p>
@@ -113,7 +125,12 @@ export const REVIEWS: Record<
     Icon: Search,
     color: "text-wait",
   },
-  resolved: { word: "Resolved", meaning: "It is done.", Icon: CircleCheck, color: "text-ok" },
+  resolved: {
+    word: "Resolved",
+    meaning: "It is done.",
+    Icon: CircleCheck,
+    color: "text-ok",
+  },
   ignored: {
     word: "Ignored",
     meaning: "Nothing will be done.",
@@ -129,5 +146,28 @@ export function ReviewLabel({ status }: { status: ReviewStatus }) {
       <Icon aria-hidden className="size-4 shrink-0" />
       {word}
     </span>
+  );
+}
+
+/** The first step that failed is the cause, or the deadline. */
+export function WhatHappened({ failure }: { failure: Failure }) {
+  const { error_code, failed_steps, failed_step_count } = failure;
+  const first = failed_steps[0];
+  return (
+    <>
+      {error_code && (
+        <span className="block">{REASON_NAMES[error_code] ?? `Code: ${error_code}`}</span>
+      )}
+      {first && (
+        <>
+          <span className="font-semibold">{first.name}</span>: {first.error.message}
+          <span className="text-muted block">
+            {first.reason && `${REASON_NAMES[first.reason] ?? first.reason}. `}
+            {failed_step_count > 1 &&
+              `${plural(failed_step_count - 1, "other step")} failed as well.`}
+          </span>
+        </>
+      )}
+    </>
   );
 }

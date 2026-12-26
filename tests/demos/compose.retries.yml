@@ -1,4 +1,4 @@
-# Only for retry.py. Paths start at the folder of docker-compose.yml.
+# Only for retry.py and recover.py. Paths start at the folder of docker-compose.yml.
 x-demo: &demo
   - ./tests/demos/unreliable.py:/demo/unreliable.py:ro
 

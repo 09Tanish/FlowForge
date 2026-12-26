@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { useCallback, useId, useState, type FormEvent } from "react";
-import { OUTCOMES, REVIEWS, ReviewLabel, RunError, StepError } from "@/components/failure-text";
+import {
+  OUTCOMES,
+  REVIEWS,
+  ReviewLabel,
+  RunError,
+  StepError,
+  WhatHappened,
+} from "@/components/failure-text";
+import { Chain, Recovery } from "@/components/recovery";
 import { LoadState } from "@/components/load-state";
 import { Pager, usePages } from "@/components/pager";
 import {
@@ -51,6 +59,13 @@ export function FailureDetail({ id }: { id: string }) {
           <>
             <Summary failure={failure} />
             <Steps failure={failure} />
+            <Recovery
+              id={id}
+              title={`${failure.workflow_name}, version ${failure.workflow_version}`}
+            >
+              <WhatHappened failure={failure} />
+            </Recovery>
+            {(failure.recovers_run_id || failure.recovered_by_run_id) && <Chain id={id} />}
             <ReviewForm
               id={id}
               saved={written?.after === failure ? written.review : failure.review}
@@ -172,7 +187,11 @@ function Attempts({ id, node }: { id: string; node: string }) {
   return <AttemptPage key={pages.cursor} id={id} node={node} pages={pages} />;
 }
 
-type AttemptProps = { id: string; node: string; pages: ReturnType<typeof usePages> };
+type AttemptProps = {
+  id: string;
+  node: string;
+  pages: ReturnType<typeof usePages>;
+};
 
 function AttemptPage({ id, node, pages }: AttemptProps) {
   const { cursor } = pages;
@@ -212,11 +231,19 @@ function AttemptPage({ id, node, pages }: AttemptProps) {
   );
 }
 
-type FormProps = { id: string; saved: Review; onSaved: (review: Review) => void };
+type FormProps = {
+  id: string;
+  saved: Review;
+  onSaved: (review: Review) => void;
+};
 
 /** Shows what is saved, until someone begins to change it here. */
 function ReviewForm({ id, saved, onSaved }: FormProps) {
-  const [draft, setDraft] = useState<{ status: ReviewStatus; note: string; of: string | null }>();
+  const [draft, setDraft] = useState<{
+    status: ReviewStatus;
+    note: string;
+    of: string | null;
+  }>();
   const [state, setState] = useState<"idle" | "saving" | "saved" | ApiError>("idle");
   const status = useId();
   const note = useId();
@@ -240,10 +267,7 @@ function ReviewForm({ id, saved, onSaved }: FormProps) {
     <section aria-labelledby="review" className="grid gap-3">
       <div>
         <h2 id="review">Review</h2>
-        <p className="text-muted mt-1 text-sm">
-          For people only: it never changes the execution. Continuing a failed execution isn&apos;t
-          built yet.
-        </p>
+        <p className="text-muted mt-1 text-sm">For people only: it never changes the execution.</p>
       </div>
       <p className="flex flex-wrap items-center gap-x-3 text-sm">
         <ReviewLabel status={saved.status} />
@@ -258,7 +282,8 @@ function ReviewForm({ id, saved, onSaved }: FormProps) {
         {draft && draft.of !== saved.updated_at && (
           <p role="alert" className="border-wait border-l-2 pl-3">
             Somebody else has changed this review meanwhile: {REVIEWS[saved.status].word}.{" "}
-            {saved.note && `“${saved.note}” `}Saving yours replaces it.
+            {saved.note && `“${saved.note}” `}
+            Saving yours replaces it.
           </p>
         )}
         <div className="grid justify-items-start gap-1">

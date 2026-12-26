@@ -1,13 +1,13 @@
 from flowforge_core.states import StepState
-from flowforge_shared.tables import ERROR_CODES, STEP_STATES
+from flowforge_shared.tables import ERROR_CODES
 
 
 def test_the_tables_accept_only_what_a_migration_has_allowed() -> None:
-    """The core is ahead of them until milestone 2C.4. More values here need a migration first."""
-    assert STEP_STATES == (
-        "pending", "ready", "running", "waiting", "succeeded", "failed", "skipped", "cancelled",
+    """They take their lists from the core. More values there need a migration first."""
+    assert tuple(StepState) == (
+        "pending", "ready", "running", "waiting", "succeeded", "failed", "reused", "skipped",
+        "cancelled",
     )  # fmt: skip
-    assert set(StepState) - set(STEP_STATES) == {"reused"}
     assert ERROR_CODES == (
         "invalid_configuration", "missing_input", "invalid_input_type", "input_too_large",
         "invalid_output", "output_too_large", "unsupported_node", "dependency_unavailable",

@@ -253,7 +253,8 @@ DEMONSTRATIONS: dict[str, Callable[[], None]] = {
     "H": reviewed,
 }
 
-if __name__ == "__main__":
+
+def main() -> None:
     if "--remove" in sys.argv:
         compose("down", "--volumes")
         sys.exit()
@@ -267,3 +268,7 @@ if __name__ == "__main__":
     finally:
         if "--keep" not in sys.argv:
             compose("down", "--volumes")
+
+
+if __name__ == "__main__":
+    main()

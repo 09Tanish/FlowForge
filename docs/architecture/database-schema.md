@@ -1,14 +1,16 @@
 # Database schema
 
 Nine tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
-to `0006` create it. A test compares every column, constraint and index of the two. The reasons are in
+to `0007` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
 erDiagram
   workflows ||--o{ workflow_versions : "publishes"
   workflow_versions ||--o{ runs : "is executed by"
+  runs ||--o| runs : "is continued by"
   runs ||--|{ steps : "has"
+  steps ||--o{ steps : "is reused by"
   steps ||--o{ step_attempts : "is tried in"
   steps ||--o{ step_outputs : "produced"
   runs ||--|{ run_events : "recorded"
@@ -37,7 +39,9 @@ erDiagram
     int workflow_version FK
     text state
     json input
-    text idempotency_key
+    text idempotency_key "null: a recovery run"
+    uuid recovers_run_id FK "the run before"
+    uuid origin_run_id FK "the first of the chain"
     timestamptz created_at
     timestamptz started_at
     timestamptz finished_at
@@ -55,6 +59,7 @@ erDiagram
     timestamptz ready_at
     smallint retries
     timestamptz retry_at "only while waiting"
+    uuid reused_from_run_id FK "only if reused"
   }
   step_attempts {
     uuid run_id PK, FK
@@ -96,6 +101,7 @@ erDiagram
     text version
     text_array node_types
     int_array schema_versions "formats of workflows"
+    boolean recovers_runs
     int capacity
     int busy
     text state
@@ -166,10 +172,11 @@ also by hand.
 | | |
 | --- | --- |
 | Primary key | `id` |
-| Foreign key | `(workflow_id, workflow_version)` → `workflow_versions`, deletion refused |
-| Unique | `(workflow_id, idempotency_key)`: one run for each request, however often it is repeated |
-| Checks | `state` is one of the core's run states. `finished_at` is set exactly when the run has ended. `parked`: only while it is running. `error_code`: only `deadline_exceeded`, and only if it has failed. |
-| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs that aren't parked, by the last claim. `deadline`: `deadline_at` of running runs. `failed`: `(finished_at, id)` of failed runs, for the [list of failures](../api/failures.md). |
+| Foreign keys | `(workflow_id, workflow_version)` → `workflow_versions`, deletion refused. `recovers_run_id` and `origin_run_id` → `runs`, deletion refused. |
+| Unique | `(workflow_id, idempotency_key)`: one run for each request, however often it is repeated. `recovers_run_id`: each run is continued once. |
+| Checks | `state` is one of the core's run states. `finished_at` is set exactly when the run has ended. `parked`: only while it is running. `error_code`: only `deadline_exceeded`, and only if it has failed. `recovery`: both links and no key, or a key and no links. |
+| Triggers | The [links](recovery-lineage.md#why-it-is-a-chain) lead to a run that has ended, and never change. Only an engine that [knows recovery runs](linked-recovery.md#old-processes) may execute one. |
+| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs that aren't parked, by the last claim. `deadline`: `deadline_at` of running runs. `failed`: `(finished_at, id)` of failed runs, for the [list of failures](../api/failures.md). `origin`: `(origin_run_id, created_at, id)` of recovery runs. |
 | Written by | Creating a run, every event that changes its state, and every claim |
 | Kept | Until someone deletes it. Nothing deletes runs yet. |
 
@@ -184,9 +191,9 @@ The current state of each node in a run. All rows exist from the start, so a mis
 | | |
 | --- | --- |
 | Primary key | `(run_id, node_id)` |
-| Foreign key | `run_id` → `runs`, deleted with the run |
-| Checks | `state` is one of the core's step states except `reused`, which comes with milestone 2C.4. `attempt` isn't negative. `retries` isn't either, and is never more than `attempt`. `retry_at` is set exactly while the step is waiting. |
-| Indexes | `claim`: ready steps by run and node. `ready`: `dispatched_at` of ready steps that were sent, for the [dispatcher](dispatch-reconciliation.md). `retry_at`: waiting steps, by their time. |
+| Foreign keys | `run_id` → `runs`, deleted with the run. `(reused_from_run_id, node_id)` → `steps`, deletion refused. |
+| Checks | `state` is one of the core's step states. `reused_from_run_id` is set exactly for `reused`. `attempt` isn't negative. `retries` isn't either, and is never more than `attempt`. `retry_at` is set exactly while the step is waiting. |
+| Indexes | `claim`: ready steps by run and node. `ready`: `dispatched_at` of ready steps that were sent, for the [dispatcher](dispatch-reconciliation.md). `retry_at`: waiting steps, by their time. `reused_from`: reused steps by their source, only for its foreign key. |
 | Written by | Creating a run, then only the steps that an event changes |
 | Kept | As long as the run |
 
@@ -260,7 +267,7 @@ The [registry](worker-registry.md) of the worker processes.
 | | |
 | --- | --- |
 | Primary key | `id`, a random ID for each start of a process |
-| Checks | `state` is starting, healthy, draining or offline. `ended` is stopped or silent, and set exactly when the worker is offline. `capacity` is at least 1, `busy` isn't negative. `schema_versions` are the workflow formats that it can read, `{1}` if it doesn't say so. |
+| Checks | `state` is starting, healthy, draining or offline. `ended` is stopped or silent, and set exactly when the worker is offline. `capacity` is at least 1, `busy` isn't negative. `schema_versions` are the workflow formats that it can read, `{1}` if it doesn't say so. `recovers_runs`: whether it can execute recovery runs, false if it doesn't say so. |
 | Written by | Each worker writes its own row. The orchestrator marks those that stopped reporting. |
 | Kept | One day after a worker went offline |
 
@@ -285,6 +292,7 @@ The [registry](worker-registry.md) of the worker processes.
 | `0004` | `workers`, `steps.ready_at` and the index `lost`. Its downgrade removes exactly these, and changes no run. |
 | `0005` | [Retries and deadlines](retry-scheduling.md#database): new columns, values and indexes. No existing row changes its contents. **Its downgrade refuses if anything of format 2 exists**, says what, and changes nothing. Otherwise it only loses the final reasons. |
 | `0006` | `run_reviews`, three indexes and statistics for the [list of failures](../api/failures.md). No existing table gets a column. **Its downgrade refuses if there are reviews**, says how many, and changes nothing. |
+| `0007` | [Recovery runs](recovery-lineage.md#migration-0007): links, the state `reused`, triggers. No existing row changes. **Its downgrade refuses if there are recovery runs**, says how many, and changes nothing. |
 
 Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
 wait for each other. An upgrade from `0001` keeps other tables and data.

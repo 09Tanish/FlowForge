@@ -75,16 +75,17 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
   [claiming](docs/architecture/distributed-claiming.md), [registry](docs/architecture/worker-registry.md),
   [heartbeats](docs/architecture/worker-heartbeats.md), [shutdown](docs/architecture/graceful-shutdown.md) and
   [recovery](docs/architecture/distributed-recovery.md)
-- Demonstrations with real runs: [failures and reviews](docs/demonstrations/phase-2c3.md), [retries](docs/demonstrations/phase-2c2.md), [distributed workers](docs/demonstrations/phase-2b.md), [delivery](docs/demonstrations/phase-2a.md),
+- Demonstrations with real runs: [recovery runs](docs/demonstrations/phase-2c4.md), [failures and reviews](docs/demonstrations/phase-2c3.md), [retries](docs/demonstrations/phase-2c2.md), [distributed workers](docs/demonstrations/phase-2b.md), [delivery](docs/demonstrations/phase-2a.md),
   [engine](docs/demonstrations/phase-1c.md)
-- Benchmarks: [list of failures](docs/benchmarks/phase-2c3.md), [retries](docs/benchmarks/phase-2c2.md), [distributed workers](docs/benchmarks/phase-2b.md), [recovery in busy runs](docs/benchmarks/f24-recovery.md), [delivery](docs/benchmarks/phase-2a.md),
+- Benchmarks: [recovery runs](docs/benchmarks/phase-2c4.md), [list of failures](docs/benchmarks/phase-2c3.md), [retries](docs/benchmarks/phase-2c2.md), [distributed workers](docs/benchmarks/phase-2b.md), [recovery in busy runs](docs/benchmarks/f24-recovery.md), [delivery](docs/benchmarks/phase-2a.md),
   [engine](docs/benchmarks/phase-1c-engine.md), [core](docs/benchmarks/phase-1b.md)
 - [Database schema](docs/architecture/database-schema.md), [workflow persistence](docs/architecture/workflow-persistence.md),
   [run persistence](docs/architecture/run-persistence.md), [transactions](docs/architecture/transaction-boundaries.md)
-- [Workflows API](docs/api/workflows.md), [runs API](docs/api/runs.md), [failures API](docs/api/failures.md) and [operations API](docs/api/operations.md)
+- [Workflows API](docs/api/workflows.md), [runs API](docs/api/runs.md), [failures API](docs/api/failures.md), [recovery API](docs/api/recovery.md) and [operations API](docs/api/operations.md)
 - [Technology decisions](docs/architecture/technology-decisions.md)
 - [Setup](docs/development/setup.md), [testing](docs/development/testing.md) and
   [contributing](docs/development/contributing.md)
 - [Known issues](docs/KNOWN_ISSUES.md)
 - [Retries and recovery of failed runs](docs/decisions/0011-retries-and-terminal-failures.md): [policies](docs/architecture/retry-policy.md) and their
-  [execution](docs/architecture/retry-scheduling.md) are built, but [switched off](docs/architecture/phase-2c-readiness.md#the-switch). The [list of failures with reviews](docs/architecture/dead-letter-management.md) works. Recovery isn't built yet.
+  [execution](docs/architecture/retry-scheduling.md) are built, but [switched off](docs/architecture/phase-2c-readiness.md#the-switch). The [list of failures with reviews](docs/architecture/dead-letter-management.md) works.
+  [Recovery runs](docs/architecture/linked-recovery.md) continue a failed run: [links](docs/architecture/recovery-lineage.md), [safety](docs/architecture/recovery-safety.md). They are switched off as well.

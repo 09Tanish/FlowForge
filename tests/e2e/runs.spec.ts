@@ -1,52 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-
-const API = `${process.env.E2E_API_URL ?? "http://localhost:8000"}/api/v1`;
-
-const node = (id: string, kind: string, settings?: object) => ({
-  id,
-  type: `core.${kind}`,
-  type_version: 1,
-  name: id,
-  ...(settings ? { settings } : {}),
-});
-const ORDER = {
-  nodes: [
-    node("start", "manual_start"),
-    node("check", "condition", { field: "total", operator: "greater_than", value: 1000 }),
-    node("high", "pass_through"),
-    node("normal", "map_fields", { fields: { accepted: "number" } }),
-  ],
-  edges: [
-    { id: "e1", source: "start", target: "check" },
-    { id: "e2", source: "check", source_port: "true", target: "high" },
-    { id: "e3", source: "check", source_port: "false", target: "normal" },
-  ],
-};
-
-/** Everything here is executed by the real engine. Only the start uses the API. */
-async function submit(request: APIRequestContext, definition: object, input: object) {
-  const name = `Order ${randomUUID().slice(0, 8)}`;
-  const created = await request.post(`${API}/workflows`, { data: { name, ...definition } });
-  expect(created.status()).toBe(201);
-  const { id } = await created.json();
-  const publish = { headers: { "If-Match": '"1"' } };
-  expect((await request.post(`${API}/workflows/${id}/publish`, publish)).status()).toBe(201);
-  const run = await request.post(`${API}/workflows/${id}/runs`, {
-    data: { input },
-    headers: { "Idempotency-Key": randomUUID() },
-  });
-  expect(run.status()).toBe(201);
-  return { name, id: String((await run.json()).id) };
-}
-
-/** A run that has already failed: the pages of failures look for new ones only every 15 seconds. */
-async function submitFailing(request: APIRequestContext, number = "A-1") {
-  const run = await submit(request, ORDER, { number, total: "a lot" });
-  const failure = async () => (await request.get(`${API}/failures/${run.id}`)).status();
-  await expect.poll(failure).toBe(200);
-  return run;
-}
+import { expect, test, type Page } from "@playwright/test";
+import { API, chain, ORDER, submit, submitFailing } from "./workflows";
 
 const summary = (page: Page) => page.getByRole("region", { name: "Summary" });
 
@@ -81,19 +35,12 @@ test("explains why a run failed", async ({ page, request }) => {
 });
 
 test("follows a run until it ends, without a reload", async ({ page, request }) => {
-  const names = Array.from({ length: 200 }, (_, i) => `s${String(i).padStart(3, "0")}`);
-  const long = {
-    nodes: [node("start", "manual_start"), ...names.map((name) => node(name, "pass_through"))],
-    edges: names.map((target, i) => ({
-      id: `e${i}`,
-      source: i ? names[i - 1] : "start",
-      target,
-    })),
-  };
-  const run = await submit(request, long, {});
+  const run = await submit(request, chain(200), {});
   await page.goto(`/executions/${run.id}`);
   await expect(summary(page)).toContainText(/Pending|Running/);
-  await expect(summary(page)).toContainText("201 succeeded", { timeout: 60_000 });
+  await expect(summary(page)).toContainText("201 succeeded", {
+    timeout: 60_000,
+  });
   const steps = page.getByRole("region", { name: "Steps" });
   await expect(steps.getByText("Page 1")).toBeVisible();
   await steps.getByRole("button", { name: "Next" }).click();
@@ -132,16 +79,33 @@ test("shows on a small screen what waits for a retry", async ({ page, request })
     const deadline_at = "2030-01-02T11:00:00Z";
     await route.fulfill({
       response,
-      json: { ...(await response.json()), state: "running", deadline_at, step_counts },
+      json: {
+        ...(await response.json()),
+        state: "running",
+        deadline_at,
+        step_counts,
+      },
     });
   });
   await page.route(`**/api/v1/runs/${run.id}/steps?**`, async (route) => {
     const response = await route.fetch();
     const { items, next_cursor } = await response.json();
     const [check, ...others] = items;
-    const waiting = { ...check, state: "waiting", retries: 1, retry_at: "2030-01-02T10:00:00Z" };
-    waiting.last_attempt = { ...check.last_attempt, outcome: "retry_scheduled", reason: null };
-    await route.fulfill({ response, json: { items: [waiting, ...others], next_cursor } });
+    const waiting = {
+      ...check,
+      state: "waiting",
+      retries: 1,
+      retry_at: "2030-01-02T10:00:00Z",
+    };
+    waiting.last_attempt = {
+      ...check.last_attempt,
+      outcome: "retry_scheduled",
+      reason: null,
+    };
+    await route.fulfill({
+      response,
+      json: { items: [waiting, ...others], next_cursor },
+    });
   });
   await page.setViewportSize({ width: 360, height: 740 });
   await page.reload();
@@ -161,7 +125,7 @@ test("shows on a small screen what waits for a retry", async ({ page, request })
 test("reviews a failed run, only with the keyboard", async ({ page, request }) => {
   const run = await submit(request, ORDER, { number: "A-1", total: "a lot" });
   await page.goto(`/executions/${run.id}`);
-  await page.getByRole("link", { name: "Failure and review" }).press("Enter");
+  await page.getByRole("link", { name: "Failure, review and continuing it" }).press("Enter");
   await expect(page).toHaveURL(`/failures/${run.id}`);
   await expect(page.getByRole("heading", { level: 1, name: run.name })).toBeVisible();
   const step = page.getByRole("listitem").filter({ hasText: "core.condition" });
@@ -231,7 +195,28 @@ test("keeps a review that couldn't be saved", async ({ page, request }) => {
   await page.getByRole("button", { name: "Save the review" }).click();
   await expect(page.getByText("The review is saved.")).toBeVisible();
   const saved = await request.get(`${API}/failures/${run.id}`);
-  expect((await saved.json()).review).toMatchObject({ status: "ignored", note: "Only a test." });
+  expect((await saved.json()).review).toMatchObject({
+    status: "ignored",
+    note: "Only a test.",
+  });
+});
+
+test("shows what a new run would do, and why it can't be started here", async ({
+  page,
+  request,
+}) => {
+  const run = await submitFailing(request);
+  await page.goto(`/failures/${run.id}`);
+  const section = page.getByRole("region", { name: "Continue in a new run" });
+  await expect(section).toContainText("Reused1 step");
+  await expect(section).toContainText("Pending3 steps");
+  await expect(section).toContainText("switched off in this installation");
+  await expect(section.getByRole("button")).toBeDisabled();
+  const refused = await request.post(`${API}/runs/${run.id}/recovery`, {
+    data: { confirm: [] },
+  });
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).error.code).toBe("retries_not_enabled");
 });
 
 test("says when a failure doesn't exist", async ({ page, request }) => {
@@ -248,7 +233,9 @@ for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const failure = `/failures/${run.id}`;
     const note = "x".repeat(2000);
-    await request.put(`${API}${failure}/review`, { data: { status: "resolved", note } });
+    await request.put(`${API}${failure}/review`, {
+      data: { status: "resolved", note },
+    });
     const pages = ["/workflows", "/executions", `/executions/${run.id}`];
     for (const path of [...pages, "/failures", failure]) {
       await page.goto(path);
