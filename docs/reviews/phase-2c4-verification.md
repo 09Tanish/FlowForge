@@ -4,7 +4,8 @@ Date: 2026-12-25. Milestone 2C.4 of [decision 0011](../decisions/0011-retries-an
 `a94df09`, which is `main` with [PR 15](https://github.com/09Tanish/FlowForge/pull/15). The results for 2C as a whole, T-1 to T-28, are in the [acceptance
 record](../acceptance/phase-2c-acceptance.md).
 
-> **Waiting for the owner.** Nothing is merged or switched on. `API_RETRIES_ENABLED` is `false`.
+> **Accepted by the owner on 2026-12-26**, together with the [additions](#what-is-more-than-the-design) and with [2C as a whole](../acceptance/phase-2c-acceptance.md). Nothing is switched on:
+> `API_RETRIES_ENABLED` is `false`.
 
 > **Limit on independence.** The same AI session designed this, wrote the code and tested it. No other person or separate session has reviewed it.
 

@@ -1,18 +1,18 @@
 # Phase 2C acceptance
 
-**Status: awaiting owner approval.** Milestones 2C.1, 2C.2 and 2C.3 are accepted. This record is about 2C.4 and 2C as a whole. It was written on 2026-12-25 in [PR 16](https://github.com/09Tanish/FlowForge/pull/16), so it can't
+**Status: accepted by the owner on 2026-12-26, as built and switched off.** Milestones 2C.1, 2C.2 and 2C.3 were accepted before. This record is about 2C.4 and 2C as a whole. It was written on 2026-12-25 in [PR 16](https://github.com/09Tanish/FlowForge/pull/16), so it can't
 contain its own commit or its CI run.
 
 > **Limit on independence.** The same AI session designed, wrote and tested all of 2C. No other person or separate session has reviewed it.
 
-## What the owner is asked
+## What the owner was asked
 
-| Question | Recommendation |
-| --- | --- |
-| Is 2C.4 accepted, with its [additions](../reviews/phase-2c4-verification.md#what-is-more-than-the-design)? | **Yes** |
-| Is 2C accepted as a whole? | **Yes, as built and switched off** |
-| Is [decision 0012](../decisions/0012-fairness-after-an-outage.md) accepted, and built as 2C.5 before 2D? | **Yes** |
-| Is the switch `API_RETRIES_ENABLED` opened? | **Not yet.** After 2C.5, and with a tested backup. No built-in node has temporary failures, so before the connectors of Phase 4 only recovery runs would gain from it. |
+| Question | Recommendation | Decision |
+| --- | --- | --- |
+| Is 2C.4 accepted, with its [additions](../reviews/phase-2c4-verification.md#what-is-more-than-the-design)? | **Yes** | **Accepted** |
+| Is 2C accepted as a whole? | **Yes, as built and switched off** | **Accepted** |
+| Is [decision 0012](../decisions/0012-fairness-after-an-outage.md) accepted, and built as 2C.5 before 2D? | **Yes** | Open |
+| Is the switch `API_RETRIES_ENABLED` opened? | **Not yet.** After 2C.5, and with a tested backup. No built-in node has temporary failures, so before the connectors of Phase 4 only recovery runs would gain from it. | Not opened |
 
 ## What was required and what exists
 
@@ -21,7 +21,7 @@ contain its own commit or its CI run.
 | Policies, classification and format 2 | Accepted | [2C.1](../reviews/phase-2c1-verification.md) |
 | Waiting, waking, deadlines, limits for lost attempts | Accepted | [2C.2](../reviews/phase-2c2-verification.md) |
 | List of failures and reviews | Accepted | [2C.3](../reviews/phase-2c3-verification.md) |
-| Recovery runs, with confirmations | Built | [2C.4](../reviews/phase-2c4-verification.md), [ten demonstrations](../demonstrations/phase-2c4.md) |
+| Recovery runs, with confirmations | Accepted | [2C.4](../reviews/phase-2c4-verification.md), [ten demonstrations](../demonstrations/phase-2c4.md) |
 | Format 1 behaves as before | PASS | T-16, and 2B's own data in the [update](../reviews/phase-2c4-verification.md#the-update-from-2b) |
 | Way back, as long as nothing new was used | PASS | [Update](../reviews/phase-2c4-verification.md#the-update-from-2b), section 5 |
 | Backup and restoration | PASS, with throwaway data | [Update](../reviews/phase-2c4-verification.md#the-update-from-2b), section 9 |

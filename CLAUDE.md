@@ -5,15 +5,15 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 2, distributed execution. Milestone 2C.4, recovery runs, waits for its acceptance
+## Current phase: 2, distributed execution. 2C, retries and failed runs, is accepted
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
 The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1, the rules
-in the core, 2C.2, their execution, and 2C.3, the list of failures with reviews, are accepted. 2C.4, recovery runs, is built and waits for the owner,
-together with 2C as a whole: `docs/acceptance/phase-2c-acceptance.md`. **Don't start 2D or 2E before the owner approves that milestone.** So there is no metrics endpoint, dashboard or scheduler yet.
+in the core, 2C.2, their execution, 2C.3, the list of failures with reviews, and 2C.4, recovery runs, are accepted, and so is 2C as a whole:
+`docs/acceptance/phase-2c-acceptance.md`. **Don't start 2D or 2E before the owner approves that milestone.** So there is no metrics endpoint, dashboard or scheduler yet.
 `docs/decisions/0012-fairness-after-an-outage.md` is only proposed: don't build it before the owner accepts it. **`API_RETRIES_ENABLED` stays `false` by
-default** until the owner accepts 2C as a whole. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
+default** until the owner approves opening it. The acceptance of 2C didn't do that. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 
 **Phase approval policy**

@@ -1,7 +1,7 @@
 # Retries: scheduling and storage
 
 **Built in milestone 2C.2, and switched off**: only a workflow in format 2 uses it, and none can be created until [the switch](phase-2c-readiness.md#the-switch)
-is opened. The parts for the [list of failures](dead-letter-management.md) were built in 2C.3 and need no switch. Everything about recovery runs is still planned, for 2C.4. The reasons and alternatives are in [decision
+is opened. The parts for the [list of failures](dead-letter-management.md) were built in 2C.3 and need no switch. [Recovery runs](linked-recovery.md) were built in 2C.4, behind the same switch. The reasons and alternatives are in [decision
 0011](../decisions/0011-retries-and-terminal-failures.md), R-3, R-6 and R-7.
 
 Numbers from the [throwaway prototype](phase-2c-readiness.md#evidence) are marked. All others were [measured](../benchmarks/phase-2c2.md) with the real code.
