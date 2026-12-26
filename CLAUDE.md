@@ -12,7 +12,7 @@ milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers
 The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1, the rules
 in the core, 2C.2, their execution, 2C.3, the list of failures with reviews, and 2C.4, recovery runs, are accepted, and so is 2C as a whole:
 `docs/acceptance/phase-2c-acceptance.md`. **Don't start 2D or 2E before the owner approves that milestone.** So there is no metrics endpoint, dashboard or scheduler yet.
-`docs/decisions/0012-fairness-after-an-outage.md` is only proposed: don't build it before the owner accepts it. **`API_RETRIES_ENABLED` stays `false` by
+`docs/decisions/0012-fairness-after-an-outage.md`, fairness between new runs and very many due retries, is built as 2C.5. Both are accepted. **`API_RETRIES_ENABLED` stays `false` by
 default** until the owner approves opening it. The acceptance of 2C didn't do that. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 

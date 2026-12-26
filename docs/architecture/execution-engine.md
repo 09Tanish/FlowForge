@@ -153,7 +153,7 @@ way to end it for good. Any number of such runs doesn't delay the others.
 | `ENGINE_WORKER_NAME` | The host name | What the [registry](worker-registry.md) calls a worker |
 | `ENGINE_CONCURRENCY` | 4 | Steps at the same time, for each worker |
 | `DATABASE_POOL_SIZE` | 7 | Connections of a worker to PostgreSQL. Compose takes it from `ENGINE_DATABASE_POOL_SIZE`. |
-| `ENGINE_MAX_ACTIVE_RUNS` | 1000 | Runs in progress. New ones wait until one has ended. |
+| `ENGINE_MAX_ACTIVE_RUNS` | 1000 | Runs in progress. New ones and due retries of [parked](retry-scheduling.md#places) ones wait until one has ended, and get every other place. |
 | `ENGINE_LEASE_SECONDS` | 30 | How long a step waits after a crash |
 | `ENGINE_LEADER_SECONDS` | 10 | How long an orchestrator that can't be reached stays the active one |
 | `ENGINE_HEARTBEAT_SECONDS` | 5 | How often a worker reports. After three times this long it counts as offline. |

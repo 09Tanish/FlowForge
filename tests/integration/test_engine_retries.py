@@ -31,11 +31,12 @@ from engines import (
     workflow,
 )
 from nodes import Outside, call
+from sqlalchemy import TextClause
 
 from flowforge_core.failures import FailureCode
 from flowforge_core.states import ExecutionError
 from flowforge_engine.config import EngineSettings
-from flowforge_engine.dispatcher import WAITING
+from flowforge_engine.dispatcher import WAITING, WAITING_IN_TURN
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers
 from flowforge_engine.monitoring import Happened
 from flowforge_engine.storage import UnusableRunError
@@ -716,7 +717,9 @@ async def test_very_many_due_steps_of_a_run_that_others_use(runs: Runs, patient:
 
 async def test_what_is_shown_of_a_waiting_step(runs: Runs, parts: Parts) -> None:
     """Waiting for a retry isn't waiting for a worker, and both have a number of their own."""
-    run_id, _ = await until_waiting(runs, parts, one("rate_limited", max_retries=3) | HOUR)
+    run_id, _ = await until_waiting(
+        runs, parts, one("rate_limited", max_retries=3, jitter="none") | HOUR
+    )
     others = [await runs.submit(one()) for _ in range(2)]
     while await parts.orchestrator.start_next_run():
         pass
@@ -763,10 +766,10 @@ async def test_waiting_runs_do_not_keep_others_from_starting(
     for _ in range(3):
         assert await parts.orchestrator.start_next_run()
     assert not await parts.orchestrator.start_next_run()  # The limit still counts the others.
-    # Woken runs count again, so that more than the limit can be in progress.
+    # Woken runs count again, so they wait for a place like new ones.
     await runs.rows(ALL_DUE)
     await parts.orchestrator.wake_due_steps()
-    assert await runs.rows("SELECT count(*) FROM runs WHERE NOT parked") == [(11,)]
+    assert await runs.rows("SELECT count(*) FROM runs WHERE NOT parked") == [(4,)]
     for run_id in (*waiting, *others):
         assert await play(runs, parts, run_id) == "succeeded"
 
@@ -776,7 +779,7 @@ async def test_a_run_is_parked_only_while_nothing_else_can_be_done(
 ) -> None:
     body = workflow(
         call("a", "service_failed", max_retries=3),
-        call("b", "service_failed", max_retries=3),
+        call("b", "service_failed", max_retries=3, jitter="none"),
         node("c"),
         edges=["start a", "start b", "b c"],
     )
@@ -969,21 +972,29 @@ async def test_random_runs(runs: Runs, parts: Parts, seed: int, outside: Outside
     assert retried <= 4
 
 
-async def test_choosing_what_to_send_after_very_many_were_woken(runs: Runs, parts: Parts) -> None:
+@pytest.mark.parametrize(("search", "most"), [(WAITING, 2000), (WAITING_IN_TURN, 5000)])
+async def test_choosing_what_to_send_after_very_many_were_woken(
+    runs: Runs, engine_settings: EngineSettings, handlers: Handlers, search: TextClause, most: int
+) -> None:
     """PostgreSQL still believes that hardly any step is ready. That must not matter."""
+    settings = engine_settings.model_copy(update={"engine_max_active_runs": 2000})
+    parts = Parts(runs.database, settings, handlers)
     run_id, _ = await until_waiting(runs, parts, one("service_failed", max_retries=1))
     await copy_run(runs, run_id, 1999)
     await runs.rows("UPDATE runs SET claimed_at = now() - interval '1 h' * random()")
     await runs.rows("ANALYZE runs, steps")
     await runs.rows(ALL_DUE)
     names = {":interval": "$1", ":aside": "$2", ":batch": "$3", ":places": "$4"}
-    query = re.sub("|".join(names), lambda name: names[name[0]], WAITING.text)
+    names[":last_was_retry"] = "$5"
+    query = re.sub("|".join(names), lambda name: names[name[0]], search.text)
 
     def compared(plan: dict[str, Any]) -> float:
         removed = ("Rows Removed by Join Filter", "Rows Removed by Filter")
         here: float = sum(plan.get(name, 0) for name in removed) * plan["Actual Loops"]
         return here + sum(compared(part) for part in plan.get("Plans", []))
 
+    explain = "EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE"
+    arguments = "(30, '{}', 20, 20, false)"
     # A plan is kept for the next times. Which one it is depends on when it is made.
     async with runs.database.connect() as connection:
         await connection.exec_driver_sql("SET plan_cache_mode = force_generic_plan")
@@ -991,14 +1002,14 @@ async def test_choosing_what_to_send_after_very_many_were_woken(runs: Runs, part
         while await parts.orchestrator.wake_due_steps():
             plans.append(f"plan_{len(plans)}")
             await connection.exec_driver_sql(
-                f"PREPARE {plans[-1]} (float8, uuid[], integer, integer) AS {query}"
+                f"PREPARE {plans[-1]} (float8, uuid[], integer, integer, bool) AS {query}"
             )
-            execute = f"EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE {plans[-1]} (30, '{{}}', 20, 20)"
-            await connection.exec_driver_sql(execute)
+            await connection.exec_driver_sql(f"{explain} {plans[-1]} {arguments}")
         assert len(plans) == 20
         for plan in plans:
-            execute = f"EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE {plan} (30, '{{}}', 20, 20)"
+            execute = f"{explain} {plan} {arguments}"
             ((explained,),) = await connection.exec_driver_sql(execute)
+            # With turns, each is looked at once for retries and once for others.
             # Reading all of them for each of the 40 runs that are looked at would be about 80,000.
-            assert compared(explained[0]["Plan"]) <= 2000, plan
+            assert compared(explained[0]["Plan"]) <= most, plan
     assert len(await parts.dispatcher.find()) == 20

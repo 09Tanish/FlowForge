@@ -8,6 +8,7 @@ docs/architecture/dispatch-reconciliation.md explains the order of the parts.
 from collections.abc import Sequence
 from dataclasses import dataclass
 from time import monotonic
+from typing import Any
 
 from sqlalchemy import text
 
@@ -24,7 +25,7 @@ EXPIRY_INTERVALS = 2
 # equals, the run goes first that has waited longest for a claim.
 # Only as many runs are looked at as can be needed. :places runs at most have something waiting
 # already, so that among the first :places + :batch there are enough others.
-WAITING = text("""
+SEARCH = """
     WITH sent AS (
         SELECT run_id, count(*) AS steps FROM steps
         WHERE state = 'ready' AND dispatched_at >= now() - make_interval(secs => :interval)
@@ -33,22 +34,9 @@ WAITING = text("""
     room AS (
         SELECT greatest(0, least(:batch, :places - coalesce(sum(steps), 0))) AS steps FROM sent
     ),
-    candidates AS (
-        -- LIMIT 1 makes PostgreSQL look at the steps of one run after another. With EXISTS, it
-        -- compared all ready steps with each run, as long as its statistics knew of only a few.
-        SELECT id, claimed_at, created_at FROM runs CROSS JOIN LATERAL (
-            SELECT 1 FROM steps WHERE run_id = runs.id AND state = 'ready' AND (
-                dispatched_at IS NULL
-                OR dispatched_at < now() - make_interval(secs => :interval)
-            )
-            LIMIT 1
-        ) AS is_waiting
-        WHERE state = 'running' AND NOT parked AND id <> ALL(CAST(:aside AS uuid[]))
-        ORDER BY claimed_at NULLS FIRST, created_at, id
-        LIMIT CAST(:places AS integer) + CAST(:batch AS integer)
-    )
+    candidates AS ({candidates})
     SELECT candidates.id, step.node_id, step.attempt, step.dispatched_at IS NOT NULL AS again,
-        (SELECT steps FROM room) AS room
+        (SELECT steps FROM room) AS room, {kind}
     FROM candidates
     LEFT JOIN sent ON sent.run_id = candidates.id
     CROSS JOIN LATERAL (
@@ -58,10 +46,52 @@ WAITING = text("""
         )
         ORDER BY node_id LIMIT :batch
     ) AS step
-    ORDER BY coalesce(sent.steps, 0) + step.turn,
-        candidates.claimed_at NULLS FIRST, candidates.created_at, candidates.id
+    ORDER BY {order}
     LIMIT (SELECT steps FROM room)
-""")
+"""
+# LIMIT 1 also makes PostgreSQL look at the steps of one run after another. With EXISTS, it compared
+# all ready steps with each run, as long as its statistics knew of only a few.
+CANDIDATES = """
+    SELECT id, claimed_at, created_at FROM runs CROSS JOIN LATERAL (
+        SELECT retries FROM steps WHERE run_id = runs.id AND state = 'ready' AND (
+            dispatched_at IS NULL
+            OR dispatched_at < now() - make_interval(secs => :interval)
+        )
+        ORDER BY node_id LIMIT 1
+    ) AS next_step
+    WHERE state = 'running' AND NOT parked AND id <> ALL(CAST(:aside AS uuid[])) {condition}
+    ORDER BY claimed_at NULLS FIRST, created_at, id
+    LIMIT CAST(:places AS integer) + CAST(:batch AS integer)
+"""
+RANK = """
+    coalesce(sent.steps, 0) + step.turn,
+    candidates.claimed_at NULLS FIRST, candidates.created_at, candidates.id
+"""
+WAITING = text(
+    SEARCH.format(
+        candidates=CANDIDATES.format(condition=""),
+        kind="false AS is_retry, false AS has_retries",
+        order=RANK,
+    )
+)
+# Runs whose next step is tried again and all others are ranked separately and take turns. If not,
+# very many that become due together would all go before the second step of a new one. Only the next
+# step decides, so that nobody has to look for a retry among thousands of ready steps. Without any
+# retry, this would look through all active runs for one. So it is only used while there are some.
+WAITING_IN_TURN = text(
+    SEARCH.format(
+        candidates=f"""
+            SELECT is_retry, run.* FROM (VALUES (false), (true)) AS kind (is_retry)
+            CROSS JOIN LATERAL (
+                {CANDIDATES.format(condition="AND (retries > 0) = is_retry")}
+            ) AS run
+        """,  # noqa: S608 - only the constants above
+        kind="is_retry, (SELECT bool_or(is_retry) FROM candidates) AS has_retries",
+        order=f"""
+            row_number() OVER (PARTITION BY is_retry ORDER BY {RANK}), is_retry = :last_was_retry
+        """,
+    )
+)
 
 # The attempt has to be the one that was sent, so a late answer can't mark a newer one. A locked
 # step is being claimed or cancelled at this moment. Skipping it means that nothing ever waits
@@ -99,6 +129,7 @@ class Dispatcher:
         self.storage = storage
         self.stream = stream
         self._clean_at = 0.0
+        self._last_was_retry = False
         self._is_all = True  # Whether the last search found everything that is waiting.
 
     async def work(self) -> bool:
@@ -132,18 +163,31 @@ class Dispatcher:
     async def find(self) -> list[Waiting]:
         """Choose what to send next, in turn from all runs and no more than there is room for."""
         settings = self.storage.settings
-        values = {
+        in_turn, self.storage.has_retries = self.storage.has_retries, False
+        values: dict[str, Any] = {
             "interval": settings.engine_reconcile_seconds,
             "aside": self.storage.aside,
             "batch": settings.engine_dispatch_batch,
             "places": settings.engine_dispatch_backlog,
         }
-        async with self.storage.transaction() as session:
-            found = (await session.execute(WAITING, values)).all()
+        if in_turn:
+            values["last_was_retry"] = self._last_was_retry
+        still_has_retries = in_turn
+        try:
+            async with self.storage.transaction() as session:
+                found = (
+                    await session.execute(WAITING_IN_TURN if in_turn else WAITING, values)
+                ).all()
+            if found:
+                still_has_retries = found[0].has_retries
+                self._last_was_retry = found[-1].is_retry
+        finally:
+            # Some may have been woken during the search, too late for it to see them.
+            self.storage.has_retries |= still_has_retries
         self._is_all = not found or len(found) < found[0].room
         return [
             Waiting(StepMessage(run_id=run, node_id=node, attempt=attempt + 1), again)
-            for run, node, attempt, again, _ in found
+            for run, node, attempt, again, *_ in found
         ]
 
     async def listen(self) -> bool:

@@ -56,8 +56,15 @@ recovery runs. **Retries and recovery runs are switched off.** Only the owner de
 | --- | --- | --- |
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
-| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). 2C.2 accepted, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). 2C.3 accepted, [PR 15](https://github.com/09Tanish/FlowForge/pull/15). 2C.4 accepted, [PR 16](https://github.com/09Tanish/FlowForge/pull/16). [2C as a whole](acceptance/phase-2c-acceptance.md) accepted, switched off. |
+| 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). 2C.2 accepted, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). 2C.3 accepted, [PR 15](https://github.com/09Tanish/FlowForge/pull/15). 2C.4 accepted, [PR 16](https://github.com/09Tanish/FlowForge/pull/16). [2C as a whole](acceptance/phase-2c-acceptance.md) accepted, switched off. 2C.5 accepted, [PR 17](https://github.com/09Tanish/FlowForge/pull/17). |
 | 2D and 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
+
+### Milestone 2C.5, fairness after an outage
+
+- **Accepted on 2026-12-26**, like [decision 0012](decisions/0012-fairness-after-an-outage.md). [PR 17](https://github.com/09Tanish/FlowForge/pull/17). [Verification](reviews/phase-2c5-verification.md), [benchmark](benchmarks/phase-2c5.md).
+- If very many retries become due at once, new runs hardly notice it: a small one takes at most a second beside 10,000, instead of up to 68. Both kinds share the places and take turns.
+- No migration, no setting, no change of the API. While retries are switched off, the engine behaves as before.
+- **1,591 tests** instead of 1,568. 42 protections were broken on purpose, and all are noticed.
 
 ### Milestone 2C.4, recovery runs
 
@@ -68,7 +75,7 @@ recovery runs. **Retries and recovery runs are switched off.** Only the owner de
 - **It is switched off** with the same switch as retries. An older worker also keeps it from being used, and PostgreSQL refuses older engines.
 - Migration `0007`. Undoing it is refused as soon as there is a recovery run.
 - **1,568 tests** instead of 1,468, all pass. 93 protections were broken on purpose: 92 are noticed, 1 can't change any result.
-- **For the owner to decide:** [decision 0012](decisions/0012-fairness-after-an-outage.md) about new runs after a large outage, and when the switch is opened.
+- **For the owner to decide:** when the switch is opened. [Decision 0012](decisions/0012-fairness-after-an-outage.md) was accepted on 2026-12-26.
 
 ### Milestone 2C.3, list of failures
 

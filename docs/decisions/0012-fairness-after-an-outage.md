@@ -1,7 +1,8 @@
 # 0012: Fairness between new runs and very many due retries
 
-Status: **proposed on 2026-12-25, waiting for the owner.** Nothing of it is built. The accepted [scheduling](../architecture/retry-scheduling.md#storms-and-fairness) stays as it is until then, and
-the [switch](../architecture/phase-2c-readiness.md#the-switch) stays closed.
+Status: **accepted by the owner on 2026-12-26: option D, with the goals below.** Built as milestone 2C.5: see [what was built](#what-was-built) and the
+[verification](../reviews/phase-2c5-verification.md). The [switch](../architecture/phase-2c-readiness.md#the-switch) stays closed. Everything up to the goals is as it was proposed on 2026-12-25, and
+describes the time before.
 
 ## Context
 
@@ -88,3 +89,18 @@ What would change for people:
 4. Storms of runs with several steps, runs with deadlines, a change of the orchestrator in the middle, and T-8, T-13 to T-15, T-20 and T-21 again.
 
 These numbers are proposals. The owner decides about them together with the option.
+
+## What was built
+
+Added on 2026-12-26. The rules are those of option D. These details are different from the prototype, or were open:
+
+| Detail | Why |
+| --- | --- |
+| Every other place is counted over time, not in each round | New runs start one at a time. With half of the places in each round, retries would have got nearly all of them. |
+| Places are only counted while something is due | The prototype did it in every round |
+| A run that is active anyway needs no place for its retry | It has one already, and would otherwise wait behind thousands of others |
+| The kinds also take turns if a single place is free, because the dispatcher remembers the last one | The prototype preferred ordinary steps then, so retries could have starved |
+| Only the next step of a run decides about its kind | Looking for retries among all ready steps of large runs [was too slow](../architecture/dispatch-reconciliation.md#which-steps-first) |
+| Without retries, the dispatcher uses the simple query as before | Otherwise [all passes](../architecture/dispatch-reconciliation.md#which-steps-first) would take longer |
+
+As expected, there is no migration, no setting and no change of the API.

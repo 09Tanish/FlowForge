@@ -22,7 +22,7 @@ step isn't executed. The next try with the same message finds out what happened.
 ## Order and fairness
 
 The [dispatcher](dispatch-reconciliation.md#which-steps-first) decides about the order when it sends. It takes runs by `claimed_at`,
-those never claimed first, then by age, and counts what each run already has in Redis. Each claim moves its run to the end of
+those never claimed first, then by age, and counts what each run already has in Redis. Retries and other steps take turns. Each claim moves its run to the end of
 the line. A run with 10,000 steps therefore can't delay one with three: they take turns. Tests check this.
 
 Within a run the order is always the same: the smallest node ID among the ready steps. The order between steps
