@@ -78,7 +78,11 @@ The due steps wait as `waiting` instead of `ready` now. That is the same time fo
 | Measurement | Goal of 2C | Now |
 | --- | --- | --- |
 | Looking for due steps, with 100,000 waiting: in PostgreSQL | ≤ 1 ms | **PASS**: 0.05 / 0.07 / 0.08 / 0.08 |
-@@REST@@
+| 10,000 due steps are ready, in three shapes, if there are places for all | ≤ 5 s | **PASS**: 2.18, 1.50 and 1.22 s |
+| The longest transaction of it | ≤ 100 ms | **PASS**, but close: 94 ms. In 2C.4 it was 41. The other 299 took at most 51. |
+| Cancelling a run with 9,999 waiting steps, 5 times | ≤ 1 s | **PASS**: 297 ms at most |
+| Transactions per second while nothing happens | ≤ 12 | **PASS**: 10.8 |
+| Steps per second without retries, compared with before | At most 5 % fewer | @@SPEED@@ |
 
 ### Many due steps that wait for a place
 

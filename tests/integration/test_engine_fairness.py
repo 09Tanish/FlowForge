@@ -166,10 +166,10 @@ async def test_whoever_was_ahead_owes_nothing_after_the_others_have_gone(
 async def test_the_retry_of_an_active_run_is_no_place_for_a_parked_one(
     runs: Runs, limited: Limited
 ) -> None:
-    parts = limited(engine_max_active_runs=4)
+    before, parts = limited(), limited(engine_max_active_runs=4)
     pending = "SELECT count(*) FROM runs WHERE state = 'pending'"
-    await parked(runs, parts, 9)
-    await active_and_due(runs, parts)
+    await parked(runs, before, 9)
+    await active_and_due(runs, before)
     for _ in range(6):
         await runs.submit(chain(1))
     while await parts.orchestrator.work():
