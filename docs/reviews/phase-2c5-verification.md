@@ -3,7 +3,7 @@
 Date: 2026-12-26. A small corrective milestone: [decision 0012](../decisions/0012-fairness-after-an-outage.md), fairness between new runs and very many due retries. Compared with `main` at `380dd3d`, which
 contains [PR 16](https://github.com/09Tanish/FlowForge/pull/16).
 
-> **Waits for the owner's review.** Nothing is switched on: `API_RETRIES_ENABLED` is `false`, so nobody can create a workflow whose steps are tried again.
+> **Accepted by the owner on 2026-12-26.** Nothing is switched on: `API_RETRIES_ENABLED` is `false`, so nobody can create a workflow whose steps are tried again.
 
 > **Limit on independence.** The same AI session designed this, wrote the code and tested it. No other person or separate session has reviewed it.
 
