@@ -31,11 +31,12 @@ from engines import (
     workflow,
 )
 from nodes import Outside, call
+from sqlalchemy import TextClause
 
 from flowforge_core.failures import FailureCode
 from flowforge_core.states import ExecutionError
 from flowforge_engine.config import EngineSettings
-from flowforge_engine.dispatcher import WAITING
+from flowforge_engine.dispatcher import WAITING, WAITING_IN_TURN
 from flowforge_engine.handlers import BUILTIN_HANDLERS, Handlers
 from flowforge_engine.monitoring import Happened
 from flowforge_engine.storage import UnusableRunError
@@ -969,8 +970,9 @@ async def test_random_runs(runs: Runs, parts: Parts, seed: int, outside: Outside
     assert retried <= 4
 
 
+@pytest.mark.parametrize(("search", "most"), [(WAITING, 2000), (WAITING_IN_TURN, 5000)])
 async def test_choosing_what_to_send_after_very_many_were_woken(
-    runs: Runs, engine_settings: EngineSettings, handlers: Handlers
+    runs: Runs, engine_settings: EngineSettings, handlers: Handlers, search: TextClause, most: int
 ) -> None:
     """PostgreSQL still believes that hardly any step is ready. That must not matter."""
     settings = engine_settings.model_copy(update={"engine_max_active_runs": 2000})
@@ -981,8 +983,8 @@ async def test_choosing_what_to_send_after_very_many_were_woken(
     await runs.rows("ANALYZE runs, steps")
     await runs.rows(ALL_DUE)
     names = {":interval": "$1", ":aside": "$2", ":batch": "$3", ":places": "$4"}
-    names |= {":last_was_retry": "$5", ":apart": "$6"}
-    query = re.sub("|".join(names), lambda name: names[name[0]], WAITING.text)
+    names[":last_was_retry"] = "$5"
+    query = re.sub("|".join(names), lambda name: names[name[0]], search.text)
 
     def compared(plan: dict[str, Any]) -> float:
         removed = ("Rows Removed by Join Filter", "Rows Removed by Filter")
@@ -990,7 +992,7 @@ async def test_choosing_what_to_send_after_very_many_were_woken(
         return here + sum(compared(part) for part in plan.get("Plans", []))
 
     explain = "EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE"
-    arguments = "(30, '{}', 20, 20, false, true)"
+    arguments = "(30, '{}', 20, 20, false)"
     # A plan is kept for the next times. Which one it is depends on when it is made.
     async with runs.database.connect() as connection:
         await connection.exec_driver_sql("SET plan_cache_mode = force_generic_plan")
@@ -998,14 +1000,14 @@ async def test_choosing_what_to_send_after_very_many_were_woken(
         while await parts.orchestrator.wake_due_steps():
             plans.append(f"plan_{len(plans)}")
             await connection.exec_driver_sql(
-                f"PREPARE {plans[-1]} (float8, uuid[], integer, integer, bool, bool) AS {query}"
+                f"PREPARE {plans[-1]} (float8, uuid[], integer, integer, bool) AS {query}"
             )
             await connection.exec_driver_sql(f"{explain} {plans[-1]} {arguments}")
         assert len(plans) == 20
         for plan in plans:
             execute = f"{explain} {plan} {arguments}"
             ((explained,),) = await connection.exec_driver_sql(execute)
-            # Each run is looked at once for retries and once for others, and "sent" may read all.
+            # With turns, each is looked at once for retries and once for others.
             # Reading all of them for each of the 40 runs that are looked at would be about 80,000.
-            assert compared(explained[0]["Plan"]) <= 5000, plan
+            assert compared(explained[0]["Plan"]) <= most, plan
     assert len(await parts.dispatcher.find()) == 20

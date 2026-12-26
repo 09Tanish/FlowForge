@@ -14,7 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_engine.config import EngineSettings
-from flowforge_engine.dispatcher import WAITING
+from flowforge_engine.dispatcher import WAITING_IN_TURN
 from flowforge_engine.handlers import BUILTIN_HANDLERS
 from flowforge_engine.messages import StepMessage
 
@@ -149,7 +149,7 @@ async def test_whoever_was_ahead_owes_nothing_after_the_others_have_gone(
 ) -> None:
     parts = limited(engine_max_active_runs=4)
     pending = "SELECT count(*) FROM runs WHERE state = 'pending'"
-    await parked(runs, parts, 12)
+    await parked(runs, limited(), 12)
     await runs.submit(chain(1))
     while await parts.orchestrator.work():  # Two for parked runs, one for the new one.
         pass
@@ -337,9 +337,9 @@ async def test_nobody_looks_for_retries_among_all_ready_steps(runs: Runs, limite
         here = rows * plan["Actual Loops"] if plan.get("Relation Name") == "steps" else 0
         return here + sum(read(part) for part in plan.get("Plans", []))
 
-    explain = text(f"EXPLAIN (ANALYZE, FORMAT JSON) {WAITING.text}")
+    explain = text(f"EXPLAIN (ANALYZE, FORMAT JSON) {WAITING_IN_TURN.text}")
     values = {"interval": 30, "aside": [], "batch": 20, "places": 20}
-    values |= {"apart": True, "last_was_retry": False}
+    values |= {"last_was_retry": False}
     async with runs.database.connect() as connection:
         ((plan,),) = (await connection.execute(explain, values)).all()
     assert read(plan[0]["Plan"]) < 1000, "there are 8,000 ready steps"
@@ -370,7 +370,7 @@ async def test_a_search_that_fails_forgets_nothing(
     parts = limited()
     await beside(runs, parts, 2, 0)
     with monkeypatch.context() as broken:
-        broken.setattr("flowforge_engine.dispatcher.WAITING", text("SELECT 1 / 0"))
+        broken.setattr("flowforge_engine.dispatcher.WAITING_IN_TURN", text("SELECT 1 / 0"))
         with pytest.raises(DBAPIError):
             await parts.dispatcher.find()
     assert parts.storage.has_retries
