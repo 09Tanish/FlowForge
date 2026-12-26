@@ -102,7 +102,7 @@ In the first complete run, one test failed: the new one with a deadline read a f
 | 42 breakages | PASS |
 | T-8, T-13 to T-15, T-20, T-21 | PASS |
 | Links between the documents | PASS |
-| CI for this branch | See the pull request |
+| CI for this branch | See [PR 17](https://github.com/09Tanish/FlowForge/pull/17) |
 | Demonstrations of earlier phases, the update from 2B | NOT RUN here. CI repeats the demonstrations. The update isn't affected: tables and messages are the same. |
 | Several machines, other browsers than Chromium, Windows and Docker Desktop | NOT RUN: none is available |
 | Anything BLOCKED | Nothing |
