@@ -364,6 +364,9 @@ async def storm(runs: Runs, number: int = 10_000, after: int = 0) -> None:
     ready = await after_due(runs, "s.ready_at")
     done = await after_due(runs, "a.finished_at")
     print(f"{name}: {number:,} runs, ready after {max(ready):.1f} s, tried by {max(done):.1f} s")
+    query = "SELECT extract(epoch FROM max(r.finished_at) - min(d.retry_at))::float "
+    query += "FROM benchmark_due d JOIN runs r ON r.id = d.run_id"
+    print(f"{name}: all of these runs ended after {(await runs.rows(query))[0][0]:.1f} s")
     print(
         f"{name}: at most {max(unread)} messages wait in Redis, usually {statistics.median(unread)}"
     )
