@@ -65,6 +65,16 @@ waiting**. The lowest rank goes first, and among equals the run that has waited 
 before any gets a second, and a run with 10,000 ready steps gets no more places than one with three. See
 [backpressure](backpressure.md).
 
+**Retries and everything else take turns**, since [2C.5](../decisions/0012-fairness-after-an-outage.md). Runs whose next step is tried again (`retries > 0`) and all other runs are ranked separately,
+and one of each kind is sent in turn. If only one kind is waiting, it gets every turn. The dispatcher remembers which kind it sent last, so this is also true with a single free place at a time.
+
+*Next step* means the one with the smallest node ID among those that can be sent. A run with retries and other steps belongs to one kind at a time. The alternative was tried: to look for a retry among
+all ready steps of each run took 83 ms in each pass with 40 runs of 1,000 ready steps, instead of 5.
+
+**Retries are looked for only while there are some.** Without any, each pass would search all active runs for one: 4.0 ms instead of 2.5 with 1,000 of them. So the orchestrator tells the dispatcher, which
+runs in the same process, when it has woken a step, and the dispatcher looks for retries until it finds no more. If it is ever wrong about that, for example after a retry was lost with its worker, the
+step takes part in the normal order. A new orchestrator assumes that there are some.
+
 ## Cost
 
 | Data | The query and its transaction, median of 11 | Longest |

@@ -93,6 +93,8 @@ class Storage:
         # Set when the dispatcher may have something to do. In a worker this becomes a signal to the
         # other process. It only saves time: the dispatcher looks regularly anyway.
         self.dispatch = asyncio.Event()
+        # Whether retries may be ready, so that the dispatcher has to look for them separately.
+        self.has_retries = True
 
     def transaction(self) -> AbstractAsyncContextManager[AsyncSession]:
         return transaction(self.engine, self.settings.database_timeout_seconds)

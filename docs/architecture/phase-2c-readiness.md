@@ -237,8 +237,8 @@ handler. As the contract decides then, they need a type of node of their own. Wh
 
 | Performance | What limits it |
 | --- | --- |
-| After an outage of FlowForge, everything that became due is due at once. Others wait for one turn of all these runs. | Backlog and rank. Measured in 2C.2, then decided. |
-| After such an outage, more runs than the limit are in progress | New ones wait until fewer are |
+| After an outage of FlowForge, everything that became due is due at once. Others would wait for one turn of all these runs. | Backlog and rank. Measured in 2C.2, then decided: since 2C.5, new runs and retries [share places and turns](retry-scheduling.md#storms-and-fairness). |
+| After such an outage, more runs than the limit would be in progress | Since 2C.5, due retries wait for [places](retry-scheduling.md#places) |
 | Many workflows together overload a service that has just come back | Jitter. A limit for each service comes with the connectors. |
 | A busy run delays its own retries | The waking queues for the run, as the recovery does since [F-24](../reviews/f24-lock-starvation.md). Who waits holds nothing else, and has a limit. |
 | A node that hangs [keeps a place](retry-policy.md#which-failure-means-what) after each timeout, so with retries one step can hold several | The worker ends itself when all of its places are held, as today. Connectors need shorter time limits of their own. T-28. |

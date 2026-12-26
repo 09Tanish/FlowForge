@@ -61,7 +61,7 @@ Whatever is faster needs the first option anyway, as the way back after a loss.
 ## Finding what is due
 
 ```sql
-SELECT run_id FROM steps
+SELECT run_id, (SELECT parked FROM runs WHERE id = run_id) FROM steps
 WHERE state = 'waiting' AND retry_at <= now() AND run_id <> ALL(:others)
     AND (SELECT deadline_at IS NULL OR deadline_at > now() FROM runs WHERE id = run_id)
 ORDER BY retry_at LIMIT 100;
@@ -90,13 +90,13 @@ If someone sets the clock of the server, retries come earlier or later by as muc
 
 The active orchestrator does one piece of each kind of work in every round: a deadline, waking, the check after a start, and starting a run. Waking:
 
-1. Find up to 100 due steps, and lock their runs with `SKIP LOCKED`.
+1. Find up to 100 due steps. For those in parked runs, count the [free places](#places). Lock the runs with `SKIP LOCKED`.
 2. Read again which steps of these runs are waiting and due.
 3. Ask the core. It needs no definition for this, like a cancellation.
 4. Save everything with one statement: steps `ready`, `retry_at` and `dispatched_at` emptied, `parked` off, one event for each step.
 5. Commit, and wake the dispatcher.
 
-If it found 100, it looks again at once. The prototype showed why 100:
+If it found 100, and there was a place for all of them, it looks again at once. The prototype showed why 100:
 
 | 10,000 due steps | Transactions of | Speed | One transaction |
 | --- | --- | --- | --- |
@@ -113,6 +113,19 @@ If it found 100, it looks again at once. The prototype showed why 100:
 **This is the only transaction that locks several runs.** [Every other one](transaction-boundaries.md#when-several-transactions-lock) locks a single
 run, so that nothing can deadlock. This one never *waits* for a run: it takes those that are free. Whoever doesn't wait can't be part of a
 deadlock.
+
+### Places
+
+At most `ENGINE_MAX_ACTIVE_RUNS` (1,000) runs are active. Waking makes a [parked run](#parked-runs) active, so it needs a place like a new run that starts. If all are taken, the step goes on waiting
+although it is due. This is [decision 0012](../decisions/0012-fairness-after-an-outage.md), built in 2C.5.
+
+- **While new runs wait as well, each kind gets half of the places that become free**, one by one. New runs start one at a time, so the orchestrator remembers how many more the parked ones have had, and
+  leaves the rest for new ones. Whoever is alone gets everything, and owes nothing to those who come later.
+- **A run that is active anyway needs no place** for its retry. If there are so many due steps of parked runs that a search doesn't reach it, a second search looks only into active runs, at most twice
+  a second.
+- The number is only in memory. A new orchestrator begins with zero.
+- **The limit can be passed by a few runs** in one case: a parked run [that others use all the time](#runs-that-are-always-locked) is woken when it is its turn, without asking for a place.
+- While fewer runs are active, nothing changes: a due step becomes ready at once.
 
 ### Runs that are always locked
 
@@ -137,8 +150,7 @@ come. The core works that out, and `runs.parked` is saved by the same statement 
 | `ENGINE_MAX_ACTIVE_RUNS` (1,000) | 1,000 waiting runs would keep **every** new run from starting | They don't count |
 | Dispatcher, with 100,000 waiting runs | 0.3 ms, but 137 ms while the statistics of PostgreSQL are out of date | 0.3 ms in both cases |
 
-- When its step is woken, a run counts again. **So after an outage more runs than the limit can be in progress for a while**, and new ones wait until
-  fewer are.
+- When its step is woken, a run counts again. That is why it needs [a place](#places) for that.
 - Parked runs can be cancelled, and their deadline counts.
 - An orchestrator that becomes active checks the flag of all runs with two queries, which take 0.1 s together with 100,000 waiting runs. The check by the core, one
   run after another, leaves parked runs out. It costs 8 ms for each run, so it would take 14 minutes for 100,000. A wrong flag is corrected and
@@ -153,16 +165,24 @@ Three things keep many retries from hurting a service or other workflows:
 2. **The backlog** stays at 20 steps in Redis, whatever is ready in PostgreSQL.
 3. **The rank** gives each run one turn before any gets a second.
 
+Two things keep them from stopping new runs, and new runs from stopping them:
+
+1. **[Places](#places)**: both kinds get every other one.
+2. **[Turns](dispatch-reconciliation.md#which-steps-first)**: the dispatcher sends a step that is tried again and any other one in turn.
+
+Both are needed. New runs that start but wait behind the storm for their second step gain nothing, and neither do those that would have their turn but can't start.
+
 | What becomes due at once | What others notice |
 | --- | --- |
 | 10,000 steps of one run | Hardly anything. That run gets one place at a time. |
-| One step each in 10,000 runs | **They wait for one turn of all these runs.** With four workers, all of them had ended after 61 to 66 seconds. **Small runs that were created meanwhile took 32 seconds in the middle, and up to 64**, because new ones start when fewer than 1,000 are in progress. |
+| One step each in 10,000 runs | @@STORM@@ |
 
 The second case needs more than one failing service, because jitter spreads those. It happens **after an outage of FlowForge itself**: whatever became
 due in the meantime is due at once then.
 
-This is the fairness that FlowForge has: between runs, not between workflows. [Decision 0012](../decisions/0012-fairness-after-an-outage.md) proposes a change that lets new
-runs pass, with prototypes and measurements. It isn't accepted, and nothing of it is built.
+This is the fairness that FlowForge has: between runs, and between retries and everything else. Not between workflows or people.
+
+**What still waits:** after its retry, a run is an ordinary one. If many of them have several steps left, a new run waits for one turn of those that are active, at most 1,000. @@LONG@@
 
 **There is no limit for each service.** Ten workflows that call the same service each have their own policies, and together they may still be too
 much. That belongs to the connectors, which know the service.
@@ -290,7 +310,8 @@ Every row is one transaction, and the change itself one statement. Whoever chang
 | **The orchestrator is restarted** | Nothing is restored, because nothing was in its memory. Due steps are found in the first round. |
 | No orchestrator is active | Due steps wait. In the tests of 2B, a standby took over 0.4 s after a kill and 8.8 s after a freeze. |
 | It dies while waking 100 runs | All or none of them were woken |
+| It dies while due runs wait for a place | The next one finds them, and counts the places itself |
 | Two orchestrators are active for a moment | Each run is locked by one of them. The other one skips it, or finds nothing due any more. |
 | A run is cancelled while its step is being woken | One of them waits for the other: see [state machine](retry-state-machine.md#what-waiting-means-for-everything-else) |
 | An old message about an earlier attempt arrives while the step waits | The claim is refused, because the step isn't ready |
-| Thousands of steps are due at once | Batches of 100, then the normal backlog: see [storms](#storms-and-fairness) |
+| Thousands of steps are due at once | Batches of 100, while there are [places](#places), then the normal backlog: see [storms](#storms-and-fairness) |

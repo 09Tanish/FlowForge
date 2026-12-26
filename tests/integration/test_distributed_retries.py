@@ -14,6 +14,7 @@ from uuid import UUID
 
 import pytest
 from engines import ALL_DUE, Parts, Runs, chain, copy_run, fan_out, node, workflow
+from helpers import published, start
 from nodes import Outside, call
 from outages import Gate, OwnRedis
 from processes import Cluster, eventually
@@ -358,6 +359,61 @@ async def test_many_steps_become_due_at_the_same_moment(
     assert outside.starts.total() == 2000
     assert set(outside.starts.values()) == {2}
     assert len(outside.workers) == 4
+
+
+# Decision 0012
+
+
+async def test_new_runs_beside_many_due_retries(
+    cluster: Cluster, runs: Runs, outside: Outside
+) -> None:
+    """They hardly wait, no more runs than allowed are active, and the orchestrator is killed.
+
+    The deadline of one run passes while its due retry waits for a place.
+    """
+    first = await cluster.orchestrator("first", ENGINE_MAX_ACTIVE_RUNS="20")
+    await cluster.workers(4)
+    retries = await published(runs.api, one("service_failed", **LATER))
+    ids = [(await start(runs.api, retries))["id"] for _ in range(300)]
+    limited = one("service_failed", **LATER) | {"limits": {"deadline_seconds": 3600}}
+    late = await runs.submit(limited)
+    await all_wait(runs, 301)
+    most = 0
+
+    async def watch() -> None:
+        nonlocal most
+        query = "SELECT count(*) FROM runs WHERE state = 'running' AND NOT parked"
+        while True:
+            most = max(most, (await runs.rows(query))[0][0])
+            await asyncio.sleep(0.005)
+
+    watching = asyncio.create_task(watch())
+    await runs.rows(ALL_DUE)
+    last = "UPDATE steps SET retry_at = clock_timestamp() WHERE run_id = :id AND node_id = 'call'"
+    await runs.rows(last, id=UUID(late))
+    await runs.rows(
+        "UPDATE runs SET deadline_at = now() + interval '1 s' WHERE id = :id", id=UUID(late)
+    )
+    small = await published(runs.api, chain(2))
+    done = "SELECT count(*) FROM runs WHERE state = 'succeeded' AND id = ANY(:ids)"
+    before = []
+    for number in range(4):
+        run_id = (await start(runs.api, small))["id"]
+        assert await runs.finish(run_id, 15) == "succeeded"
+        before.append((await runs.rows(done, ids=[UUID(id_) for id_ in ids]))[0][0])
+        if number == 1:
+            await first.kill()
+            await cluster.orchestrator("second", ENGINE_MAX_ACTIVE_RUNS="20")
+    assert before[-1] < 300, "the new runs were done before the retries"
+    for run_id in ids:
+        assert await runs.finish(run_id, 60) == "succeeded"
+    watching.cancel()
+    assert 0 < most <= 20
+    assert await runs.finish(late) == "failed"
+    assert (await runs.read(late))["error"]["code"] == "deadline_exceeded"
+    assert outside.of(late, "call") == 1
+    assert await runs.rows(WOKEN, t="step_retry_due") == [(300, 300)]
+    assert Counter(outside.starts.values()) == {2: 300, 1: 1}
 
 
 # T-20, with the usual limit
