@@ -410,7 +410,7 @@ async def test_new_runs_beside_many_due_retries(
     watching.cancel()
     assert 0 < most <= 20
     assert await runs.finish(late) == "failed"
-    assert (await runs.read(late))["error"]["code"] == "deadline_exceeded"
+    assert (await runs.read(late))["error_code"] == "deadline_exceeded"
     assert outside.of(late, "call") == 1
     assert await runs.rows(WOKEN, t="step_retry_due") == [(300, 300)]
     assert Counter(outside.starts.values()) == {2: 300, 1: 1}
