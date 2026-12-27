@@ -258,8 +258,8 @@ async def test_the_leadership_notices_an_outage_too(
     postgres_gate.close()
     with pytest.raises(OSError):
         await connection.ask("SELECT 1", seconds=1)
+    await connection.close(1)  # Says nothing: the connection has ended already.
     assert up() == 0
-    await connection.close(1)
     postgres_gate.open()
     connection = await OwnConnection.open(through)
     assert up() == 1
