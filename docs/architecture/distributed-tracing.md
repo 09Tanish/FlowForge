@@ -1,6 +1,6 @@
 # Following one run through all processes
 
-**Proposed for Phase 2D. Not built.** It belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), which waits for the owner.
+**Planned for Phase 2D. Not built.** It belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), accepted on 2026-12-27.
 
 ## The proposal in short
 

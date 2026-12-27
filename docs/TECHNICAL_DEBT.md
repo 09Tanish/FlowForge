@@ -11,7 +11,7 @@ on the audit branch.
 
 ## What has to be done when
 
-**Proposed on 2026-12-27** with [decision 0013](decisions/0013-observability-and-reliability.md), and waits for the owner. The order changes nothing about the findings: **all of them stay open.**
+Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-reliability.md). The order changes nothing about the findings: **all of them stay open.**
 
 | Before | Finding | Why then |
 | --- | --- | --- |

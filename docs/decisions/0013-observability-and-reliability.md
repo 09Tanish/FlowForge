@@ -1,6 +1,6 @@
 # 0013: Seeing what happens, measuring it, and proving that it lasts
 
-- **Status:** Proposed on 2026-12-27. **Waits for the owner. Nothing is built.**
+- **Status:** **Accepted by the owner on 2026-12-27**, with the recommendations O-1 to O-12. Nothing is built, and each milestone needs its own approval.
 - **Belongs to:** Phase 2D. Carries out P2-8 of [decision 0009](0009-redis-delivery.md) (`/metrics` in the Prometheus format) and P2-9 (measure the throughput of one large run again).
 - **Details:** [assessment, bottlenecks, targets and milestones](../architecture/phase-2d-readiness.md) · [metrics](../architecture/metrics-catalogue.md) · [tracing and logs](../architecture/distributed-tracing.md) ·
   [capacity](../architecture/capacity-planning.md) · [dashboards](../architecture/operational-dashboards.md) · [reliability tests](../architecture/reliability-testing.md) · [backup](../architecture/backup-restoration.md) · [measurements](../benchmarks/phase-2d-baseline.md)
@@ -62,6 +62,6 @@ Costs were [measured](../benchmarks/phase-2d-baseline.md#what-a-measurement-cost
 - **Saving durations with each step.** Exact, but every transaction would write more, and it needs a migration. The logs keep slow ones.
 - **`pg_stat_statements` as a requirement.** Useful, and explained as an option. FlowForge mustn't depend on a setting of the server.
 
-## What the owner decides
+## What the owner decided
 
-The list with recommendations is in the [assessment](../architecture/phase-2d-readiness.md#decisions-for-the-owner).
+All twelve recommendations were accepted. The list is in the [assessment](../architecture/phase-2d-readiness.md#decisions-for-the-owner).

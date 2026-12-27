@@ -1,6 +1,6 @@
 # Phase 2D: assessment, bottlenecks, targets and milestones
 
-**Planning only.** Everything called *proposed* waits for the owner, and nothing of it is built. The decision is [0013](../decisions/0013-observability-and-reliability.md).
+**Planning only.** Nothing of it is built. The owner accepted the decision, [0013](../decisions/0013-observability-and-reliability.md), on 2026-12-27. *Proposed* means: planned, not proven.
 
 How evidence is marked in this document:
 
@@ -264,6 +264,8 @@ The five that were proposed and their order are kept, because the evidence suppo
 - After each milestone the work stops until the owner accepts it, as before.
 
 ## Decisions for the owner
+
+**All recommendations were accepted on 2026-12-27.** Still open are the machine for the 8 hours (O-9), and the design for the locked run (O-6), which comes to the owner in 2D.3.
 
 | | Question | Recommendation |
 | --- | --- | --- |

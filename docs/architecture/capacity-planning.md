@@ -1,6 +1,6 @@
 # Capacity
 
-**Belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), which waits for the owner.** All profiles are **provisional** until 2D.4 has tried them. Measured values come from **one machine with four cores**, on which everything runs: [measurements](../benchmarks/phase-2d-baseline.md). What is calculated
+**Belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), accepted on 2026-12-27.** All profiles are **provisional** until 2D.4 has tried them. Measured values come from **one machine with four cores**, on which everything runs: [measurements](../benchmarks/phase-2d-baseline.md). What is calculated
 for several machines says so. It was never measured.
 
 ## What limits first

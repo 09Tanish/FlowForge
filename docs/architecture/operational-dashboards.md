@@ -1,8 +1,8 @@
 # Operational dashboards
 
-**Proposed for Phase 2D. Nothing is built, and the web interface doesn't change.** The metrics are in the [catalogue](metrics-catalogue.md), without their prefix `flowforge_`. The decision is [0013](../decisions/0013-observability-and-reliability.md).
+**Planned for Phase 2D. Nothing is built, and the web interface doesn't change.** The metrics are in the [catalogue](metrics-catalogue.md), without their prefix `flowforge_`. The decision is [0013](../decisions/0013-observability-and-reliability.md).
 
-Phase 2D would deliver these nine as files for Grafana in `infrastructure/grafana/`, together with the rules for alerts, **if the owner chooses that**. FlowForge works without them. The page of the web interface that shows operations is Phase 3.
+Phase 2D delivers these nine as files for Grafana in `infrastructure/grafana/`, together with the rules for alerts, as the owner decided (O-5). FlowForge works without them. The page of the web interface that shows operations is Phase 3.
 
 Whoever has no Prometheus still has [`GET /operations`](../api/operations.md) for this moment, `/metrics` as text, the timeline of a run, and the logs.
 

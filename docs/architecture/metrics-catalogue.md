@@ -1,6 +1,6 @@
 # Metrics catalogue
 
-**Proposed for Phase 2D. None of this exists yet.** It belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), which waits for the owner.
+**Planned for Phase 2D. None of this exists yet.** It belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), accepted on 2026-12-27.
 What exists today is in the [assessment](phase-2d-readiness.md#what-can-be-seen-today).
 
 72 metrics, in the Prometheus text format, which [decision 0009](../decisions/0009-redis-delivery.md) asked for (P2-8).

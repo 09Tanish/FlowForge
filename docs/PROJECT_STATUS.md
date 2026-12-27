@@ -3,7 +3,7 @@
 **Phases 0 and 1 are accepted. Phase 2 is in progress**: milestones 2A, reliable delivery through Redis, and 2B, distributed workers, are
 accepted. So is [2C as a whole](acceptance/phase-2c-acceptance.md), retries and failed runs: 2C.1, the rules, 2C.2, their execution, 2C.3, the list of failures with reviews, and 2C.4,
 recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and recovery runs are switched off.** Only the owner decides when that changes.
-**The architecture of 2D is proposed and waits for the owner. Nothing of it is built.**
+**The architecture of 2D is accepted. Nothing of it is built**, and 2D.1 waits for its approval.
 
 | Phase | State | Evidence |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 - An editor. Creating, starting and cancelling happen through the API.
 - Nodes that reach other services or execute code.
 - Sign-in and access control.
-- Metrics, dashboards and deployment. Metrics and prepared dashboards are [proposed](decisions/0013-observability-and-reliability.md) for 2D.
+- Metrics, dashboards and deployment. Metrics and prepared dashboards are [planned](decisions/0013-observability-and-reliability.md) for 2D.
 
 ## Phase 2
 
@@ -58,12 +58,12 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
 | 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). 2C.2 accepted, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). 2C.3 accepted, [PR 15](https://github.com/09Tanish/FlowForge/pull/15). 2C.4 accepted, [PR 16](https://github.com/09Tanish/FlowForge/pull/16). [2C as a whole](acceptance/phase-2c-acceptance.md) accepted, switched off. 2C.5 accepted, [PR 17](https://github.com/09Tanish/FlowForge/pull/17). |
-| 2D Observability and reliability | Metrics, timeline of a run, bottlenecks, limits, long tests, backup | **Architecture proposed**: [decision 0013](decisions/0013-observability-and-reliability.md). Nothing built. |
+| 2D Observability and reliability | Metrics, timeline of a run, bottlenecks, limits, long tests, backup | **Architecture accepted**: [decision 0013](decisions/0013-observability-and-reliability.md), [PR 18](https://github.com/09Tanish/FlowForge/pull/18). Nothing built, 2D.1 not started. |
 | 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
 
 ### Milestone 2D, architecture
 
-- **Proposed on 2026-12-27, waits for the owner.** Only documents: no code, migration, dependency, setting or CI job changed.
+- **Accepted on 2026-12-27**, with the recommendations O-1 to O-12. Only documents: no code, migration, dependency, setting or CI job changed.
 - [Assessment, bottlenecks, targets, milestones and decisions](architecture/phase-2d-readiness.md), with new [measurements](benchmarks/phase-2d-baseline.md) from a throwaway copy.
 - Details: [metrics](architecture/metrics-catalogue.md), [tracing and logs](architecture/distributed-tracing.md), [capacity](architecture/capacity-planning.md), [dashboards](architecture/operational-dashboards.md),
   [reliability tests](architecture/reliability-testing.md), [backup](architecture/backup-restoration.md).

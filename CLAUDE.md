@@ -11,8 +11,8 @@ orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
 The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1, the rules
 in the core, 2C.2, their execution, 2C.3, the list of failures with reviews, and 2C.4, recovery runs, are accepted, and so is 2C as a whole:
-`docs/acceptance/phase-2c-acceptance.md`. The architecture of 2D is **proposed**:
-`docs/decisions/0013-observability-and-reliability.md`. **Don't build anything of 2D before the owner accepts it, and don't start 2E.** So there is no metrics endpoint, dashboard or scheduler yet.
+`docs/acceptance/phase-2c-acceptance.md`. The architecture of 2D is accepted, with O-1 to O-12:
+`docs/decisions/0013-observability-and-reliability.md`. Nothing of it is built. **Each of its milestones, 2D.1 to 2D.5, needs the owner's approval before it starts. Don't start 2E.** So there is no metrics endpoint, dashboard or scheduler yet.
 `docs/decisions/0012-fairness-after-an-outage.md`, fairness between new runs and very many due retries, is built as 2C.5. Both are accepted. **`API_RETRIES_ENABLED` stays `false` by
 default** until the owner approves opening it. The acceptance of 2C didn't do that. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
