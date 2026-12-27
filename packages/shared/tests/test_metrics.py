@@ -15,8 +15,7 @@ from sqlalchemy import AsyncAdaptedQueuePool
 
 from flowforge_shared import metrics
 from flowforge_shared.config import Settings
-from flowforge_shared.database import create_engine
-from flowforge_shared.database import OwnConnection
+from flowforge_shared.database import OwnConnection, create_engine
 from flowforge_shared.logging import JsonFormatter
 from flowforge_shared.metrics import Metrics
 
