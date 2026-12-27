@@ -150,6 +150,7 @@ async def tidy(storage: Storage) -> None:
     for worker in silent:
         about = {"worker": worker.id, "worker_name": worker.name}
         storage.monitor.report(Happened.WORKER_SILENT, about=about)
+        storage.monitor.count("flowforge_worker_ends_total", end="silent")
 
 
 def _name(kind: tuple[str, int]) -> str:

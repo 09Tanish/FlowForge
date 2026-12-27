@@ -10,7 +10,7 @@ import logging
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from contextlib import AbstractAsyncContextManager, contextmanager
-from time import monotonic
+from time import monotonic, time
 from typing import Any
 from uuid import UUID
 
@@ -23,6 +23,7 @@ from flowforge_core.planning import ExecutionPlan, plan_execution
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.monitoring import Happened, Monitor
 from flowforge_shared.database import is_locked, is_unavailable, transaction
+from flowforge_shared.metric_catalogue import LOOPS
 from flowforge_shared.redis import is_redis_unavailable
 from flowforge_shared.runs import SavedRun
 from flowforge_shared.tables import WorkflowVersion
@@ -163,6 +164,8 @@ class Loop:
         self.storage = storage
         self.stopping = stopping
         self.wake = wake or asyncio.Event()  # Ends a pause early.
+        self._is_measured = name in LOOPS
+        self._waited = 0.0
 
     async def run(self, work: Callable[[], Awaitable[bool]]) -> None:
         """Work returns whether there may be more to do at once. Otherwise there is a pause."""
@@ -171,7 +174,7 @@ class Loop:
         while not self.stopping.is_set():
             self.wake.clear()
             try:
-                more = await work()
+                more = await self._pass(work)
             except UnusableRunError as error:
                 # Without a pause: many such runs would otherwise hold up all the others.
                 self.storage.set_aside(error.run_id)
@@ -191,11 +194,26 @@ class Loop:
                     self.storage.monitor.report(Happened.REDIS_RECOVERED, about={"loop": self.name})
             failures = 0
             show_health(self.storage.settings, self.name)
+            if self._is_measured:
+                self.storage.monitor.show(
+                    "flowforge_loop_last_success_seconds", time(), loop=self.name
+                )
             if not more:
                 await self.pause(self.storage.settings.engine_poll_seconds)
 
+    async def _pass(self, work: Callable[[], Awaitable[bool]]) -> bool:
+        """Measure it, whether it succeeds or not, but without waiting in `unless_stopping`."""
+        began, self._waited = monotonic(), 0.0
+        try:
+            return await work()
+        finally:
+            if self._is_measured:
+                lasted = monotonic() - began - self._waited
+                self.storage.monitor.observe("flowforge_loop_pass_seconds", lasted, loop=self.name)
+
     async def unless_stopping[T](self, action: Coroutine[Any, Any, T]) -> T | None:
         """Do something that may take long, but give it up when the engine stops."""
+        began = monotonic()
         working = asyncio.create_task(action)
         stopping = asyncio.create_task(self.stopping.wait())
         try:
@@ -205,6 +223,7 @@ class Loop:
             stopping.cancel()
             working.cancel()
             await asyncio.gather(working, stopping, return_exceptions=True)
+            self._waited += monotonic() - began
 
     async def pause(self, seconds: float) -> None:
         try:

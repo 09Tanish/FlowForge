@@ -47,6 +47,10 @@ class Term:
             self.over.set()
         return not self.over.is_set()
 
+    def is_running(self) -> bool:
+        """The same, but it changes nothing, so that another thread may ask."""
+        return monotonic() < self._until and not self.over.is_set()
+
 
 class Leadership:
     def __init__(
