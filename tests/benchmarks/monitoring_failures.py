@@ -152,8 +152,16 @@ class Place:
 
     def judge_outage(self, dependency: str, since: float, until: float) -> None:
         name = f'flowforge_dependency_up{{dependency="{dependency}"}}'
+        unused = []
         for member in self.members:
             seen = [(look.at, look.values.get(name)) for look in self._answers(member)]
+            if (
+                dependency == "redis"
+                and "orch" in member
+                and not any(up is not None for _, up in seen)
+            ):
+                unused.append(member)  # Only the active one uses Redis.
+                continue
             down = [at for at, up in seen if up == 0 and since <= at <= until]
             last = seen[-1][1] if seen else None
             after = f"after {down[0] - since:.1f} s" if down else "never"
@@ -162,6 +170,7 @@ class Place:
                 f"{member} says that {dependency} is away, and that it is back",
                 f"0 {after}, at the end {last}",
             )
+        self.judge(len(unused) < 2, f"an orchestrator used {dependency}", f"not: {unused}")
 
     def _answers(self, member: str) -> list[Any]:
         return [look for look in self.looks if look.member == member and look.values is not None]
