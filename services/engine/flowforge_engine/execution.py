@@ -3,7 +3,8 @@
 Nothing here knows about the database. Every problem becomes a NodeError with a stable code.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from time import monotonic
 from typing import Any
 
 from pydantic import ValidationError
@@ -25,10 +26,12 @@ def execute_node(  # noqa: PLR0913 - each is a different part of the work
     run_input: Any,
     operation: str,
     max_bytes: int,
+    handler_took: Callable[[float], None] = lambda _: None,
 ) -> Mapping[str, Any]:
     """Return the data for each output port that the node used.
 
     Received are the values that arrived at each input port, in the order of the connections.
+    The seconds of the handler alone are passed on, whatever it does.
     """
     handler = handlers.get((node.type, node.type_version))
     if handler is None:
@@ -47,7 +50,12 @@ def execute_node(  # noqa: PLR0913 - each is a different part of the work
             message = f"Nothing arrived at the input {port.name!r}."
             raise NodeError(FailureCode.MISSING_INPUT, message)
 
-    outputs = handler(Task(settings, inputs, run_input, operation))
+    task = Task(settings, inputs, run_input, operation)
+    began = monotonic()
+    try:
+        outputs = handler(task)
+    finally:
+        handler_took(monotonic() - began)
     for name, value in outputs.items():
         _check_output(contract, name, value, max_bytes)
     return outputs

@@ -46,6 +46,7 @@ from flowforge_shared.runs import (
     lease_end,
     load_locked_run,
     lock_run,
+    node_type,
     save_event,
     save_failure,
 )
@@ -68,6 +69,10 @@ class Claim:
     @property
     def key(self) -> tuple[UUID, str, int]:
         return self.run_id, self.node, self.attempt
+
+    @property
+    def node_type(self) -> str:
+        return node_type(self.plan, self.node)
 
     @property
     def operation(self) -> str:
@@ -110,6 +115,13 @@ class Worker:
         self._threads: dict[Claim, float | None] = {}
         # Until when each claim is surely ours, by the local clock. Shorter than in PostgreSQL.
         self._ours_until: dict[Claim, float] = {}
+        self._looked_at: Delivery | None = None  # The last one, which may have to wait here.
+        monitor = storage.monitor
+        self._forget_sources = (
+            monitor.read("flowforge_worker_places", lambda: self._places),
+            monitor.read("flowforge_worker_places_used", self._places_used),
+            monitor.read("flowforge_worker_messages_received", lambda: len(self._received)),
+        )
 
     async def work(self) -> bool:
         # An abandoned handler keeps its place, so that their number is limited.
@@ -125,6 +137,9 @@ class Worker:
                 return False
             return True  # Without messages, the reading was the pause.
         delivery = self._received[0]
+        if delivery is not self._looked_at:
+            self._looked_at = delivery
+            self._took("local", delivery.received_at)
         try:
             done = await self._consider(delivery)
         except Exception as error:
@@ -187,6 +202,16 @@ class Worker:
         """Places in use, also by handlers that nobody waits for any more."""
         return len(self._tasks.keys() | self._threads.keys())
 
+    def _places_used(self) -> Mapping[str, float]:
+        """For the metrics, from another thread. So everything is copied before it is looked at."""
+        abandoned = [since for since in list(self._threads.values()) if since is not None]
+        return {"step": len(self._tasks), "abandoned": len(abandoned)}
+
+    def _took(self, phase: str, since: float) -> None:
+        self.storage.monitor.observe(
+            "flowforge_step_phase_seconds", monotonic() - since, phase=phase
+        )
+
     @property
     def is_stuck(self) -> bool:
         """Whether every place is held by a handler that didn't end long after its time was over.
@@ -199,6 +224,15 @@ class Worker:
 
     async def finish(self, seconds: float) -> int:
         """Wait for the steps that are being executed, then leave the others to their leases."""
+        end = "stuck" if self.is_stuck else "stopped"
+        self.storage.monitor.count("flowforge_worker_ends_total", end=end)
+        try:
+            return await self._finish(seconds)
+        finally:
+            for forget in self._forget_sources:
+                forget()
+
+    async def _finish(self, seconds: float) -> int:
         if not self._tasks:
             return 0
         _, unfinished = await asyncio.wait(self._tasks.values(), timeout=max(0, seconds))
@@ -210,12 +244,14 @@ class Worker:
 
     async def claim(self, message: StepMessage) -> Claim | None:
         """Reserve exactly this attempt of this step, or refuse the message."""
+        began = monotonic()
         try:
             claim = await self._claim(message)
         except ClaimRefusedError as refusal:
             reason = str(refusal)
             self.storage.monitor.report(Happened.CLAIM_REFUSED, reason, message.about)
             return None
+        self._took("claim", began)
         self.storage.monitor.report(Happened.CLAIM_ACCEPTED, about=message.about)
         return claim
 
@@ -287,7 +323,9 @@ class Worker:
                 )
             if renewed:
                 self._ours_until[claim] = asked_at + seconds
+                self.storage.monitor.count("flowforge_lease_renewals_total", result="renewed")
             elif not task.done():
+                self.storage.monitor.count("flowforge_lease_renewals_total", result="gone")
                 # Cancelled, or given up while PostgreSQL was away. Nobody wants the result.
                 logger.info("Step is no longer needed", extra=claim.about)
                 task.cancel()
@@ -298,6 +336,7 @@ class Worker:
             try:
                 await self.renew()
             except Exception:
+                self.storage.monitor.count("flowforge_lease_renewals_total", result="failed")
                 logger.exception("Leases could not be renewed")
 
     async def signal_regularly(self) -> None:
@@ -316,6 +355,9 @@ class Worker:
         self._ours_until.pop(claim, None)
         if claim in self._threads:
             self._threads[claim] = monotonic()
+            self.storage.monitor.count(
+                "flowforge_handlers_abandoned_total", node_type=claim.node_type
+            )
             logger.warning("A handler continues although nobody waits for it", extra=claim.about)
         self._loop.wake.set()  # A place is free, and other steps may be ready.
 
@@ -348,7 +390,9 @@ class Worker:
     async def _handle(self, claim: Claim) -> None:
         try:
             outputs, failure = await self._execute(claim)
+            began = monotonic()
             await self._save(claim, outputs, failure)
+            self._took("save", began)
         except LeaseOverError:
             logger.warning("Result given up, because the lease is over", extra=claim.about)
         except Exception:
@@ -370,8 +414,10 @@ class Worker:
 
     async def _execute(self, claim: Claim) -> tuple[Mapping[str, Any], Failure | None]:
         settings = self.storage.settings
+        began = monotonic()
         try:
             received, run_input = await self._insist(claim, lambda: self.load_inputs(claim))
+            self._took("load", began)
         except LeaseOverError:
             raise
         except NodeError as error:
@@ -379,6 +425,8 @@ class Worker:
         except Exception:
             message = "The inputs could not be loaded. The log has the details."
             return {}, self._fail(claim, FailureCode.INTERNAL_ERROR, message, unexpected=True)
+        # Only this task reports the handler, so that one that goes on isn't measured twice.
+        outcome, handler_took, began = "failed", list[float](), monotonic()
         try:
             async with asyncio.timeout(settings.engine_step_timeout_seconds):
                 work = partial(
@@ -390,17 +438,41 @@ class Worker:
                     run_input=run_input,
                     operation=claim.operation,
                     max_bytes=settings.engine_max_data_bytes,
+                    handler_took=handler_took.append,
                 )
                 outputs = await self._run_in_thread(claim, work)
+            outcome = "succeeded"
         except NodeError as error:
             return {}, self._fail(claim, error.code, error.message)
         except TimeoutError:
+            outcome = "timeout"
             message = f"The node took longer than {settings.engine_step_timeout_seconds:g} seconds."
             return {}, self._fail(claim, FailureCode.TIMEOUT, message)
         except Exception:
             message = "The node failed unexpectedly. The log has the details."
             return {}, self._fail(claim, FailureCode.NODE_FAILED, message, unexpected=True)
+        except asyncio.CancelledError:
+            outcome = ""  # Nobody wants to know any more.
+            raise
+        finally:
+            self._measure_execution(claim, outcome, handler_took, began)
         return outputs, None
+
+    def _measure_execution(
+        self, claim: Claim, outcome: str, handler_took: list[float], began: float
+    ) -> None:
+        if not outcome:
+            return
+        self._took("execute", began)
+        if outcome == "timeout" and not handler_took:
+            handler_took = [monotonic() - began]
+        for seconds in handler_took:  # None if the step failed before its handler began.
+            self.storage.monitor.observe(
+                "flowforge_node_execution_seconds",
+                seconds,
+                node_type=claim.node_type,
+                outcome=outcome,
+            )
 
     def _fail(
         self, claim: Claim, code: FailureCode, message: str, *, unexpected: bool = False

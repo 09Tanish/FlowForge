@@ -9,6 +9,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from time import monotonic
 from typing import Any
 from uuid import UUID
 
@@ -38,6 +39,7 @@ class Delivery:
     id: str
     message: StepMessage | None
     problem: Problem | None = None
+    received_at: float = 0.0  # By the monotonic clock of this process.
 
 
 class TaskStream:
@@ -142,7 +144,8 @@ class TaskStream:
             self.is_open.clear()  # The dispatcher creates it again, and knows what was lost.
             return []
         self.is_open.set()
-        return [_decode(id_, fields) for _, entries in reply for id_, fields, *_ in entries]
+        now = monotonic()
+        return [_decode(id_, fields, now) for _, entries in reply for id_, fields, *_ in entries]
 
     async def acknowledge(self, delivery: Delivery) -> int:
         """Remove a message, and return how many are left."""
@@ -167,8 +170,8 @@ class TaskStream:
         await asyncio.gather(self._client.aclose(), self._reader.aclose())
 
 
-def _decode(id_: str, fields: dict[str, str] | None) -> Delivery:
+def _decode(id_: str, fields: dict[str, str] | None, received_at: float) -> Delivery:
     try:
-        return Delivery(id_, StepMessage.decode(fields or {}))
+        return Delivery(id_, StepMessage.decode(fields or {}), received_at=received_at)
     except UnreadableMessageError as error:
-        return Delivery(id_, None, error.problem)
+        return Delivery(id_, None, error.problem, received_at)
