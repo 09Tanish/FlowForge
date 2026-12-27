@@ -278,11 +278,18 @@ def count(name: str, number: float = 1, **labels: str) -> None:
         child.inc(number)
 
 
-@_harmless
 def observe(name: str, value: float, **labels: str) -> None:
-    """Add a duration in seconds. Clocks of two machines may differ, so nothing is below 0."""
-    if _active and (child := _active.child(name, labels)):
-        child.observe(max(0.0, value))
+    """Add a duration in seconds. Clocks of two machines may differ, so nothing is below 0.
+
+    Every statement does this, so it is as harmless as the others, but without their wrapper.
+    """
+    if (active := _active) is None:
+        return
+    try:
+        if child := active.child(name, labels):
+            child.observe(max(0.0, value))
+    except Exception as error:
+        active.complain(name if name in _NAMES else "observe", error)
 
 
 @_harmless
