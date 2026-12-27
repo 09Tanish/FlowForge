@@ -12,10 +12,9 @@ from pathlib import Path
 
 import pytest
 from prometheus_client.parser import text_string_to_metric_families
-from starlette.routing import Route
 
 from flowforge_api.config import ApiSettings
-from flowforge_api.main import create_app
+from flowforge_api.main import API_V1_PREFIX, _route_patterns, create_app
 from flowforge_core.builtin import BUILTIN_TYPES
 from flowforge_core.failures import FAILURE_RULES, FailureCode, is_retryable
 from flowforge_core.retries import FinalReason, RetryPolicy, why_not_retryable
@@ -62,12 +61,11 @@ def routes_of_the_api() -> dict[str, set[str]]:
     about = settings | {"postgres_user": "x", "postgres_db": "x"}
     app = create_app(ApiSettings.model_validate(about))
     found = {
-        path: {method.upper() for method in item} for path, item in app.openapi()["paths"].items()
+        path.removeprefix(API_V1_PREFIX): {method.upper() for method in item}
+        for path, item in app.openapi()["paths"].items()
     }
-    # Those of the framework, such as /docs. They don't describe themselves.
-    return found | {
-        route.path: set(route.methods or ()) for route in app.routes if isinstance(route, Route)
-    }
+    assert found.keys() == _route_patterns(app)
+    return found
 
 
 ROUTES = routes_of_the_api()
@@ -253,6 +251,17 @@ def test_the_sums_of_the_document_are_right() -> None:
         ("worker", "One worker"),
     ):
         assert f"| {text} | {sums[role]:,} |" in DOCUMENT
+    api, orchestrator, worker = (sums[role] for role in ("api", "orchestrator", "worker"))
+    both = sum(row.series for row in ROWS.values() if row.roles != {"api"})
+    for text, number in (
+        ("One engine with both roles", both),
+        ("Development: API, orchestrator, 4 workers", api + orchestrator + 4 * worker),
+        (
+            "Two API processes, two orchestrators, 10 workers",
+            2 * (api + orchestrator) + 10 * worker,
+        ),
+    ):
+        assert f"| {text} | {number:,} |" in DOCUMENT
 
 
 def reasons_for(code: FailureCode, *, repeatable: bool) -> set[FinalReason]:
@@ -301,17 +310,47 @@ def possible(metric: Metric, allowed: Mapping[str, tuple[str, ...]]) -> set[tupl
                 if is_retryable(code, repeatable=repeatable)
             }
         case "flowforge_http_request_seconds":
-            # Any method can be tried with any path, and is refused.
+            # A method that a path doesn't have counts as an unknown path.
             return {
                 (route, method, status)
                 for route, method, status in product(*allowed.values())
-                if status == "4xx" or method in ROUTES.get(route, ())
+                if route == OTHER or method in ROUTES[route]
             }
+        case "flowforge_build_info":
+            return {(*allowed["version"], "worker")}  # A process has one role.
     return set(product(*allowed.values()))
 
 
 def series_of(metric: Metric) -> int:
     return len(metric.buckets) + 3 if metric.kind == "histogram" else 1
+
+
+def most_series(name: str) -> int:
+    metric = BY_NAME[name]
+    values = Metrics("api" if "api" in metric.roles else "all", "1", ROUTES).values[name]
+    return series_of(metric) * len(possible(metric, values))
+
+
+@pytest.mark.parametrize("name", ROWS)
+def test_the_document_says_how_many_series_there_are(name: str) -> None:
+    assert ROWS[name].series == (1 if name in LIBRARY else most_series(name))
+
+
+def test_the_limit_of_node_types() -> None:
+    """Every connector of a later phase adds some. The document says how many there may be."""
+    said = re.search(r"about (\d+) series to each worker.*?\*\*Limit: (\d+) types", DOCUMENT, re.S)
+    assert said
+    each, most = map(int, said.groups())
+    of_types = sum(
+        most_series(name)
+        for name, metric in BY_NAME.items()
+        if "node_type" in metric.labels and "worker" in metric.roles
+    )
+    # An engine with both roles has the most.
+    engine = sum(row.series for row in ROWS.values() if row.roles != {"api"})
+    of_one = of_types / (len(NODE_TYPES) + 1)  # And `other`.
+    assert each == pytest.approx(of_one, abs=5)
+    assert engine + (most - len(NODE_TYPES)) * of_one <= MOST_SERIES
 
 
 PROCESSES = ("api", "all", "orchestrator", "worker")
@@ -345,9 +384,8 @@ def test_a_process_stays_below_the_limit(process: str) -> None:
     expected = sum(
         series_of(metric) * len(possible(metric, metrics.values[name]))
         for name, metric in metrics.metrics.items()
-        if name != "flowforge_build_info"
     )
-    assert len(lines) == expected + 1 + len(LIBRARY), "something is missing in the answer"
+    assert len(lines) == expected + len(LIBRARY), "something is missing in the answer"
     assert len(lines) <= MOST_SERIES, f"{process} can have {len(lines)} series"
 
     # Every label and value that anybody can read is in a list.
@@ -370,7 +408,7 @@ def test_a_process_stays_below_the_limit(process: str) -> None:
 
 @pytest.mark.parametrize("process", ["all", "orchestrator", "worker"])
 def test_not_even_impossible_combinations_reach_the_limit(process: str) -> None:
-    """Of an engine. In the API, each route with each method and status would be 8,000 series."""
+    """Of an engine. In the API, each route with each method and status would be 7,000 series."""
     metrics = Metrics(process, "1")  # type: ignore[arg-type]
     most = len(LIBRARY) + sum(
         series_of(metric) * prod(map(len, metrics.values[name].values()))

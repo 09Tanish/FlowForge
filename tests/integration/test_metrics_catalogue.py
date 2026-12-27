@@ -23,13 +23,17 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import pytest
-from engines import Runs, node, workflow
+from engines import Parts, Runs, fan_out, node, workflow
 from helpers import key, published
+from httpx import ASGITransport, AsyncClient
+from measured import measured as measured_here
 from nodes import Outside, call
 from outages import Gate, OwnRedis
 from processes import Cluster, Member
 from prometheus_client.parser import text_string_to_metric_families
 
+from flowforge_api.config import ApiSettings
+from flowforge_api.main import create_app
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.messages import StepMessage
 from flowforge_shared import metrics
@@ -417,7 +421,7 @@ PLAUSIBLE: Mapping[str, Callable[[Watch], bool]] = {
         # One of the orchestrator is for the leadership, and in no pool.
         between(3, 3, "flowforge_db_pool_connections", "limit", role="orchestrator"),
         between(7, 7, "flowforge_db_pool_connections", "limit", role="worker"),
-        between(5, 5, "flowforge_db_pool_connections", "limit", role="api"),
+        between(15, 15, "flowforge_db_pool_connections", "limit", role="api"),
     ),
     "flowforge_db_checkout_seconds": measured("flowforge_db_checkout_seconds"),
     "flowforge_db_transaction_seconds": all_of(
@@ -437,11 +441,11 @@ PLAUSIBLE: Mapping[str, Callable[[Watch], bool]] = {
     ),
     "flowforge_db_run_lock_wait_seconds": measured(
         "flowforge_db_run_lock_wait_seconds",
-        ("claim",), ("save",), ("recover",), ("wake",), ("cancel",),
+        ("claim",), ("save",), ("recover",), ("cancel",),
     ),
     "flowforge_db_run_lock_held_seconds": measured(
         "flowforge_db_run_lock_held_seconds",
-        ("claim",), ("save",), ("recover",), ("wake",), ("cancel",),
+        ("claim",), ("save",), ("recover",), ("cancel",),
     ),
     "flowforge_state_loads_total": happened(
         "flowforge_state_loads_total", ("remembered",), ("caught_up",), ("complete",)
@@ -457,7 +461,7 @@ PLAUSIBLE: Mapping[str, Callable[[Watch], bool]] = {
         0, 60, "flowforge_db_oldest_transaction_seconds"
     ),
     "flowforge_db_deadlocks_total": between(0, 0, "flowforge_db_deadlocks_total"),
-    "flowforge_db_rollbacks_total": between(0, 10**6, "flowforge_db_rollbacks_total"),
+    "flowforge_db_rollbacks_total": between(1, 10**6, "flowforge_db_rollbacks_total"),
     "flowforge_db_size_bytes": all_of(
         between(8192, 10**9, "flowforge_db_size_bytes", "runs"),
         between(8192, 10**9, "flowforge_db_size_bytes", "steps"),
@@ -719,9 +723,8 @@ async def test_every_number_is_right(  # noqa: PLR0913, PLR0915, PLR0917 - one s
         await watch.until(
             lambda: watch.latest["second"].get(("flowforge_leader", ())) == 1, "a new leader"
         )
-        second = watch.latest["second"]
-        await watch.until(
-            lambda: ("flowforge_runs", ("parked",)) in watch.latest["second"], "its first state"
+        await watch.until(  # The failures are the last part of a snapshot.
+            lambda: ("flowforge_failures_open", ()) in watch.latest["second"], "its first state"
         )
         second = watch.latest["second"]
         ((failures,),) = await runs.rows(
@@ -850,6 +853,56 @@ def listening(process: int) -> int:
 
 
 @pytest.mark.usefixtures("nothing_remains")
+async def test_a_message_that_waits_for_the_worker_is_seen(
+    runs: Runs, engine_settings: EngineSettings
+) -> None:
+    settings = engine_settings.model_copy(update={"engine_concurrency": 2})
+    with measured_here() as numbers:
+        parts = Parts(runs.database, settings)
+        await runs.submit(fan_out(2))
+        await parts.orchestrator.start_next_run()
+        await parts.complete("start")
+        while await parts.dispatcher.work():
+            pass
+        seen: list[dict[Labels, float]] = []
+        while len(seen) < 3:  # Both are received, and then one after the other is claimed.
+            if await parts.worker.work():
+                seen.append(numbers["worker_messages_received"])
+        assert seen == [{(): 2}, {(): 1}, {}]
+        await parts.worker.finish(5)
+    await parts.close()
+
+
+async def test_the_api_measures_an_outage(settings: ApiSettings, postgres_gate: Gate) -> None:
+    port = free_port()
+    changes = {"postgres_port": postgres_gate.port, "metrics_port": port}
+    app = create_app(settings.model_copy(update=changes))
+
+    async def seen() -> tuple[float, float]:
+        found = {
+            (sample.name, sample.labels.get("dependency")): sample.value
+            for family in text_string_to_metric_families(await asyncio.to_thread(ask, port))
+            for sample in family.samples
+        }
+        names = ("flowforge_dependency_up", "flowforge_dependency_outage_seconds_count")
+        up, outages = (found.get((name, "postgres"), 0) for name in names)
+        return up, outages
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test/api/v1") as http,
+    ):
+        assert (await http.get("/runs")).status_code == 200
+        assert await seen() == (1, 0)
+        postgres_gate.close()
+        for _ in range(2):
+            assert (await http.get("/runs")).status_code == 503
+        assert await seen() == (0, 0)
+        postgres_gate.open()
+        assert (await http.get("/runs")).status_code == 200
+        assert await seen() == (1, 1)
+
+
 async def test_without_a_port_nothing_is_there(cluster: Cluster, runs: Runs) -> None:
     members = [await cluster.orchestrator(), await cluster.worker("worker")]
     measuring = await cluster.worker("measuring", METRICS_PORT=str(free_port()))

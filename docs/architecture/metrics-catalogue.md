@@ -1,7 +1,7 @@
 # Metrics catalogue
 
-**Planned for Phase 2D. None of this exists yet.** It belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), accepted on 2026-12-27.
-What exists today is in the [assessment](phase-2d-readiness.md#what-can-be-seen-today).
+**Built in Phase 2D.1.** [How it works](metrics.md), and [how to switch it on](../development/monitoring.md). It belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), accepted on 2026-12-27.
+Which test proves which metric is in the [list of tests](../reviews/phase-2d1-metric-tests.md).
 
 72 metrics, in the Prometheus text format, which [decision 0009](../decisions/0009-redis-delivery.md) asked for (P2-8).
 
@@ -39,7 +39,7 @@ What happens to runs. `code` is `none`, `step_failed` or `deadline_exceeded`, so
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `flowforge_runs_created_total` | Runs that were accepted. A repeated request with the same key isn't counted. | runs | Counter | `kind`: new, recovery | A | Event | Sum of rates | 2 | Process | – |
 | `flowforge_runs_started_total` | Runs that began | runs | Counter | – | O | Event | Sum of rates | 1 | Process | Stands still while runs are pending |
-| `flowforge_runs_finished_total` | Runs that ended: completed, failed, cancelled, expired | runs | Counter | `state`, `code` | W, O, A | Event | Sum of rates, by state | 5 | Process | **Share of failures** |
+| `flowforge_runs_finished_total` | Runs that ended: completed, failed, cancelled, expired | runs | Counter | `state`, `code` | W, O, A | Event | Sum of rates, by state | 4 | Process | **Share of failures** |
 | `flowforge_runs` | Runs that haven't ended | runs | Gauge | `state`: pending, running, parked | O | 15 s | Max | 3 | None | Pending grows |
 | `flowforge_runs_limit` | `ENGINE_MAX_ACTIVE_RUNS` | runs | Gauge | – | O | Scrape | Max | 1 | None | Running ≥ 90 % of it |
 | `flowforge_oldest_pending_run_seconds` | Age of the oldest run that hasn't started, 0 without one | seconds | Gauge | – | O | 15 s | Max | 1 | None | **More than 60** |
@@ -55,10 +55,10 @@ What happens to runs. `code` is `none`, `step_failed` or `deadline_exceeded`, so
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `flowforge_steps` | Steps that are in progress or could be | steps | Gauge | `state`: ready, running, waiting | O | 15 s | Max | 3 | None | – |
 | `flowforge_oldest_ready_step_seconds` | Since when the oldest ready step could have been claimed | seconds | Gauge | – | O | 15 s | Max | 1 | None | **More than 60 with free places** |
-| `flowforge_steps_finished_total` | Steps that ended | steps | Counter | `node_type`, `state`: succeeded, failed, skipped, cancelled, reused | W, O, A | Event | Sum of rates | 30 | Process | – |
-| `flowforge_steps_failed_total` | Steps that failed for good. `reason` is the saved [final reason](retry-policy.md): retry exhaustion is `retries_exhausted`, `time_exhausted` and `losses_exhausted`. | steps | Counter | `node_type`, `code`, `reason` | W, O | Event | Sum of rates, by code | 60 | Process | **`reason="outcome_unknown"` above 0**, `code="internal_error"` above 0 |
-| `flowforge_step_attempts_total` | Attempts that ended | attempts | Counter | `node_type`, `outcome`: succeeded, failed, retry_scheduled, lost, cancelled | W, O, A | Event | Sum of rates | 30 | Process | – |
-| `flowforge_node_execution_seconds` | Only the handler of the node, without FlowForge around it | seconds | Histogram | `node_type`, `outcome`: succeeded, failed, timeout | W | Event | Sum of buckets, then P95 by type | 306 | Process | P95 near the time limit |
+| `flowforge_steps_finished_total` | Steps that ended | steps | Counter | `node_type`, `state`: succeeded, failed, skipped, cancelled, reused | W, O, A | Event | Sum of rates | 35 | Process | – |
+| `flowforge_steps_failed_total` | Steps that failed for good. `reason` is the saved [final reason](retry-policy.md): retry exhaustion is `retries_exhausted`, `time_exhausted` and `losses_exhausted`. | steps | Counter | `node_type`, `code`, `reason` | W, O | Event | Sum of rates, by code | 224 | Process | **`reason="outcome_unknown"` above 0**, `code="internal_error"` above 0 |
+| `flowforge_step_attempts_total` | Attempts that ended | attempts | Counter | `node_type`, `outcome`: succeeded, failed, retry_scheduled, lost, cancelled | W, O, A | Event | Sum of rates | 35 | Process | – |
+| `flowforge_node_execution_seconds` | Only the handler of the node, without FlowForge around it | seconds | Histogram | `node_type`, `outcome`: succeeded, failed, timeout | W | Event | Sum of buckets, then P95 by type | 357 | Process | P95 near the time limit |
 | `flowforge_step_phase_seconds` | **Where the time of a step goes.** `dispatch`: ready until sent. `delivery`: sent until received. `local`: received until the worker looks at it. `claim`, `load`, `execute`, `save`. | seconds | Histogram | `phase` | O, W | Event | Sum of buckets, then P95 by phase | 119 | Process | **P99 of `local` above 1 second** |
 
 ### Delivery through Redis
@@ -68,7 +68,7 @@ Dispatch latency and consumption latency are the phases `dispatch`, `delivery` a
 | Metric | What it is | Unit | Type | Labels | From | Collected | Combine | Series | Reset | Alert |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `flowforge_messages_sent_total` | Messages for the stream | messages | Counter | `kind`: first, again | O | Event | Sum of rates | 2 | Process | `again` above 5 % of `first` |
-| `flowforge_messages_failed_total` | Messages that couldn't be sent, read or acknowledged | messages | Counter | `step`: send, read, acknowledge, signal; `reason` | O, W | Event | Sum of rates | 12 | Process | Above 0 for 5 minutes |
+| `flowforge_messages_failed_total` | Messages that couldn't be sent, read or acknowledged | messages | Counter | `step`: send, read, acknowledge, signal; `reason`: unavailable, refused, missing | O, W | Event | Sum of rates | 12 | Process | Above 0 for 5 minutes |
 | `flowforge_messages_reclaimed_total` | Taken over from a worker that neither used nor refused them. Redis says so with each message, and today it is thrown away. | messages | Counter | – | W | Event | Sum of rates | 1 | Process | Grows without a crash |
 | `flowforge_messages_expired_total` | Removed because of their age | messages | Counter | – | O | Event | Sum of rates | 1 | Process | – |
 | `flowforge_claims_total` | What became of the messages: accepted, declined, or refused as duplicate, outdated (stale), run_not_running, unknown_step, unknown_attempt, step_not_ready | claims | Counter | `result` | W | Event | Sum of rates, by result | 8 | Process | Refused above 10 % of accepted |
@@ -89,11 +89,11 @@ Workers are told apart by the label `instance`, which the collector adds. FlowFo
 | `flowforge_worker_places` | `ENGINE_CONCURRENCY` | places | Gauge | – | W | Scrape | Sum | 1 | None | – |
 | `flowforge_worker_places_used` | Places with a step, and places that an abandoned handler still holds | places | Gauge | `by`: step, abandoned | W | Scrape | Sum, max by instance | 2 | None | **`abandoned` above 0 for 5 minutes** |
 | `flowforge_worker_messages_received` | Received, and still waiting for this worker | messages | Gauge | – | W | Scrape | Max by instance | 1 | None | – |
-| `flowforge_handlers_abandoned_total` | Handlers that went on after their time | handlers | Counter | `node_type` | W | Event | Sum of rates | 6 | Process | Any |
-| `flowforge_worker_ends_total` | How workers went away. `stuck` ended itself because every place was abandoned. | workers | Counter | `end`: stopped, silent, stuck | O, W | Event | Sum of rates | 3 | Process | `silent` or `stuck` more than 3 an hour |
+| `flowforge_handlers_abandoned_total` | Handlers that went on after their time | handlers | Counter | `node_type` | W | Event | Sum of rates | 7 | Process | Any |
+| `flowforge_worker_ends_total` | How workers went away. `stuck` ended itself because every place was abandoned. `stopped` and `stuck` are counted just before the port closes, so they are almost never collected: **no alert may rely on them.** | workers | Counter | `end`: stopped, silent, stuck | O, W | Event | Sum of rates | 3 | Process | `silent` more than 3 an hour |
 | `flowforge_lease_renewals_total` | Extensions of leases. `gone`: the attempt isn't ours any more. | renewals | Counter | `result`: renewed, gone, failed | W | Event | Sum of rates | 3 | Process | `failed` above 0 |
 | `flowforge_leases` | Open attempts whose lease is valid, or over | attempts | Gauge | `state`: active, expired | O | 15 s | Max | 2 | None | Expired above 0 for 30 seconds |
-| `flowforge_attempts_lost_total` | Attempts whose worker disappeared | attempts | Counter | `node_type` | O | Event | Sum of rates | 6 | Process | **More than 5 in 10 minutes** |
+| `flowforge_attempts_lost_total` | Attempts whose worker disappeared | attempts | Counter | `node_type` | O | Event | Sum of rates | 7 | Process | **More than 5 in 10 minutes** |
 | `flowforge_loss_detection_seconds` | From the end of the lease until the loss was saved. The guarantee of [F-24](../reviews/f24-lock-starvation.md) as a number. | seconds | Histogram | – | O | Event | Sum of buckets, then P99 | 17 | Process | P99 above 2 s |
 
 ### PostgreSQL
@@ -104,7 +104,7 @@ Workers are told apart by the label `instance`, which the collector adds. FlowFo
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `flowforge_db_pool_connections` | Connections of this process | connections | Gauge | `state`: used, idle, limit | A, O, W | Scrape | Max by instance | 3 | None | Used equals limit for 1 minute |
 | `flowforge_db_checkout_seconds` | Waiting for a free connection of the pool | seconds | Histogram | – | A, O, W | Event | Sum of buckets, then P99 | 17 | Process | **P99 above 100 ms** |
-| `flowforge_db_transaction_seconds` | From the first statement to the end | seconds | Histogram | `operation`, `result`: committed, failed | A, O, W | Event | Sum of buckets, then P95 by operation | 306 | Process | `failed` grows |
+| `flowforge_db_transaction_seconds` | From the first statement to the end | seconds | Histogram | `operation`, `result`: committed, failed | A, O, W | Event | Sum of buckets, then P95 by operation | 442 | Process | `failed` grows |
 | `flowforge_db_statement_seconds` | Statements. Their count, divided by the attempts, is the number of statements per step. | seconds | Histogram | `operation` | A, O, W | Event | Sum of buckets, then P95 | 221 | Process | – |
 | `flowforge_db_run_lock_wait_seconds` | Waiting for the lock on a run | seconds | Histogram | `operation`: claim, save, recover, wake, cancel | A, O, W | Event | Sum of buckets, then P95 | 85 | Process | P95 above 1 s |
 | `flowforge_db_run_lock_held_seconds` | From getting the lock to the commit | seconds | Histogram | `operation`: the same | A, O, W | Event | Sum of buckets, then P95 | 85 | Process | P99 above 100 ms |
@@ -122,9 +122,9 @@ The names that 2C [proposed](phase-2c-readiness.md#numbers-for-milestone-2d) are
 
 | Metric | What it is | Unit | Type | Labels | From | Collected | Combine | Series | Reset | Alert |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `flowforge_step_retries_total` | Failures after which a retry was planned | retries | Counter | `node_type`, `code` | W | Event | Sum of rates | 24 | Process | **Sudden growth: a service is away** |
+| `flowforge_step_retries_total` | Failures after which a retry was planned | retries | Counter | `node_type`, `code` | W | Event | Sum of rates | 35 | Process | **Sudden growth: a service is away** |
 | `flowforge_step_retries_due_total` | Retries whose time came and that became ready, so that they were executed | retries | Counter | – | O | Event | Sum of rates | 1 | Process | – |
-| `flowforge_retried_steps_total` | Steps with at least one retry, when they ended. The share of `succeeded` is the success rate. | steps | Counter | `node_type`, `state`: succeeded, failed | W, O | Event | Ratio of rates | 12 | Process | Succeeded below 50 % |
+| `flowforge_retried_steps_total` | Steps with at least one retry, when they ended. The share of `succeeded` is the success rate. | steps | Counter | `node_type`, `state`: succeeded, failed | W, O | Event | Ratio of rates | 14 | Process | Succeeded below 50 % |
 | `flowforge_retry_lag_seconds` | From the time that was saved to being ready | seconds | Histogram | – | O | Event | Sum of buckets, then P99 | 17 | Process | P99 above 5 s |
 | `flowforge_steps_overdue` | Waiting steps whose time has passed | steps | Gauge | – | O | 15 s | Max | 1 | None | Above 0 for 1 minute |
 | `flowforge_oldest_overdue_step_seconds` | How late the oldest of them is | seconds | Gauge | – | O | 15 s | Max | 1 | None | **More than 60** |
@@ -143,12 +143,12 @@ The first four come from the library, under its own names. They exist only on Li
 | `process_start_time_seconds` | When the process began. A change is a restart of its container. The number of processes is `count(up)`. | seconds since 1970 | Gauge | – | A, O, W | Scrape | `changes()` by instance | 1 | None | More than 3 restarts in 15 minutes |
 | `flowforge_process_threads` | Threads, also those of abandoned handlers | threads | Gauge | – | A, O, W | Scrape | Max by instance | 1 | None | Growth over hours |
 | `flowforge_event_loop_delay_seconds` | How much later than asked a timer of 0.5 seconds ends | seconds | Histogram | – | A, O, W | 0.5 s | Sum of buckets, then P99 | 17 | Process | **P99 above 250 ms** |
-| `flowforge_gc_pause_seconds` | How long the garbage collection stopped everything | seconds | Histogram | `generation` | A, O, W | Event | Sum of buckets, then max | 51 | Process | P99 above 100 ms |
+| `flowforge_gc_pause_seconds` | How long the garbage collection stopped everything | seconds | Histogram | `generation`: 0, 1, 2 | A, O, W | Event | Sum of buckets, then max | 51 | Process | P99 above 100 ms |
 | `flowforge_loop_pass_seconds` | One pass of a loop of the engine | seconds | Histogram | `loop`: orchestrator, recovery, dispatcher, worker | O, W | Event | Sum of buckets, then P99 | 68 | Process | P99 above 1 s |
 | `flowforge_loop_last_success_seconds` | When a loop last worked. The same fact as the files of the health check. | seconds since 1970 | Gauge | `loop` | O, W | Event | `time() - max` | 4 | None | **More than 30 seconds ago** |
 | `flowforge_snapshot_age_seconds` | Age of all numbers that are collected every 15 seconds | seconds | Gauge | – | O | Scrape | Max | 1 | None | **More than 60: these numbers can't be trusted** |
 | `flowforge_leader` | 1 in the active orchestrator | 0 or 1 | Gauge | – | O | Scrape | Sum | 1 | None | **Not exactly 1 for 30 seconds** |
-| `flowforge_build_info` | Release and role of the process | always 1 | Gauge | `version`, `role` | A, O, W | Scrape | – | 1 | None | Two versions longer than an update takes |
+| `flowforge_build_info` | Release and role of the process | always 1 | Gauge | `version`; `role`: api, orchestrator, worker, all | A, O, W | Scrape | – | 1 | None | Two versions longer than an update takes |
 
 ### API
 
@@ -156,23 +156,24 @@ Not among the categories that were asked for, but the first question of an opera
 
 | Metric | What it is | Unit | Type | Labels | From | Collected | Combine | Series | Reset | Alert |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `flowforge_http_request_seconds` | Requests. `route` is the pattern `/runs/{run_id}`, never the path. Unknown paths are `other`. | seconds | Histogram | `route`, `method`, `status`: 2xx, 4xx, 5xx | A | Event | Sum of buckets, then P95 by route | 850 | Process | **5xx above 1 %** |
+| `flowforge_http_request_seconds` | Requests. `route` is the pattern `/runs/{run_id}`, never the path. Unknown paths are `other`, and so is a method that the path doesn't have. | seconds | Histogram | `route`; `method`: GET, POST, PUT, PATCH, DELETE, other; `status`: 2xx, 4xx, 5xx | A | Event | Sum of buckets, then P95 by route | 1581 | Process | **5xx above 1 %** |
 | `flowforge_http_requests_in_progress` | Requests at this moment | requests | Gauge | – | A | Scrape | Sum | 1 | None | – |
 
 ## How many series that is
 
 | | Series at most |
 | --- | --- |
-| One API process | 1,800 |
-| The orchestrator | 1,366 |
-| One worker | 1,613 |
-| Development: API, orchestrator, 4 workers | 9,618 |
-| Two API processes, two orchestrators, 10 workers | 22,462 |
+| One API process | 2,676 |
+| The orchestrator | 1,678 |
+| One worker | 1,987 |
+| One engine with both roles | 2,093 |
+| Development: API, orchestrator, 4 workers | 12,302 |
+| Two API processes, two orchestrators, 10 workers | 28,578 |
 
 - **They don't grow with the number of runs, workflows, users or errors.** Only with processes, node types and routes.
-- Every new node type adds about 80 series to each worker. The connectors of Phase 4 are about to add many types. **Limit: 100 types**, then `node_execution_seconds` is grouped by family.
-- A process can produce [1,000 series in 4 ms and 5,000 in 20 ms](../benchmarks/phase-2d-baseline.md#what-a-measurement-costs). During that time, nothing else happens in it. So a test should fail when a process has
-  more than **5,000 series**.
+- Every new node type adds about 101 series to each worker. The connectors of Phase 4 are about to add many types. **Limit: 34 types** with all six of today, then `node_execution_seconds` is grouped by family.
+- A process can produce [1,000 series in 4 ms and 5,000 in 20 ms](../benchmarks/phase-2d-baseline.md#what-a-measurement-costs). During that time, nothing else happens in it. So a test fails when a process can
+  have more than **5,000 series**, and Prometheus ignores a process that has more.
 
 ## Labels that are forbidden
 
@@ -184,7 +185,7 @@ Not among the categories that were asked for, but the first question of an opera
 | Messages of errors, addresses with parameters | Unlimited, and may contain secrets | A stable `code`, and a `reference` that leads to the log |
 | Credentials, tokens, host names of databases | Secret | Nowhere |
 
-A test will create a registry with every event, compare all label values with the lists in the code, and fail for a value that isn't in one.
+A test creates a registry with every event, compares all label values with the lists in the code, and fails for a value that isn't in one.
 
 ## From a number to one run
 
