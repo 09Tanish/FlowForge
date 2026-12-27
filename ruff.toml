@@ -1,5 +1,7 @@
 line-length = 100
 target-version = "py313"
+# Shared by several projects, unchanged, so they follow rules of their own.
+extend-exclude = ["ci/local.py", "ci/test_local.py"]
 src = ["apps/api", "packages/core", "packages/shared", "services/engine"]
 
 [lint]

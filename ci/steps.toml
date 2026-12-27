@@ -1,0 +1,197 @@
+# What "python ci/local.py" runs. Level 1: ci-local. Level 2: ci-full. Level 0: only by name.
+# The commands are those of .github/workflows/ci.yml. Change both together.
+project = "FlowForge"
+
+[areas]
+python = ["apps/api/", "packages/", "services/", "tests/", "pyproject.toml", "uv.lock"]
+web = ["apps/web/"]
+stack = ["apps/", "packages/", "services/", "tests/", "docker-compose.yml", ".env.example", "pyproject.toml", "uv.lock"]
+docs = ["docs/", "*.md"]
+
+[[step]]
+name = "Set up Python"
+group = "setup"
+area = "python"
+level = 1
+run = ["uv sync --locked"]
+env = { UV_PROJECT_ENVIRONMENT = "{work}/venv/main" }
+
+[[step]]
+name = "Set up the web app"
+group = "setup"
+area = "web"
+level = 1
+cwd = "apps/web"
+run = ["npm ci --no-audit --no-fund"]
+
+# Downloads a browser, so it runs only when you ask for it: python ci/local.py setup-browser
+[[step]]
+name = "Download Chromium"
+group = "setup-browser"
+level = 0
+cwd = "tests/e2e"
+run = ["npm ci --no-audit --no-fund", "npx playwright install chromium"]
+
+[[step]]
+name = "Tests of the local runner"
+group = "test-unit"
+level = 1
+run = ["python -m unittest discover -s ci"]
+
+[[step]]
+name = "Python lint and formatting"
+group = "lint"
+area = "python"
+level = 1
+run = ["ruff check .", "ruff format --check ."]
+
+[[step]]
+name = "Python types"
+group = "typecheck"
+area = "python"
+level = 1
+run = ["mypy"]
+
+[[step]]
+name = "Python unit tests"
+group = "test-unit"
+area = "python"
+level = 1
+run = ["pytest -rs"]
+
+[[step]]
+name = "Core alone, and its branch coverage"
+group = "test-unit"
+area = "python"
+level = 1
+run = [
+  "uv sync --locked --package flowforge-core --no-dev",
+  "uv run --no-sync python -c \"import flowforge_core.recovery; from importlib.util import find_spec; assert not any(map(find_spec, ['fastapi', 'sqlalchemy', 'redis', 'flowforge_shared']))\"",
+  "pytest packages/core -rs --cov=flowforge_core --cov-branch --cov-report=term-missing --cov-fail-under=95",
+]
+env = { UV_PROJECT_ENVIRONMENT = "{work}/venv/core", COVERAGE_FILE = "{scratch}/coverage" }
+
+[[step]]
+name = "Web lint, formatting and types"
+group = "lint"
+area = "web"
+level = 1
+cwd = "apps/web"
+run = ["npm run lint", "npm run format:check", "npm run typecheck"]
+env = { NEXT_TELEMETRY_DISABLED = "1" }
+
+[[step]]
+name = "Web unit tests"
+group = "test-unit"
+area = "web"
+level = 1
+cwd = "apps/web"
+run = ["npm test"]
+
+# These build the images and start their own Compose projects, flowforge-test and flowforge-demo, on ports
+# of their own. They measure time while they stop services, so nothing else runs beside them.
+[[step]]
+name = "Migrations and integration"
+group = "test-integration"
+area = "stack"
+alone = true
+run = ["pytest tests/integration -v -rs --ignore-glob=*/test_engine_*.py --ignore-glob=*/test_delivery_*.py --ignore-glob=*/test_distributed_*.py --ignore-glob=*/test_worker_*.py"]
+
+[[step]]
+name = "Engine and crash recovery"
+group = "test-integration"
+area = "stack"
+alone = true
+files = "tests/integration/test_engine_*.py"
+run = ["pytest -v -rs {files}"]
+
+[[step]]
+name = "Redis delivery and recovery"
+group = "test-integration"
+area = "stack"
+alone = true
+files = "tests/integration/test_delivery_*.py"
+run = ["pytest -v -rs {files}"]
+
+[[step]]
+name = "Distributed workers"
+group = "test-integration"
+area = "stack"
+alone = true
+files = "tests/integration/test_distributed_*.py"
+run = ["pytest -v -rs {files}"]
+
+[[step]]
+name = "Stopping workers, and their registry"
+group = "test-integration"
+area = "stack"
+alone = true
+files = "tests/integration/test_worker_*.py"
+run = ["pytest -v -rs {files}"]
+
+[[step]]
+name = "Demonstrations"
+group = "test-integration"
+area = "stack"
+alone = true
+run = [
+  "python tests/demos/demonstrate.py",
+  "python tests/demos/deliver.py",
+  "python tests/demos/distribute.py",
+  "python tests/demos/retry.py",
+  "python tests/demos/recover.py",
+]
+
+# The documented stack in a project of its own, with free ports.
+[[step]]
+name = "Docker build and end-to-end tests"
+group = "test-e2e"
+area = "stack"
+alone = true
+prepare = ["npm --prefix tests/e2e ci --no-audit --no-fund", "npm --prefix tests/e2e run typecheck", "docker compose --env-file .env.example up --build --wait"]
+run = ["npm --prefix tests/e2e test"]
+cleanup = ["docker compose --env-file .env.example down --volumes --timeout 2"]
+[step.env]
+COMPOSE_PROJECT_NAME = "flowforge-local-ci"
+CI = "1"
+API_PORT = "{port1}"
+WEB_PORT = "{port2}"
+POSTGRES_PORT = "0" # any free one, nobody connects from outside
+REDIS_PORT = "0"
+CORS_ORIGINS = "http://localhost:{port2}"
+NEXT_PUBLIC_API_URL = "http://localhost:{port1}"
+E2E_API_URL = "http://localhost:{port1}"
+E2E_BASE_URL = "http://localhost:{port2}"
+
+[[step]]
+name = "End-to-end tests of recovery runs, with the switch open"
+group = "test-e2e"
+area = "stack"
+alone = true
+prepare = ["npm --prefix tests/e2e ci --no-audit --no-fund", "npm --prefix tests/e2e run typecheck", "docker compose --env-file .env.example up --build --wait"]
+run = ["npm --prefix tests/e2e test"]
+cleanup = ["docker compose --env-file .env.example down --volumes --timeout 2"]
+[step.env]
+COMPOSE_PROJECT_NAME = "flowforge-local-ci"
+CI = "1"
+API_PORT = "{port1}"
+WEB_PORT = "{port2}"
+POSTGRES_PORT = "0" # any free one, nobody connects from outside
+REDIS_PORT = "0"
+CORS_ORIGINS = "http://localhost:{port2}"
+NEXT_PUBLIC_API_URL = "http://localhost:{port1}"
+E2E_API_URL = "http://localhost:{port1}"
+E2E_BASE_URL = "http://localhost:{port2}"
+API_RETRIES_ENABLED = "true"
+E2E_RECOVERY = "1"
+
+# Asks PyPI and npm for published vulnerabilities, so it needs the network. The result can change without
+# a change of the code.
+[[step]]
+name = "Known vulnerabilities of the packages"
+group = "test-security"
+run = [
+  "uv export --locked --all-packages --no-emit-workspace --quiet --output-file {scratch}/requirements.txt",
+  "uvx pip-audit==2.10.1 --disable-pip --require-hashes --strict --progress-spinner off -r {scratch}/requirements.txt",
+  "npm --prefix apps/web audit --omit=dev --audit-level=high",
+]

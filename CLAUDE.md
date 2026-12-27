@@ -129,6 +129,16 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - Don't replace PostgreSQL or Redis with mocks in integration tests.
 - Never skip, weaken or disable a failing check to get a green build. Report failures as they are.
 
+## Test locally first (since 27 December 2026)
+
+The owner has used up the GitHub minutes of the account and paused hosted checks for all projects. **Until the owner says that they may run again:**
+
+- Start, repeat or trigger no GitHub Actions run. Before every push, read the triggers in `.github/workflows/ci.yml`. If the push would start a run, for example on a branch with an open pull request, keep the commit here and give the owner a git bundle. Never use `[skip ci]` to get around a check.
+- Do not merge, force-push, change billing or branch protection, register runners, or deploy.
+- Test with `python ci/local.py ci-local` before a commit, and `ci-full` before you call work finished. Exit code 2 means that something was skipped: say so, and never report it as passed.
+- A phase is not accepted while its check on GitHub is missing.
+- `ci/steps.toml` holds the commands of the workflow. Change both together. How it works, and what is not covered: `docs/development/local-ci.md`.
+
 ## Commands
 
 Python, from the root:

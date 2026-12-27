@@ -1,5 +1,7 @@
 # Testing
 
+`python ci/local.py ci-full` runs everything below, one part after another, and writes a report: [how it works](local-ci.md).
+
 | Suite | Needs | Covers |
 | --- | --- | --- |
 | `packages/core/tests` | Nothing | Workflow format, node contracts, validation, graph algorithms, planning, random workflows and runs |
