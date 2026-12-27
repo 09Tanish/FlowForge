@@ -8,11 +8,13 @@ from importlib.metadata import version
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute, iter_route_contexts
 
 from flowforge_api import failures, health, operations, recovery, runs, workflows
 from flowforge_api.config import ApiSettings
 from flowforge_api.errors import ErrorResponse, register_error_handlers
 from flowforge_api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
+from flowforge_shared import metrics
 from flowforge_shared.config import load_settings
 from flowforge_shared.database import create_engine
 from flowforge_shared.logging import configure_logging
@@ -35,18 +37,27 @@ async def _close(name: str, closing: Awaitable[None], timeout_seconds: float) ->
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: ApiSettings = app.state.settings
-    app.state.engine = create_engine(settings, "flowforge-api")
-    app.state.redis = create_redis(settings)
-    logger.info("API started", extra={"environment": settings.environment, "version": app.version})
-    try:
-        yield
-    finally:
-        limit = settings.dependency_timeout_seconds
-        await asyncio.gather(
-            _close("redis", app.state.redis.aclose(), limit),
-            _close("postgres", app.state.engine.dispose(), limit),
-        )
-        logger.info("API stopped")
+    async with metrics.measuring(settings, "api", app.version, _route_patterns(app)):
+        metrics.read("flowforge_http_requests_in_progress", lambda: app.state.requests_in_progress)
+        app.state.engine = create_engine(settings, "flowforge-api")
+        app.state.redis = create_redis(settings)
+        about = {"environment": settings.environment, "version": app.version}
+        logger.info("API started", extra=about)
+        try:
+            yield
+        finally:
+            limit = settings.dependency_timeout_seconds
+            await asyncio.gather(
+                _close("redis", app.state.redis.aclose(), limit),
+                _close("postgres", app.state.engine.dispose(), limit),
+            )
+            logger.info("API stopped")
+
+
+def _route_patterns(app: FastAPI) -> set[str]:
+    """`/runs/{run_id}`, as the router leaves it in the scope. Pages for developers are `other`."""
+    routes = (context.original_route for context in iter_route_contexts(app.routes))
+    return {route.path_format for route in routes if isinstance(route, APIRoute)}
 
 
 def create_app(settings: ApiSettings | None = None) -> FastAPI:
@@ -62,6 +73,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.requests_in_progress = 0
 
     # The last middleware added is the outermost, so CORS headers also reach error responses.
     app.add_middleware(RequestContextMiddleware)
