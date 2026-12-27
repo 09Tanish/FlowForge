@@ -32,7 +32,7 @@
 - **Workflows and inputs are stored as readable text.** FlowForge can't recognise a password in them. A
   published version can't be changed or deleted, so a secret in it stays there.
 - **Nothing deletes runs**, and an archived workflow can't be reactivated through the API.
-- **Automatic retries and deadlines are built, but switched off.** `API_RETRIES_ENABLED` stays `false` until milestone 2C is accepted. **Don't open it for
+- **Automatic retries and deadlines are built, but switched off.** `API_RETRIES_ENABLED` stays `false` until the owner opens it. **Don't open it for
   data that you need**: from the first draft in format 2 on, there is no way back to an older release except a backup. See [the
   switch](architecture/phase-2c-readiness.md#the-switch).
 - **Undoing migration `0005` refuses if anything of format 2 exists.** Otherwise it removes the reasons why steps failed for good, and nothing else.
