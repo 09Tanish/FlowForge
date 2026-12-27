@@ -7,12 +7,15 @@ import socket
 import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator, Iterator
+from contextlib import suppress
 
 import pytest
 from prometheus_client.parser import text_string_to_metric_families
+from sqlalchemy import AsyncAdaptedQueuePool
 
 from flowforge_shared import metrics
 from flowforge_shared.config import Settings
+from flowforge_shared.database import create_engine
 from flowforge_shared.logging import JsonFormatter
 from flowforge_shared.metrics import Metrics
 
@@ -231,3 +234,61 @@ async def test_the_port_is_free_afterwards(port: int) -> None:
 @pytest.mark.parametrize("role", ["api", "all", "orchestrator", "worker"])
 async def test_every_metric_can_exist(role: str) -> None:
     assert Metrics(role, "1").text()  # type: ignore[arg-type]
+
+
+async def test_whoever_locks_a_run_waits_and_holds(worker: str) -> None:
+    def lock(operation: str, *, works: bool, commits: bool) -> None:
+        with metrics.unit_of(operation) as unit, suppress(LookupError):
+            assert unit
+            with metrics.statement():
+                """An earlier statement is no wait."""
+            with metrics.locking(), metrics.statement():
+                if not works:
+                    raise LookupError
+            with metrics.statement():
+                """Neither is a later one."""
+            if commits:
+                unit.commit(None)
+
+    lock("save", works=True, commits=True)
+    lock("save", works=True, commits=False)
+    lock("save", works=False, commits=False)
+    lock("request", works=True, commits=True)
+    with metrics.statement():
+        assert metrics.current_unit() is None
+    found = await scrape(worker)
+    assert found["flowforge_db_run_lock_wait_seconds_count[save]"] == 3
+    assert found["flowforge_db_run_lock_held_seconds_count[save]"] == 1
+    assert found["flowforge_db_run_lock_held_seconds_count[cancel]"] == 1
+    assert found["flowforge_db_statement_seconds_count[save]"] == 8
+    assert found["flowforge_db_statement_seconds_count[request]"] == 4
+    assert found["flowforge_db_transaction_seconds_count[save][committed]"] == 1
+    assert found["flowforge_db_transaction_seconds_count[save][failed]"] == 2
+
+
+async def test_a_task_has_the_unit_of_its_own_transaction(worker: str) -> None:
+    async def other() -> None:
+        with metrics.unit_of("load"):
+            await asyncio.sleep(0)
+            await asyncio.to_thread(use)
+
+    def use() -> None:
+        with metrics.statement():
+            pass
+
+    with metrics.unit_of("claim"):
+        task = asyncio.create_task(other())
+        await asyncio.sleep(0)
+        use()
+        await task
+        use()
+    assert metrics.current_unit() is None
+    found = await scrape(worker)
+    assert found["flowforge_db_statement_seconds_count[claim]"] == 2
+    assert found["flowforge_db_statement_seconds_count[load]"] == 1
+
+
+async def test_an_engine_without_metrics_is_the_usual_one() -> None:
+    engine = create_engine(settings(None))
+    assert type(engine.pool) is AsyncAdaptedQueuePool
+    assert not engine.sync_engine.dialect.dispatch.do_execute

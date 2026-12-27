@@ -67,6 +67,7 @@ class Monitor:
     lead = staticmethod(metrics.lead)
     stop_leading = staticmethod(metrics.stop_leading)
     when_committed = staticmethod(metrics.when_committed)
+    locking = staticmethod(metrics.locking)
     is_measuring = staticmethod(metrics.is_on)
 
     def __init__(self) -> None:

@@ -3,13 +3,15 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from time import perf_counter
 from typing import Any, Self
 
 import asyncpg  # type: ignore[import-untyped]
-from sqlalchemy import MetaData, event, text
+from sqlalchemy import AsyncAdaptedQueuePool, MetaData, event, text
 from sqlalchemy.exc import DBAPIError, DisconnectionError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, Session
+from sqlalchemy.pool import PoolProxiedConnection
 
 from flowforge_core.serialization import canonical_json
 from flowforge_shared import metrics
@@ -36,10 +38,12 @@ class Base(DeclarativeBase):
 def create_engine(settings: Settings, name: str = "flowforge") -> AsyncEngine:
     """Create a pool. It connects on first use, so the API can start before PostgreSQL.
 
-    PostgreSQL shows the name for each connection, in pg_stat_activity.
+    PostgreSQL shows the name for each connection, in pg_stat_activity. The pool is only measured if
+    the metrics are on by now.
     """
     engine = create_async_engine(
         settings.database_url,
+        poolclass=_MeasuredPool if metrics.is_on() else AsyncAdaptedQueuePool,
         pool_size=settings.database_pool_size,
         max_overflow=0,
         # Longer than a transaction may take. Its own limit then ends the waiting, with an error
@@ -63,6 +67,8 @@ def create_engine(settings: Settings, name: str = "flowforge") -> AsyncEngine:
         },
     )
     event.listen(engine.sync_engine, "checkout", _check_connection)
+    if metrics.is_on():
+        _measure(engine)
     return engine
 
 
@@ -76,9 +82,68 @@ def _check_connection(connection: Any, _record: object, _proxy: object) -> None:
         raise DisconnectionError
 
 
+class _MeasuredPool(AsyncAdaptedQueuePool):
+    """SQLAlchemy has an event for the end of the wait for a connection, but none for its start."""
+
+    forget: Callable[[], None] | None = None
+
+    def connect(self) -> PoolProxiedConnection:
+        asked_at = perf_counter()
+        try:
+            return super().connect()
+        finally:
+            metrics.observe("flowforge_db_checkout_seconds", perf_counter() - asked_at)
+
+    def dispose(self) -> None:
+        if self.forget:
+            self.forget()
+        super().dispose()
+
+    def numbers(self) -> dict[str, float]:
+        return {"used": self.checkedout(), "idle": self.checkedin(), "limit": self.size()}
+
+
+class _MeasuredSession(Session):
+    """Has the listener below once, which is much cheaper than a listener for each session."""
+
+
+@event.listens_for(_MeasuredSession, "after_commit")
+def _committed(session: Session) -> None:
+    if (unit := metrics.current_unit()) and not session.in_nested_transaction():
+        unit.commit(session)
+
+
+def _measure(engine: AsyncEngine) -> None:
+    """Only with events of the dialect: one of the engine makes every statement 10 us slower."""
+    if isinstance(engine.pool, _MeasuredPool):
+        engine.pool.numbers()  # Creates its queue. Otherwise the thread of a scrape could do it.
+        engine.pool.forget = metrics.read("flowforge_db_pool_connections", engine.pool.numbers)
+    dialect = engine.sync_engine.dialect
+    event.listen(engine.sync_engine, "do_execute", _measured(dialect.do_execute))
+    event.listen(engine.sync_engine, "do_executemany", _measured(dialect.do_executemany))
+
+
+def _measured(execute: Callable[..., None]) -> Callable[..., bool]:
+    """Execute a statement in place of SQLAlchemy, which True tells it."""
+
+    def measured(cursor: object, statement: str, parameters: object, context: Any) -> bool:
+        if not context.root_connection.in_transaction():
+            return False  # SQLAlchemy gets to know the server, once and before any transaction.
+        with metrics.statement():
+            execute(cursor, statement, parameters, context)
+        return True
+
+    return measured
+
+
 async def ping_database(engine: AsyncEngine) -> None:
-    async with engine.connect() as connection:
-        await connection.execute(text("SELECT 1"))
+    works = False  # Also if it is cancelled: that is how the caller limits the time.
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+            works = True
+    finally:
+        metrics.dependency("postgres", works=works)
 
 
 @asynccontextmanager
@@ -90,14 +155,28 @@ async def transaction(
     The operation is only for the metrics: one of metric_catalogue.OPERATIONS.
     """
     with metrics.unit_of(operation) as unit:
-        async with (
-            asyncio.timeout(timeout_seconds),
-            AsyncSession(engine, expire_on_commit=False) as session,
-            session.begin(),
-        ):
+        kind = _MeasuredSession if unit else Session
+        try:
+            async with (
+                asyncio.timeout(timeout_seconds),
+                AsyncSession(engine, sync_session_class=kind, expire_on_commit=False) as session,
+                session.begin(),
+            ):
+                yield session
+        except Exception as error:
             if unit:
-                event.listen(session.sync_session, "after_commit", unit.commit, once=True)
-            yield session
+                _notice(unit, error)
+            raise
+        if unit:
+            _notice(unit)
+
+
+def _notice(unit: metrics.Unit, error: Exception | None = None) -> None:
+    """Whether PostgreSQL answered. An error of the caller before any statement says nothing."""
+    if error and not unit.committed and is_unavailable(error):
+        metrics.dependency("postgres", works=False)
+    elif unit.began_at is not None:
+        metrics.dependency("postgres", works=True)
 
 
 class OwnConnection:
