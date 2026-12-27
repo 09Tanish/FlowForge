@@ -122,7 +122,8 @@ async def add_workers(runs: Runs, parts: Parts) -> None:
         worker = Registration(parts.storage, owner, BUILTIN_HANDLERS, lambda: 0, ready)
         await worker.report()
         await runs.rows(
-            "UPDATE workers SET state = :state, ended = :ended, expires_at = now() + CAST(:rest AS interval), "
+            "UPDATE workers SET state = :state, ended = :ended, "
+            "expires_at = now() + CAST(:rest AS interval), "
             "heartbeat_at = now() - CAST(:age AS interval) WHERE id = :id",
             state="healthy" if state == "silent" else state,
             ended="stopped" if state == "offline" else None,

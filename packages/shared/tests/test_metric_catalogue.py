@@ -320,7 +320,7 @@ PROCESSES = ("api", "all", "orchestrator", "worker")
 def full(process: str) -> Metrics:
     """The registry of a process in which everything has happened that can happen."""
     metrics = Metrics(process, "1.2.3", ROUTES if process == "api" else ())  # type: ignore[arg-type]
-    metrics.leading_since = 0.0
+    metrics.leading_since, metrics.is_leading = 0.0, lambda: True
     for name, metric in metrics.metrics.items():
         if name in ("flowforge_build_info", "flowforge_leader", "flowforge_snapshot_age_seconds"):
             continue  # The registry says them by itself.
