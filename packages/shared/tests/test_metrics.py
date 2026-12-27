@@ -4,6 +4,7 @@ import asyncio
 import gc
 import logging
 import socket
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator, Iterator
@@ -122,6 +123,28 @@ async def test_only_one_path_exists(worker: str, path: str) -> None:
     with pytest.raises(urllib.error.HTTPError, match="404") as refused:
         await asyncio.to_thread(ask)
     refused.value.close()
+
+
+async def test_slow_readers_do_not_use_up_the_process(worker: str, port: int) -> None:
+    def begin() -> socket.socket:
+        reader = socket.create_connection(("127.0.0.1", port), timeout=2)
+        reader.sendall(b"GET /metr")  # And never the rest.
+        return reader
+
+    readers = [await asyncio.to_thread(begin) for _ in range(metrics.MAX_READERS)]
+    refused = await asyncio.to_thread(begin)
+    with suppress(ConnectionResetError):  # Depends on whether its bytes were there already.
+        assert await asyncio.to_thread(refused.recv, 1) == b""
+    serving = [thread for thread in threading.enumerate() if "process_request" in thread.name]
+    assert len(serving) == metrics.MAX_READERS
+    for reader in (*readers, refused):
+        reader.close()
+    async with asyncio.timeout(5):
+        while True:
+            with suppress(OSError):
+                assert await scrape(worker)
+                break
+            await asyncio.sleep(0.01)
 
 
 async def test_a_wrong_value_is_no_label_and_no_problem(

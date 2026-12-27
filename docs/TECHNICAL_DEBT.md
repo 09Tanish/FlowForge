@@ -122,7 +122,7 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   shared pool in front of PostgreSQL would need a direct connection for the leadership.
 - **How a worker ended is almost never seen in the metrics.** `flowforge_worker_ends_total` for `stopped` and `stuck` is counted by the worker itself, whose port closes a moment later. No alert may rely
   on it. A new `process_start_time_seconds` shows a restart, and the log and the registry say why. Found in 2D.1.
-- **`flowforge_dependency_up{dependency="postgres"}` can be 0 for a moment without an outage**, if a transaction reaches its time limit because of a full pool or a long lock. Alerts have to wait a few minutes. Found in 2D.1.
+- **`flowforge_dependency_up{dependency="postgres"}` can be 0 for a moment without an outage**, if a transaction reaches its time limit during a statement, such as one that waits for a long lock. Waiting for a full pool alone doesn't count. Alerts have to wait a few minutes. Found in 2D.1.
 - **The numbers of `flowforge_db_server_*` need the right `pg_read_all_stats`.** The user of the Compose file has it. Another one would only see its own connections, and the numbers would be too low without saying so. Found in 2D.1.
 - **Prometheus forgets a container that is gone** instead of showing it as down. The alerts of 2D.4 have to compare the number of processes with the expected one.
 - **After their retry, runs are ordinary ones.** If many of them have several steps left, a new run waits for one turn of up to 1,000 active runs for each of its steps. With 3,000 such runs, a small new run took 7 to 8 seconds. See the

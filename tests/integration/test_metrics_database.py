@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from flowforge_api.config import ApiSettings
 from flowforge_engine.config import EngineSettings
 from flowforge_shared import metrics
-from flowforge_shared.database import create_engine, ping_database, transaction
+from flowforge_shared.database import OwnConnection, create_engine, ping_database, transaction
 from flowforge_shared.runs import _counting, cancel_run, load_locked_run
 
 Number = Callable[..., float]
@@ -243,3 +243,58 @@ async def test_an_outage(number: Number, settings: ApiSettings, postgres_gate: G
         assert outages() == (1, 2)
     finally:
         await database.dispose()
+
+
+async def test_the_leadership_notices_an_outage_too(
+    number: Number, settings: ApiSettings, postgres_gate: Gate
+) -> None:
+    """A standby has only this connection. Its last transaction may have failed long ago."""
+    through = settings.model_copy(update={"postgres_port": postgres_gate.port})
+
+    def up() -> float:
+        return number("dependency_up", dependency="postgres")
+
+    connection = await OwnConnection.open(through)
+    assert up() == 1
+    postgres_gate.close()
+    with pytest.raises(OSError):
+        await connection.ask("SELECT 1", seconds=1)
+    await connection.close(1)  # Says nothing: the connection has ended already.
+    assert up() == 0
+    postgres_gate.open()
+    connection = await OwnConnection.open(through)
+    assert up() == 1
+    metrics.dependency("postgres", works=False)
+    assert await connection.ask("SELECT 1", seconds=1) == 1
+    assert up() == 1
+    await connection.close(1)
+
+
+async def test_being_slow_or_busy_is_no_outage(number: Number, database: AsyncEngine) -> None:
+    def up() -> float:
+        return number("dependency_up", dependency="postgres")
+
+    async def hold() -> None:
+        async with transaction(database, 5, "load") as session:
+            await session.execute(text("SELECT pg_sleep(1)"))
+
+    with pytest.raises(DBAPIError):
+        async with transaction(database, 5, "snapshot") as session:
+            await session.execute(text("SELECT set_config('statement_timeout', '50', true)"))
+            await session.execute(SLOW)
+    assert up() == 1
+
+    holding = [asyncio.create_task(hold()) for _ in range(2)]  # All connections of the pool.
+    await asyncio.sleep(0.3)
+    with pytest.raises(TimeoutError):
+        async with transaction(database, 0.2, "load") as session:
+            await session.execute(ONE)
+    assert up() == 1
+    await asyncio.gather(*holding)
+    assert number("dependency_outage_seconds_count", dependency="postgres") == 0
+
+    # A statement that never ends may be an outage.
+    with pytest.raises(TimeoutError):
+        async with transaction(database, 0.2, "load") as session:
+            await session.execute(SLOW)
+    assert up() == 0

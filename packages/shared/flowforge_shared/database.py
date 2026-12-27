@@ -156,15 +156,18 @@ async def transaction(
     """
     with metrics.unit_of(operation) as unit:
         kind = _MeasuredSession if unit else Session
+        limit = asyncio.timeout(timeout_seconds)
         try:
             async with (
-                asyncio.timeout(timeout_seconds),
+                limit,
                 AsyncSession(engine, sync_session_class=kind, expire_on_commit=False) as session,
                 session.begin(),
             ):
                 yield session
         except Exception as error:
-            if unit:
+            # If the time ended before any statement, all connections were in use here. Those who
+            # have them know whether PostgreSQL answers.
+            if unit and (unit.began_at is not None or not limit.expired()):
                 _notice(unit, error)
             raise
         if unit:
@@ -173,7 +176,9 @@ async def transaction(
 
 def _notice(unit: metrics.Unit, error: Exception | None = None) -> None:
     """Whether PostgreSQL answered. An error of the caller before any statement says nothing."""
-    if error and not unit.committed and is_unavailable(error):
+    # 57014: PostgreSQL itself has ended a statement, such as a slow one of the snapshot.
+    answered = getattr(getattr(error, "orig", None), "sqlstate", None) == "57014"
+    if error and not unit.committed and not answered and is_unavailable(error):
         metrics.dependency("postgres", works=False)
     elif unit.began_at is not None:
         metrics.dependency("postgres", works=True)
@@ -187,7 +192,7 @@ class OwnConnection:
 
     @classmethod
     async def open(cls, settings: Settings, **server_settings: str) -> Self:
-        with _as_os_error():
+        with _noticed(), _as_os_error():
             return cls(
                 await asyncpg.connect(
                     host=settings.postgres_host,
@@ -201,7 +206,7 @@ class OwnConnection:
             )
 
     async def ask(self, question: str, *values: object, seconds: float) -> Any:
-        with _as_os_error():
+        with _noticed(), _as_os_error():
             return await self._connection.fetchval(question, *values, timeout=seconds)
 
     def when_closed(self, action: Callable[[], None]) -> None:
@@ -217,16 +222,22 @@ class OwnConnection:
 
 
 @contextmanager
-def _as_os_error() -> Iterator[None]:
-    # A standby has no other connection, so this is what it knows about PostgreSQL.
+def _noticed() -> Iterator[None]:
+    """A standby uses PostgreSQL in no other way. Without this, it would show an old outage."""
     try:
         yield
-    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as error:
+    except OSError:
         metrics.dependency("postgres", works=False)
-        if isinstance(error, OSError):
-            raise
-        raise ConnectionError(type(error).__name__) from error
+        raise
     metrics.dependency("postgres", works=True)
+
+
+@contextmanager
+def _as_os_error() -> Iterator[None]:
+    try:
+        yield
+    except (asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+        raise ConnectionError(type(error).__name__) from error
 
 
 def is_unavailable(error: Exception) -> bool:

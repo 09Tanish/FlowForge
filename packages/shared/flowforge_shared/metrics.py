@@ -45,6 +45,8 @@ logger = logging.getLogger(__name__)
 
 LOOP_TIMER_SECONDS = 0.5
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+# At the same time. Each has a thread and an open file, which the process needs for its real work.
+MAX_READERS = 50
 REQUEST_SECONDS = 5  # A reader that stops in the middle of its request is cut off.
 # So many combinations of labels start at 0, so that their first event is an increase too.
 MAX_STARTING_AT_ZERO = 12
@@ -500,6 +502,7 @@ async def measuring(
 
 def _serve(metrics: Metrics, host: str, port: int) -> ThreadingHTTPServer:
     one_at_a_time = threading.Lock()
+    places = threading.BoundedSemaphore(MAX_READERS)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = REQUEST_SECONDS
@@ -533,6 +536,18 @@ def _serve(metrics: Metrics, host: str, port: int) -> ThreadingHTTPServer:
     class Server(ThreadingHTTPServer):
         daemon_threads = True
         request_queue_size = 64  # With 5, some of 20 readers at once waited for a second.
+
+        def process_request(self, request: Any, client_address: Any) -> None:
+            if places.acquire(blocking=False):
+                super().process_request(request, client_address)
+            else:
+                self.shutdown_request(request)
+
+        def process_request_thread(self, request: Any, client_address: Any) -> None:
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                places.release()
 
         def handle_error(self, *_: object) -> None:
             """Somebody has hung up. The library would print a stack trace."""
