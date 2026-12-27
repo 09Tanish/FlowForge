@@ -17,6 +17,7 @@
 | `tests/integration/test_recovery_runs.py`, `test_distributed_recovery_runs.py` | Docker | [Recovery runs](../architecture/linked-recovery.md#proof): what is reused, confirmations, chains, simultaneous requests, damaged data, lost connections, old engines, crashes |
 | `tests/integration/test_failed_runs.py` | Docker | [List of failures and reviews](../api/failures.md): filters, pages, simultaneous reviews, all attempts of a step |
 | `tests/integration/test_worker_*.py` | Docker | [Stopping in time](../architecture/graceful-shutdown.md#proof), also during outages, and the [registry](../architecture/worker-registry.md#proof) |
+| `tests/integration/test_metrics_*.py` | Docker | [Metrics](../architecture/metrics.md): every one of them compared with PostgreSQL or a known event, [listed here](../reviews/phase-2d1-metric-tests.md), and the optional Compose file |
 | `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
 
 ## Python, from the root

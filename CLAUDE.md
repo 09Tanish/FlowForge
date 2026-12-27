@@ -12,7 +12,8 @@ milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers
 The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1, the rules
 in the core, 2C.2, their execution, 2C.3, the list of failures with reviews, and 2C.4, recovery runs, are accepted, and so is 2C as a whole:
 `docs/acceptance/phase-2c-acceptance.md`. The architecture of 2D is accepted, with O-1 to O-12:
-`docs/decisions/0013-observability-and-reliability.md`. Nothing of it is built. **Each of its milestones, 2D.1 to 2D.5, needs the owner's approval before it starts. Don't start 2E.** So there is no metrics endpoint, dashboard or scheduler yet.
+`docs/decisions/0013-observability-and-reliability.md`. **2D.1, metrics, is built and waits for its acceptance**: `docs/architecture/metrics.md`. **Each of the milestones
+2D.1 to 2D.5 needs the owner's approval before it starts. Don't start 2E.** So there is no timeline, dashboard or scheduler yet.
 `docs/decisions/0012-fairness-after-an-outage.md`, fairness between new runs and very many due retries, is built as 2C.5. Both are accepted. **`API_RETRIES_ENABLED` stays `false` by
 default** until the owner approves opening it. The acceptance of 2C didn't do that. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
@@ -24,6 +25,9 @@ Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
   agreed to the split.
 - Never merge a pull request. The owner does that.
 - On approval of a new phase, update this section, `docs/ROADMAP.md` and `docs/PROJECT_STATUS.md`.
+
+**Team workflow**, asked for by the owner for every milestone: `docs/development/team-workflow.md`. Independent work runs in parallel, in own worktrees, after the shared
+contract is committed. Use as many developers as the work and the machine need, not more. Don't push while the owner says that the quota of GitHub Actions is used up.
 
 ## Stack
 
@@ -119,6 +123,9 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - A new state, outcome, event, code or reason needs a migration: the tables check them. If older engines would misread it, they have to be refused, as migration `0007` does.
 - The API saves, publishes and starts format 2 only through `check_format_allowed` and `_read_draft`, and continues runs only after `check_recovery_allowed`. They ask the switch and the registry.
 - Format 1 must behave as in the accepted release: `packages/core/tests/compatibility.py` compares them.
+- Metrics: `docs/architecture/metrics.md`. Only `metrics.py` knows Prometheus. The engine measures through the `Monitor`. Count what PostgreSQL saves only after the commit (`when_committed`). A label has a fixed
+  list in `metric_catalogue.py`, never an ID, a name or a message. Nothing is decided by a metric, and nothing fails because of one. A new metric needs a row in the catalogue and a test.
+- Name the operation of each `storage.transaction("claim")`, one of `OPERATIONS`.
 - Every schema change is a migration with a working downgrade. Never edit a merged migration.
 - The interface never shows invented data, and says so when something isn't built.
 - Status is never shown by colour alone. Everything works by keyboard and at 360 px wide.

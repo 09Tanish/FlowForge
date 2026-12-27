@@ -258,24 +258,26 @@ async def test_only_the_active_one_says_how_much_there_is(
 
 async def test_a_lost_worker(cluster: Cluster, runs: Runs, ports: list[int]) -> None:
     run_id = await runs.submit(chain(1))
-    await cluster.orchestrator(METRICS_PORT=str(ports[0]))
+    gone = await cluster.orchestrator("gone")
     worker = await cluster.worker("worker", HANDLER_SECONDS="60")
     await runs.wait_for_step(run_id, "s00000", "running")
-    before = await scrape(ports[0])
-    assert before.get("flowforge_attempts_lost_total[core.pass_through@1]", 0) == 0
     await worker.kill()
+    await gone.kill()
+    await asyncio.sleep(2)  # Its lease ends after one, and nobody is there to notice it.
+    await cluster.orchestrator(METRICS_PORT=str(ports[0]))
     found = await until(ports[0], "flowforge_attempts_lost_total[core.pass_through@1]", 1)
     ((late,),) = await runs.rows(
         "SELECT extract(epoch FROM finished_at - lease_expires_at)::float "
         "FROM step_attempts WHERE outcome = 'lost'"
     )
     assert found["flowforge_loss_detection_seconds_count"] == 1
+    assert late > 0.9
     # Until the commit, so a little more than until it was written.
     assert late - 0.02 < found["flowforge_loss_detection_seconds_sum"] < late + 0.5
     found = await until(ports[0], "flowforge_worker_ends_total[silent]", 1)
     assert found["flowforge_worker_ends_total[silent]"] == 1
     for loop in ("orchestrator", "recovery", "dispatcher"):
-        assert found[f"flowforge_loop_pass_seconds_count[{loop}]"] > 1
+        found = await until(ports[0], f"flowforge_loop_pass_seconds_count[{loop}]", 2)
         assert abs(time.time() - found[f"flowforge_loop_last_success_seconds[{loop}]"]) < 5
 
 

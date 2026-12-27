@@ -16,7 +16,7 @@ from sqlalchemy import AsyncAdaptedQueuePool
 
 from flowforge_shared import metrics
 from flowforge_shared.config import Settings
-from flowforge_shared.database import create_engine
+from flowforge_shared.database import OwnConnection, create_engine
 from flowforge_shared.logging import JsonFormatter
 from flowforge_shared.metrics import Metrics
 
@@ -217,6 +217,15 @@ async def test_an_outage_has_a_length(worker: str) -> None:
     name = "flowforge_dependency_outage_seconds_count[redis]"
     assert (down["flowforge_dependency_up[redis]"], up["flowforge_dependency_up[redis]"]) == (0, 1)
     assert (down.get(name, 0), up[name]) == (0, 1)
+
+
+async def test_a_standby_knows_whether_postgresql_answers(orchestrator: str) -> None:
+    unreachable = settings(None).model_copy(
+        update={"postgres_host": "127.0.0.1", "postgres_port": free_port()}
+    )
+    with pytest.raises(OSError):
+        await OwnConnection.open(unreachable)
+    assert (await scrape(orchestrator))["flowforge_dependency_up[postgres]"] == 0
 
 
 async def test_what_is_rolled_back_is_not_counted(worker: str) -> None:

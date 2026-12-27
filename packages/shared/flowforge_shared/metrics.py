@@ -535,6 +535,7 @@ def _serve(metrics: Metrics, host: str, port: int) -> ThreadingHTTPServer:
 
     class Server(ThreadingHTTPServer):
         daemon_threads = True
+        request_queue_size = 64  # With 5, some of 20 readers at once waited for a second.
 
         def process_request(self, request: Any, client_address: Any) -> None:
             if places.acquire(blocking=False):
