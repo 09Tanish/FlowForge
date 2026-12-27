@@ -175,7 +175,7 @@ class Worker:
                 self.storage.dispatch.set()
         except Exception as error:
             self.storage.monitor.report(
-                Happened.ACKNOWLEDGEMENT_FAILED, type(error).__name__, {"message_id": delivery.id}
+                Happened.ACKNOWLEDGEMENT_FAILED, error, {"message_id": delivery.id}
             )
 
     @property
@@ -309,7 +309,7 @@ class Worker:
                 await self.stream.signal()
             except Exception as error:
                 # The dispatcher needs Redis too, and looks again anyway when it is back.
-                self.storage.monitor.report(Happened.SIGNAL_FAILED, type(error).__name__)
+                self.storage.monitor.report(Happened.SIGNAL_FAILED, error)
 
     def _forget(self, claim: Claim) -> None:
         self._tasks.pop(claim, None)
