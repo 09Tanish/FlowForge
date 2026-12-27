@@ -150,7 +150,7 @@ class Orchestrator:
             return False
         if not self._parked_checked:
             await self._check_parked()
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("recover") as session:
             run = (
                 await session.execute(
                     select(Run.id, Run.workflow_id, Run.workflow_version)
@@ -181,13 +181,13 @@ class Orchestrator:
 
         Every event saves it together with the steps, so that normally nothing is found.
         """
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("recover") as session:
             wrong = [
                 *await session.scalars(WRONGLY_PARKED),
                 *await session.scalars(WRONGLY_ACTIVE),
             ]
         for run_id in wrong:
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("recover") as session:
                 with blaming(run_id):
                     corrected = await correct_parked(session, run_id)
             if corrected:
@@ -202,7 +202,7 @@ class Orchestrator:
             Run.id.not_in([*self._overdue, *self._cannot_expire]),
         )
         search = select(Run.id).where(*is_overdue).order_by(Run.deadline_at).limit(1)
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("expire") as session:
             run_id = await session.scalar(search)
             if run_id is None:
                 return False
@@ -235,7 +235,7 @@ class Orchestrator:
         A parked run becomes active by this, so it needs a place like a new one.
         """
         others = [*self._overdue, *self.storage.aside]
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("wake") as session:
             values = {"others": others, "limit": MAX_WOKEN_TOGETHER}
             due = (await session.execute(DUE, values)).all()
             if not due:
@@ -298,7 +298,7 @@ class Orchestrator:
         run_id = next(iter(self._overdue))
         in_vain = self._overdue.pop(run_id)
         try:
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("wake") as session:
                 await self._limit_waiting(session, again=in_vain)
                 await session.execute(select(Run.id).where(Run.id == run_id).with_for_update())
                 expired = await self._expire(session, run_id)
@@ -320,7 +320,7 @@ class Orchestrator:
         # only wait for a retry don't count, because nobody has to do anything for them.
         running = select(Run.id).where(Run.state == RunState.RUNNING, ~Run.parked).order_by(Run.id)
         one_too_many = running.offset(self.storage.settings.engine_max_active_runs - 1).limit(1)
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("start") as session:
             run = (
                 await session.execute(
                     select(Run.id, Run.workflow_id, Run.workflow_version)
@@ -370,7 +370,7 @@ class Orchestrator:
         run = None
         ended: list[tuple[str, int, GivenUp | None]] = []
         try:
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("recover") as session:
                 run = (await session.execute(next_run)).one_or_none()
                 if run is None or (self._had_turn and run.lost_at > self._first_turn_at):
                     self._in_use &= self._had_turn

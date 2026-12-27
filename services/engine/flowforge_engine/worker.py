@@ -231,7 +231,7 @@ class Worker:
             Step.state == StepState.READY,
             Step.attempt == attempt - 1,
         )
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("claim") as session:
             run = (
                 await session.execute(
                     update(Run)
@@ -271,7 +271,7 @@ class Worker:
         seconds = self.storage.settings.engine_lease_seconds
         for claim, task in list(self._tasks.items()):
             asked_at = monotonic()
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("renew") as session:
                 renewed = await session.scalar(
                     update(StepAttempt)
                     .where(
@@ -414,7 +414,7 @@ class Worker:
         """Load what the steps before it sent, in the order of the connections."""
         needed = {(e.source, e.source_port) for edges in claim.sources.values() for e in edges}
         limit = self.storage.settings.engine_max_data_bytes
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("load") as session:
             if not needed:
                 run_input = select(Run.input).where(Run.id == claim.run_id)
                 return {}, await session.scalar(run_input)
@@ -450,7 +450,7 @@ class Worker:
     ) -> None:
         """Save the result, the end of the attempt and everything that follows, all together."""
         follows: Retry | FinalReason | None = None
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("save") as session:
             saved = await lock_run(session, claim.run_id, self.storage.states.get, claim.plan)
             if failure:
                 step = (claim.node, claim.attempt)

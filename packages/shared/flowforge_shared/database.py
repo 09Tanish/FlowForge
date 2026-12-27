@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from sqlalchemy.orm import DeclarativeBase
 
 from flowforge_core.serialization import canonical_json
+from flowforge_shared import metrics
 from flowforge_shared.config import Settings
 
 # The active orchestrator holds the advisory lock with this number. Any number that nothing else
@@ -81,14 +82,22 @@ async def ping_database(engine: AsyncEngine) -> None:
 
 
 @asynccontextmanager
-async def transaction(engine: AsyncEngine, timeout_seconds: float) -> AsyncIterator[AsyncSession]:
-    """Commit when the block ends, or roll everything back if it raises or takes too long."""
-    async with (
-        asyncio.timeout(timeout_seconds),
-        AsyncSession(engine, expire_on_commit=False) as session,
-        session.begin(),
-    ):
-        yield session
+async def transaction(
+    engine: AsyncEngine, timeout_seconds: float, operation: str = "request"
+) -> AsyncIterator[AsyncSession]:
+    """Commit when the block ends, or roll everything back if it raises or takes too long.
+
+    The operation is only for the metrics: one of metric_catalogue.OPERATIONS.
+    """
+    with metrics.unit_of(operation) as unit:
+        async with (
+            asyncio.timeout(timeout_seconds),
+            AsyncSession(engine, expire_on_commit=False) as session,
+            session.begin(),
+        ):
+            if unit:
+                event.listen(session.sync_session, "after_commit", unit.commit, once=True)
+            yield session
 
 
 class OwnConnection:

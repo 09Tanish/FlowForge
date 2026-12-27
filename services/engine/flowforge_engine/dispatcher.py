@@ -174,7 +174,7 @@ class Dispatcher:
             values["last_was_retry"] = self._last_was_retry
         still_has_retries = in_turn
         try:
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("search") as session:
                 found = (
                     await session.execute(WAITING_IN_TURN if in_turn else WAITING, values)
                 ).all()
@@ -204,7 +204,7 @@ class Dispatcher:
                 "nodes": [message.node_id for message in messages],
                 "attempts": [message.attempt for message in messages],
             }
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("record") as session:
                 await session.execute(RECORD, values)
 
     async def _repair(self) -> bool:
@@ -214,7 +214,7 @@ class Dispatcher:
             return False
         if found is Found.NOTHING:
             # Before creating it: if this fails, the loss is noticed again.
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("record") as session:
                 await session.execute(FORGET)
         await self.stream.create()
         self.storage.monitor.report(Happened.STREAM_CREATED, found.value)

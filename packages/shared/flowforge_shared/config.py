@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, ValidationError, model_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     database_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     # Connections of this process at most. PostgreSQL accepts 100 from all of them together.
     database_pool_size: int = Field(default=5, ge=1, le=100)
+    # Where GET /metrics answers. Without a port, nothing is measured and no port is opened.
+    metrics_port: Port | None = None
+    metrics_host: str = Field(default="127.0.0.1", min_length=1)
+
+    @field_validator("metrics_port", mode="before")
+    @classmethod
+    def read_no_port(cls, value: object) -> object:
+        return None if value == "" else value
 
     @model_validator(mode="after")
     def refuse_dev_passwords_in_production(self) -> Self:

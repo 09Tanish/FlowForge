@@ -96,8 +96,8 @@ class Storage:
         # Whether retries may be ready, so that the dispatcher has to look for them separately.
         self.has_retries = True
 
-    def transaction(self) -> AbstractAsyncContextManager[AsyncSession]:
-        return transaction(self.engine, self.settings.database_timeout_seconds)
+    def transaction(self, operation: str = "request") -> AbstractAsyncContextManager[AsyncSession]:
+        return transaction(self.engine, self.settings.database_timeout_seconds, operation)
 
     async def plan(self, session: AsyncSession, workflow_id: UUID, version: int) -> ExecutionPlan:
         """Load and prepare a version. It never changes, so one plan serves all of its runs."""

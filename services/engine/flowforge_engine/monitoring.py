@@ -1,7 +1,8 @@
 """What happens to messages and leases, as log entries and as numbers.
 
-The numbers have the shape of Prometheus counters: a name and one label. Milestone 2D publishes
-them. Until then the engine logs them when it stops, and the benchmarks read them.
+The engine logs the numbers when it stops, shows them in the registry, and the benchmarks read them.
+The Monitor also passes on what is measured. So the rest of the engine only knows the Monitor, and
+nothing about Prometheus: docs/architecture/metrics.md
 """
 
 import logging
@@ -9,6 +10,8 @@ from collections import Counter
 from collections.abc import Mapping
 from enum import StrEnum
 from types import MappingProxyType
+
+from flowforge_shared import metrics
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +58,17 @@ LEVELS = {
 
 
 class Monitor:
+    # Of the process, not of this Monitor. Without a port for metrics they do nothing.
+    count = staticmethod(metrics.count)
+    observe = staticmethod(metrics.observe)
+    show = staticmethod(metrics.show)
+    read = staticmethod(metrics.read)
+    publish = staticmethod(metrics.publish)
+    lead = staticmethod(metrics.lead)
+    stop_leading = staticmethod(metrics.stop_leading)
+    when_committed = staticmethod(metrics.when_committed)
+    is_measuring = staticmethod(metrics.is_on)
+
     def __init__(self) -> None:
         self.counts: Counter[tuple[Happened, str]] = Counter()
 

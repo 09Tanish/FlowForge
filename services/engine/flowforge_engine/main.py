@@ -24,6 +24,7 @@ from flowforge_engine.registry import Registration
 from flowforge_engine.storage import Loop, Storage, show_health
 from flowforge_engine.stream import TaskStream
 from flowforge_engine.worker import Worker
+from flowforge_shared import metrics
 from flowforge_shared.database import create_engine
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,8 @@ async def run_engine(
         finally:
             stopping.set()  # If one can't continue, then the process has to end.
 
-    results = await asyncio.gather(*map(play, roles), return_exceptions=True)
+    async with metrics.measuring(settings, settings.engine_role, version("flowforge-engine")):
+        results = await asyncio.gather(*map(play, roles), return_exceptions=True)
     for error in results:
         if error:
             raise error

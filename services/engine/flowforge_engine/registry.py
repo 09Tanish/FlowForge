@@ -110,7 +110,7 @@ class Registration:
             "heartbeat_at": now,
             "expires_at": lease_end(MISSED_REPORTS * settings.engine_heartbeat_seconds),
         }
-        async with self._storage.transaction() as session:
+        async with self._storage.transaction("report") as session:
             await session.execute(
                 insert(Worker)
                 .values(id=self._owner, **lasting, **current)
@@ -132,7 +132,7 @@ async def is_known(session: AsyncSession, kind: tuple[str, int]) -> bool:
 async def tidy(storage: Storage) -> None:
     """Mark the workers that disappeared, and forget those that have been gone for long."""
     now = func.clock_timestamp()
-    async with storage.transaction() as session:
+    async with storage.transaction("report") as session:
         silent = (
             await session.execute(
                 update(Worker)
