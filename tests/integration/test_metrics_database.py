@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from flowforge_api.config import ApiSettings
 from flowforge_engine.config import EngineSettings
 from flowforge_shared import metrics
-from flowforge_shared.database import create_engine, ping_database, transaction
+from flowforge_shared.database import OwnConnection, create_engine, ping_database, transaction
 from flowforge_shared.runs import cancel_run, load_locked_run
 
 Number = Callable[..., float]
@@ -242,3 +242,28 @@ async def test_an_outage(number: Number, settings: ApiSettings, postgres_gate: G
         assert outages() == (1, 2)
     finally:
         await database.dispose()
+
+
+async def test_the_leadership_notices_an_outage_too(
+    number: Number, settings: ApiSettings, postgres_gate: Gate
+) -> None:
+    """A standby has only this connection. Its last transaction may have failed long ago."""
+    through = settings.model_copy(update={"postgres_port": postgres_gate.port})
+
+    def up() -> float:
+        return number("dependency_up", dependency="postgres")
+
+    connection = await OwnConnection.open(through)
+    assert up() == 1
+    postgres_gate.close()
+    with pytest.raises(OSError):
+        await connection.ask("SELECT 1", seconds=1)
+    assert up() == 0
+    await connection.close(1)
+    postgres_gate.open()
+    connection = await OwnConnection.open(through)
+    assert up() == 1
+    metrics.dependency("postgres", works=False)
+    assert await connection.ask("SELECT 1", seconds=1) == 1
+    assert up() == 1
+    await connection.close(1)

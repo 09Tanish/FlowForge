@@ -187,7 +187,7 @@ class OwnConnection:
 
     @classmethod
     async def open(cls, settings: Settings, **server_settings: str) -> Self:
-        with _as_os_error():
+        with _noticed(), _as_os_error():
             return cls(
                 await asyncpg.connect(
                     host=settings.postgres_host,
@@ -201,7 +201,7 @@ class OwnConnection:
             )
 
     async def ask(self, question: str, *values: object, seconds: float) -> Any:
-        with _as_os_error():
+        with _noticed(), _as_os_error():
             return await self._connection.fetchval(question, *values, timeout=seconds)
 
     def when_closed(self, action: Callable[[], None]) -> None:
@@ -214,6 +214,17 @@ class OwnConnection:
                 await self._connection.close(timeout=seconds)
         except OSError:
             self._connection.terminate()
+
+
+@contextmanager
+def _noticed() -> Iterator[None]:
+    """A standby uses PostgreSQL in no other way. Without this, it would show an old outage."""
+    try:
+        yield
+    except OSError:
+        metrics.dependency("postgres", works=False)
+        raise
+    metrics.dependency("postgres", works=True)
 
 
 @contextmanager
