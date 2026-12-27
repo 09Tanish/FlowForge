@@ -18,9 +18,8 @@ Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-rel
 | **2D is accepted** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. **Four trial corrections failed**, so milestone 2D.3 begins with a design. |
 | **2D is accepted** | Throughput of one large run | A **decision with numbers**, not surely a correction: P2-9 asks for it. Milestone 2D.3. |
 | **2D is accepted** | The limit of connections isn't checked | Limits are the subject of 2D.4 |
-| **2D is accepted** | No history of operations, counters disappear with their process | Milestone 2D.1 |
 | **2D is accepted** | F-10, first readiness check takes 4 seconds | Monitoring relies on this check. Small. |
-| **2D is accepted** | The output of the containers has no limit, and Redis none for its memory. Found on 2026-12-27 in `docker-compose.yml`. | Tests of 8 hours can fill a disk |
+| **2D is accepted** | Redis has no limit for its memory. Found on 2026-12-27 in `docker-compose.yml`. The output of the containers has one since 2D.1. | Tests of 8 hours can fill a disk |
 | **The switch for retries is opened** | Backup isn't automated and was only rehearsed | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
 | **2E** | F-12, first half: `tests/e2e` isn't linted | Cheap, and 2E adds such tests |
 | **2E** | A run that can't be read is tried every minute, visible only in the log | Schedules would create many of them unnoticed. The new timeline can show it. |
@@ -42,7 +41,7 @@ Deferred, each with its reason:
 | One worker reaches only about 110 to 120 steps per second | More workers help, until the [machine is full](architecture/capacity-planning.md#what-limits-first) |
 | All types of nodes share one stream | Matters only with groups of workers that differ for good |
 | Runs with several steps after a storm of retries | Decided in [0012](decisions/0012-fairness-after-an-outage.md): not before Phase 5 |
-| Names in the list of failures, 0.8 s for recovering 10,000 steps, `/operations` beside 100,000 steps | Measured, rare, nobody else waits. The metrics of 2D don't use that query. |
+| Names in the list of failures, 0.8 s for recovering 10,000 steps, `/operations` beside 100,000 steps | Measured, rare, nobody else waits. The metrics don't use that query. |
 | `Retry-After`, entering a result by hand, which outputs a node wanted to send | Belong to the connectors of Phase 4 |
 | Deleting a chain of runs as a whole | Part of the policy for retention |
 | API types copied by hand, `"schema_version": true`, late result logged as an error | No wrong result |
@@ -121,7 +120,10 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   not for groups of workers that differ for good. See [decision 0010](decisions/0010-distributed-workers.md#alternatives).
 - **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A
   shared pool in front of PostgreSQL would need a direct connection for the leadership.
-- **The registry and the operations API have no history.** Metrics over time are milestone 2D.
+- **How a worker ended is almost never seen in the metrics.** `flowforge_worker_ends_total` for `stopped` and `stuck` is counted by the worker itself, whose port closes a moment later. No alert may rely
+  on it. A new `process_start_time_seconds` shows a restart, and the log and the registry say why. Found in 2D.1.
+- **`flowforge_dependency_up{dependency="postgres"}` can be 0 for a moment without an outage**, if a transaction reaches its time limit because of a full pool or a long lock. Alerts have to wait a few minutes. Found in 2D.1.
+- **Prometheus forgets a container that is gone** instead of showing it as down. The alerts of 2D.4 have to compare the number of processes with the expected one.
 - **After their retry, runs are ordinary ones.** If many of them have several steps left, a new run waits for one turn of up to 1,000 active runs for each of its steps. With 3,000 such runs, a small new run took 7 to 8 seconds. See the
   [measurement](benchmarks/phase-2c5.md#runs-with-several-steps). Fairness between workflows or people would need weights: [option H](decisions/0012-fairness-after-an-outage.md#options), not before Phase 5.
 - **A handler can't say when a service wants to be asked again** (`Retry-After`). The rule in the core accepts such a time, but nothing passes it on. The
@@ -134,8 +136,8 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   the workflow and another request for the same run: [measured](benchmarks/phase-2c4.md#size-of-the-run).
 - **Neither who confirmed a step in doubt nor what was confirmed is saved.** It needs the sign-in of Phase 5.
 - **Deleting old runs has to treat a chain as one unit.** The foreign keys refuse anything else: see [lineage](architecture/recovery-lineage.md#deleting-old-runs).
-- **`GET /operations` takes about 50 ms beside 100,000 waiting steps**, 4 ms without any, because it counts them. Enough for a person who looks. Metrics that ask
-  every few seconds are milestone 2D.
+- **`GET /operations` takes about 50 ms beside 100,000 waiting steps**, 4 ms without any, because it counts them. Enough for a person who looks. The
+  metrics ask with a [query of their own](architecture/metrics.md).
 - **`"schema_version": true` counts as 1**, since Phase 1. It is saved as 1 and does no harm: see [versions](architecture/workflow-versioning.md#migration).
 - **Nothing limits simultaneous large requests.** Several bodies of 10 MiB at once need a lot of memory.
   Phase 5, before anyone else can reach the API.
