@@ -17,7 +17,7 @@ from flowforge_api.config import ApiSettings
 from flowforge_engine.config import EngineSettings
 from flowforge_shared import metrics
 from flowforge_shared.database import create_engine, ping_database, transaction
-from flowforge_shared.runs import cancel_run, load_locked_run
+from flowforge_shared.runs import _counting, cancel_run, load_locked_run
 
 Number = Callable[..., float]
 ONE = text("SELECT 1")
@@ -206,6 +206,7 @@ async def test_the_lock_on_a_run(
     waited, held, seconds, held_seconds = locks("cancel")
     assert (waited, held) == (1, 1)
     assert held_seconds > 0.2 > seconds
+    await asyncio.gather(*_counting)  # Of the cancelled steps, which has a connection too.
 
 
 async def test_an_outage(number: Number, settings: ApiSettings, postgres_gate: Gate) -> None:
