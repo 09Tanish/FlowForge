@@ -19,7 +19,7 @@ The decision is [0013](../decisions/0013-observability-and-reliability.md).
 | Redis loses everything, runs go on | PASS, automated | [Failure matrix](delivery-failure-matrix.md), J and M |
 | A database with recovery runs is restored in the same server | PASS, throwaway data | [2C.4, section 9](../reviews/phase-2c4-verification.md#9-backup-and-restoration) |
 | 2B works with its own backup from before the migrations | PASS, throwaway data | The same |
-| Backup **while everything works**, restored in **another** server, with an empty Redis | @@REHEARSAL@@ | [Below](#the-rehearsal-of-2026-12-27) |
+| Backup **while everything works**, restored in **another** server, with an empty Redis | PASS, 29 of 29 checks, throwaway data, 2026-12-27 | [Below](#the-rehearsal-of-2026-12-27) |
 | Backup of a large database, with its duration | **NOT RUN** | Milestone 2D.5 |
 | A damaged backup is noticed | **NOT RUN** | Milestone 2D.5 |
 | Point-in-time recovery | **NOT RUN**, not planned before a deployment | [Decisions](#what-a-backup-cant-do) |
@@ -69,7 +69,7 @@ The decision is [0013](../decisions/0013-observability-and-reliability.md).
 | Step waits for a retry | Is executed when its time has come, or at once | None that wasn't there before |
 | Step running, may be repeated | Lease is over, so it is repeated | None |
 | Step running, **must not** be repeated | Fails with `outcome_unknown` | None: a person decides |
-| **Step ready, executed after the backup** | **Is executed again**, because FlowForge doesn't know about it | **An outside effect happens twice** |
+| **Step ready, executed after the backup** | **Is executed again**, because FlowForge doesn't know about it | **An outside effect happens twice.** [Shown](#the-rehearsal-of-2026-12-27) in the rehearsal |
 
 The last row can't be prevented by FlowForge alone. Against it: the key of the operation is the same in both executions if the service [supports it](linked-recovery.md), short distances between backups, and, for a restoration after damage, cancelling the runs in progress before the workers start.
 **Proposed for 2D.5:** a documented query that lists all runs in progress whose next steps have outside effects.
@@ -81,7 +81,30 @@ After a restoration, the same path is used.
 
 ## The rehearsal of 2026-12-27
 
-@@DETAILS@@
+One test program did all of it, in a disposable stack in which the switch was open. **29 of 29 checks passed.** An earlier version of the program missed the most important case, because a step had already ended when the backup began. So it now checks the state at that moment first.
+
+| | |
+| --- | --- |
+| Data | 3,008 runs with 33,035 steps, 72,072 events. Among them format 2, a chain of recovery runs, a review, text and numbers |
+| At that moment | One step waited for its retry, two were running, one hadn't begun |
+| Backup | While the orchestrator and two workers worked: 0.6 s, 3.9 MiB from a database of 35 MiB |
+| Restoration | Into another PostgreSQL server: 0.9 s |
+
+| Checked | Result |
+| --- | --- |
+| Tables, indexes, constraints and triggers are the same | PASS |
+| Every row of all 10 tables is the same, by checksum | PASS |
+| Migration `0007`, time of the next attempt, outputs, review | PASS |
+| A published version still can't be changed | PASS |
+| With an empty Redis and new processes: the waiting run succeeds, and its retry doesn't come too early | PASS |
+| The effect before the waiting step isn't repeated | PASS |
+| The step that was running and must not be repeated fails, and isn't repeated | PASS |
+| **A step that was executed after the backup is executed again** | PASS, **as expected: 2 times** |
+| The same `Idempotency-Key` returns the same run | PASS |
+| The chain can be continued, and its origin is the first run | PASS |
+| A new run ends, no attempt stays open | PASS |
+
+**What it doesn't show:** a large database, a file from another machine, a damaged file, a person who does it by hand, and data of a real installation.
 
 ## Before `API_RETRIES_ENABLED` may be opened
 
@@ -89,7 +112,7 @@ The switch stays `false`. After the first use of format 2 or of recovery runs, [
 
 | | Evidence | State |
 | --- | --- | --- |
-| 1 | Backup and restoration of format 2, waiting steps and recovery runs, every row compared | @@REHEARSAL@@ |
+| 1 | Backup and restoration of format 2, waiting steps and recovery runs, every row compared | PASS, 29 of 29 checks, throwaway data, 2026-12-27 |
 | 2 | The same as an automated test in the repository, so that it stays true after later migrations | NOT RUN, 2D.5 |
 | 3 | A script that the owner has used, with a file that was restored from another machine | NOT RUN, 2D.5 |
 | 4 | Backup and restoration with 100,000 runs, with both durations | NOT RUN, 2D.5 |

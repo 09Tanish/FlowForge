@@ -15,7 +15,7 @@ on the audit branch.
 
 | Before | Finding | Why then |
 | --- | --- | --- |
-| **2D is accepted** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. Milestone 2D.3. |
+| **2D is accepted** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. **Four trial corrections failed**, so milestone 2D.3 begins with a design. |
 | **2D is accepted** | Throughput of one large run | A **decision with numbers**, not surely a correction: P2-9 asks for it. Milestone 2D.3. |
 | **2D is accepted** | The limit of connections isn't checked | Limits are the subject of 2D.4 |
 | **2D is accepted** | No history of operations, counters disappear with their process | Milestone 2D.1 |

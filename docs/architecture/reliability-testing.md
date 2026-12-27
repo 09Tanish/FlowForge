@@ -51,7 +51,7 @@ breakdowns **under load**, **for a long time**, and **again and again**.
 | R16 | Handlers hang | 4 workers | One type of node never ends, a quarter of all steps | Places are freed by restarting | Steps of other types go on | None | Time limit + restart | Exists: `test_an_engine_full_of_hanging_handlers_restarts`. **New:** in a fleet |
 | R17 | Storm of retries | 1,000 and 3,000 runs | The service is away for 60 s, then back | Everything ends, new runs are started | New small run P99 ≤ 1 s with 1,000 ([2C.5](../benchmarks/phase-2c5.md)) | None | See the measurement | Exists: `test_new_runs_beside_many_due_retries` |
 | R18 | Storm of cancellations | 1,000 running runs | All cancelled within 5 s | All cancelled, places free | No step begins afterwards | None | 10 s | Exists for one: `test_cancelling_at_any_moment`. **New** |
-| R19 | Everybody wants the same run | One run with 1,000 parallel steps, 8 workers | A connection that locks it for 9 s, again and again | Others go on | Small runs beside it: today up to 8.7 s for received steps | End the client | **Today 10 s. Target after 2D.3: 1 s** | Exists: `test_a_run_that_stays_locked_does_not_hold_up_the_others`. **New:** for workers |
+| R19 | Everybody wants the same run | One run with 1,000 parallel steps, 8 workers | A connection that locks it for 9 s, again and again | Others go on | Small runs beside it: today up to 8.7 s for received steps | End the client | **Today 10 s. Goal of 2D.3: 1 s, no correction is proven yet** | Exists: `test_a_run_that_stays_locked_does_not_hold_up_the_others`. **New:** for workers |
 | R20 | Recovery chain interrupted | A chain of 10 runs | API killed while creating, worker killed while executing, restoration of a backup in between | Either no new run or a complete one. The chain has no fork. | Relations, reused outputs | None | None | Exists: `test_a_failure_while_creating_leaves_no_trace`, `test_a_worker_crashes_during_a_recovery_run` |
 
 How much is new: 11 of 20 scenarios need new tests or longer ones. R7, R8 and R18 have none at all.
@@ -70,9 +70,9 @@ How much is new: 11 of 20 scenarios need new tests or longer ones. R7, R8 and R1
 | Load, as a share of what the machine reached before | 50 % | 70 % | 60 % | 60 % |
 | Breakdowns | One worker every 5 min, Redis emptied once | One of R1 to R6 every 5 min | The same every 15 min, one outage of 10 min for each service | The same every 30 min |
 | Machine | A CI runner with 4 cores, 16 GB | The same | 4 cores, 16 GB, **not** a session that can end by itself | Better two machines |
-| Disk | @@D30@@ | @@D2H@@ | @@D8H@@ | @@D24H@@ |
+| Disk | 2 GB | 5 GB | 12 GB | 30 GB |
 
-The disk space is calculated: @@DISKBASE@@
+The disk space is calculated: 200 steps per second for this machine, the share above, and [1.3 KB for each step](../benchmarks/phase-2d-baseline.md#storage) are 0.2, 1.3, 4.5 and 13.6 GB. Doubled for the write-ahead log and rounded up.
 
 **Why the 30 minutes don't fit into today's CI:** its integration jobs may take 15 minutes. The job would need a limit of its own, and CI changes only with the approval of this plan.
 

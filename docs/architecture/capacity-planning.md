@@ -44,7 +44,7 @@ A reserve of 10 is recommended, for a migration, a backup, `psql` and monitoring
 
 - These are the largest numbers that can happen. In practice far fewer are open: [measured](../benchmarks/phase-2d-baseline.md#processes) were at most 7 for two busy workers together, instead of 14. **Don't plan with that**: in an outage, all of them are wanted at once.
 - **More places need fewer connections for each place.** Within 97 connections: 11 workers with 4 places are 44 places, 7 with 8 are 56, 4 with 16 are 64. That only helps for steps that wait, because one worker has one core.
-- @@EXHAUST@@
+- **Too many workers lose nothing, but slow down.** [Measured](../benchmarks/phase-2d-baseline.md#too-many-workers-for-the-connections) with 25 connections for a need of 60: many refusals in the logs, every run ended. For longer and larger loads that isn't known yet.
 - **Above that:** raise `max_connections`. Every connection costs PostgreSQL memory, so 200 are reasonable, 1,000 aren't. A pool in front of PostgreSQL (PgBouncer) in the mode *transaction* doesn't fit the leadership, which needs a connection of its own. Not before a measurement asks for it.
 
 ## Processor
@@ -88,7 +88,7 @@ Its steps change the same row, one after the other. [Measured](../benchmarks/pha
 ## Waiting work
 
 - **Pending runs are only rows.** 5,000 of them cost nothing but the disk. The waiting time is their number divided by the runs that end in a second.
-- `ENGINE_MAX_ACTIVE_RUNS` protects memory and fairness. A worker remembers at most 50,000 steps. 1,000 active runs with more than 50 steps each exceed that, and then states have to be loaded again, which costs [@@LOADMS@@ for a run of 1,000 steps](../benchmarks/phase-2d-baseline.md#one-large-run).
+- `ENGINE_MAX_ACTIVE_RUNS` protects memory and fairness. A worker remembers at most 50,000 steps. 1,000 active runs with more than 50 steps each exceed that, and then states have to be loaded again, which costs [10 to 13 ms for a run of 1,000 steps](../benchmarks/phase-2d-baseline.md#one-large-run).
 - **The queue in Redis stays small by design**, and needs no planning.
 
 **Supported load** is a load at which the waiting work returns to 0 again and again. Proposed limit: **70 % of the measured throughput**, so 140 steps per second on a machine like this one with four workers.
