@@ -34,6 +34,14 @@ x-engine-environment: &engine-environment
   ENGINE_RECONCILE_SECONDS: ${ENGINE_RECONCILE_SECONDS:-30}
   ENGINE_REDELIVERY_SECONDS: ${ENGINE_REDELIVERY_SECONDS:-10}
 
+# Docker keeps everything by default, until the disk is full. 50 MB hold roughly 200,000 of our
+# lines for each container, and all containers of the usual start together stay below 400 MB.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 # One image with two roles. PostgreSQL holds the runs, and Redis only delivers the steps.
 x-engine: &engine
   image: ${COMPOSE_PROJECT_NAME}-engine
@@ -44,6 +52,7 @@ x-engine: &engine
   # Longer than ENGINE_SHUTDOWN_SECONDS and the 6 seconds that everything around it may take:
   # docs/architecture/graceful-shutdown.md
   stop_grace_period: 20s
+  logging: *logging
   depends_on:
     migrate:
       condition: service_completed_successfully
@@ -56,6 +65,7 @@ services:
   postgres:
     image: postgres:17.12-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?copy .env.example to .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
@@ -74,6 +84,7 @@ services:
   redis:
     image: redis:8.12.2-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?copy .env.example to .env}
     command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDISCLI_AUTH\""]
@@ -95,6 +106,7 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     command: ["alembic", "upgrade", "head"]
+    logging: *logging
     environment: *api-environment
     depends_on:
       postgres:
@@ -106,6 +118,7 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
+    logging: *logging
     environment: *api-environment
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -140,6 +153,7 @@ services:
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     restart: unless-stopped
+    logging: *logging
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

@@ -44,8 +44,10 @@ remove the old container by itself.
 | `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, each command to Redis as a whole, each readiness check and closing a connection. Default 2. |
 | `DATABASE_TIMEOUT_SECONDS` | Limit for one transaction of the API or the engine in PostgreSQL, including waiting for a lock. Default 10. |
 | `SHUTDOWN_TIMEOUT_SECONDS` | Time for open requests to finish. Default 10. |
+| `METRICS_PORT`, `METRICS_HOST` | Where a process outside Docker shows its numbers. No port: switched off. See [monitoring](monitoring.md). |
+| `PROMETHEUS_PORT` | Port of Prometheus on your machine, if you start it. See [monitoring](monitoring.md). |
 
-Compose doesn't pass on the last three, so containers use the defaults. If you change `WEB_PORT`, also
+Compose doesn't pass on the three limits in seconds and `METRICS_*`, so containers use the defaults. If you change `WEB_PORT`, also
 change `CORS_ORIGINS`. If you change `API_PORT`, also change `NEXT_PUBLIC_API_URL`.
 
 PostgreSQL reads its password only when its volume is first created. Changing `POSTGRES_PASSWORD` later
