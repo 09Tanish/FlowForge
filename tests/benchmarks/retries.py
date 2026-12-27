@@ -2,10 +2,10 @@
 
     uv run python tests/benchmarks/retries.py [SCENARIOS...]
 
-Scenarios: waiting, waking, cancelling, latency, storm. The nodes of nodes.py fail once, really. All
-other runs are copies of that one, with every row. In "latency" and "storm", the engine consists of
-real processes, which are started with --engine and also note how long each transaction took.
-docs/benchmarks/phase-2c2.md explains the results.
+Scenarios: waiting, waking, cancelling, latency, storm, long_storm, crowd. The nodes of nodes.py
+fail once, really. All other runs are copies of that one, with every row. In the last four, the
+engine consists of real processes, which are started with --engine and also note how long each
+transaction took. docs/benchmarks/phase-2c2.md and phase-2c5.md explain the results.
 """
 
 import asyncio
@@ -21,6 +21,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,7 @@ sys.path[:0] = [str(ROOT / "tests" / "integration"), str(ROOT / "tests" / "bench
 import engines  # noqa: E402
 import load  # noqa: E402
 from conftest import ENVIRONMENT, Stack  # noqa: E402
-from engines import Parts, Runs, chain, copy_run, workflow  # noqa: E402
+from engines import Parts, Runs, chain, copy_run, node, workflow  # noqa: E402
 from helpers import published, start  # noqa: E402
 from nodes import TYPES, Outside, call  # noqa: E402
 from redis.asyncio import Redis  # noqa: E402
@@ -101,8 +102,8 @@ async def times(action: Callable[[], Awaitable[Any]], number: int = 300) -> str:
 
 
 @asynccontextmanager
-async def parts_of_engine() -> AsyncIterator[Parts]:
-    settings = EngineSettings()
+async def parts_of_engine(**limits: int) -> AsyncIterator[Parts]:
+    settings = EngineSettings().model_copy(update=limits)
     database = create_engine(settings, "flowforge-orchestrator")
     parts = Parts(database, settings, {**BUILTIN_HANDLERS, **outside().handlers()})
     try:
@@ -116,13 +117,16 @@ def outside() -> Outside:
     return Outside(Path(os.environ["OUTSIDE_FILE"]))
 
 
-async def waiting_runs(runs: Runs, number: int, *, steps: int = 1) -> None:
+async def waiting_runs(runs: Runs, number: int, *, steps: int = 1, after: int = 0) -> None:
     """Runs whose steps have failed once and wait. A policy that allows a delay of a day."""
     policy = {"max_retries": 3, "initial_delay_seconds": 3600, "max_delay_seconds": 3600}
     names = [f"s{index:05}" for index in range(steps)]
+    later = [f"z{index}" for index in range(after)]
     body = workflow(
         *(call(name, "rate_limited", **policy) for name in names),
-        edges=[f"start {name}" for name in names],
+        *map(node, later),
+        edges=[f"start {name}" for name in names]
+        + [f"{a} {b}" for a, b in pairwise([names[0], *later])],
         limits={"deadline_seconds": 86_400},
     )
     run_id = await runs.submit(body)
@@ -203,7 +207,8 @@ async def waking(runs: Runs) -> None:
         await waiting_runs(runs, number, steps=steps)
         await runs.rows(LATER.format("now()"))
         await tidy(runs)
-        async with parts_of_engine() as parts:
+        # With the usual limit, only 1,000 runs would be woken.
+        async with parts_of_engine(engine_max_active_runs=10_000) as parts:
             watch.ms.clear()
             begun = time.perf_counter()
             while await parts.orchestrator.wake_due_steps():
@@ -316,9 +321,9 @@ async def latency(runs: Runs) -> None:
     print(f"latency: {shown(transactions['orchestrator, waking'])} ms for each waking", flush=True)
 
 
-async def storm(runs: Runs) -> None:
-    number = 10_000
-    await waiting_runs(runs, number)
+async def storm(runs: Runs, number: int = 10_000, after: int = 0) -> None:
+    name = "long storm" if after else "storm"
+    await waiting_runs(runs, number, after=after)
     processes = Processes(4)
     await processes.ready()
     redis = Redis(port=int(os.environ["REDIS_PORT"]), password=os.environ["REDIS_PASSWORD"])
@@ -359,19 +364,57 @@ async def storm(runs: Runs) -> None:
     await check(runs, number)
     ready = await after_due(runs, "s.ready_at")
     done = await after_due(runs, "a.finished_at")
-    print(f"storm: {number:,} runs, ready after {max(ready):.1f} s, ended after {max(done):.1f} s")
+    print(f"{name}: {number:,} runs, ready after {max(ready):.1f} s, tried by {max(done):.1f} s")
+    query = "SELECT extract(epoch FROM max(r.finished_at) - min(d.retry_at))::float "
+    query += "FROM benchmark_due d JOIN runs r ON r.id = d.run_id"
+    print(f"{name}: all of these runs ended after {(await runs.rows(query))[0][0]:.1f} s")
     print(
-        f"storm: at most {max(unread)} messages wait in Redis, usually {statistics.median(unread)}"
+        f"{name}: at most {max(unread)} messages wait in Redis, usually {statistics.median(unread)}"
     )
-    for name, ms in transactions.items():
+    for kind, ms in transactions.items():
         long = sum(value > 100 for value in ms)
         print(
-            f"storm: {len(ms):,} transactions ({name}): {shown(ms)} ms, {long} longer than 100 ms"
+            f"{name}: {len(ms):,} transactions ({kind}): {shown(ms)} ms, {long} longer than 100 ms"
         )
     query = "SELECT extract(epoch FROM finished_at - created_at)::float FROM runs "
     query += "WHERE id = ANY(:ids)"
     took = await load.seconds(runs, query, besides)
-    print(f"storm: {len(took)} small runs beside it took {shown(took, 2)} s", flush=True)
+    print(f"{name}: {len(took)} small runs beside it took {shown(took, 2)} s", flush=True)
+
+
+async def long_storm(runs: Runs) -> None:
+    """Each run has four more steps after its retry."""
+    await storm(runs, 3_000, after=4)
+
+
+async def crowd(runs: Runs) -> None:
+    """A thousand retries become due while 6,000 new runs wait to start."""
+    await waiting_runs(runs, 1_000)
+    new = (await start(runs.api, await published(runs.api, chain(1))))["id"]
+    await copy_run(runs, new, 5_999)
+    await due(runs, "now() + interval '8 seconds'")
+    outside().path.unlink()
+    processes = Processes(4)
+    busy = "SELECT count(*) FROM runs WHERE finished_at IS NULL"
+    while await runs.rows(busy) != [(0,)]:  # noqa: ASYNC110 - it is in the database
+        await asyncio.sleep(0.5)
+    await processes.stop()
+    await check(runs, 1_000)
+    print(f"crowd: a due retry has ended after {shown(await after_due(runs, 'a.finished_at'))} s")
+    query = "SELECT extract(epoch FROM max(finished_at) - min(started_at))::float FROM runs "
+    query += "WHERE id NOT IN (SELECT run_id FROM benchmark_due)"
+    ((took,),) = await runs.rows(query)
+    print(f"crowd: all new runs together: {took:.1f} s")
+    for name, condition in {"new run": "NOT IN", "retried run": "IN"}.items():
+        ended = f"id {condition} (SELECT run_id FROM benchmark_due)"  # noqa: S608
+        query = f"""
+            SELECT extract(epoch FROM max(pause))::float FROM (
+                SELECT finished_at - lag(finished_at) OVER (ORDER BY finished_at) AS pause
+                FROM runs WHERE {ended}
+            ) AS pauses
+        """  # noqa: S608
+        ((longest,),) = await runs.rows(query)
+        print(f"crowd: longest time without the end of a {name}: {longest:.1f} s", flush=True)
 
 
 def handler(path: Path) -> Callable[[Task], dict[str, Any]]:
@@ -394,7 +437,9 @@ def run_engine() -> None:
     asyncio.run(run_until_signal(settings, handlers))
 
 
-SCENARIOS = {f.__name__: f for f in (waiting, waking, cancelling, latency, storm)}
+SCENARIOS = {
+    f.__name__: f for f in (waiting, waking, cancelling, latency, storm, long_storm, crowd)
+}
 
 if __name__ == "__main__":
     for module in (engines, api_runs, api_workflows, storage):

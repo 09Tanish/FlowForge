@@ -59,7 +59,7 @@ The other worker had begun its steps after its last report, so `busy` is 4 and `
 | --- | --- | --- |
 | `orchestrator_active` | A process holds the [leadership](../architecture/dispatcher-ownership.md). Asked from PostgreSQL itself. | `false` for more than 10 seconds: no run starts and nothing is sent |
 | `runs` | Runs that haven't ended | `pending` grows: no orchestrator, or `ENGINE_MAX_ACTIVE_RUNS` is reached |
-| `runs.parked` | Those of the running runs that only [wait for a retry](../architecture/retry-scheduling.md#parked-runs). They don't count for `ENGINE_MAX_ACTIVE_RUNS`. | |
+| `runs.parked` | Those of the running runs that only [wait for a retry](../architecture/retry-scheduling.md#parked-runs). They don't count for `ENGINE_MAX_ACTIVE_RUNS`. | Stays high although the times have passed: they wait for [places](../architecture/retry-scheduling.md#places) |
 | `steps.waiting` | Ready, but not claimed yet. They wait in PostgreSQL, and at most a few of them in Redis. | It grows: there are too few workers |
 | `steps.oldest_waiting_seconds` | Since when the oldest of them has been ready, or `null` | Long, while workers have free places: see [below](#waiting-steps-and-free-places) |
 | `steps.waiting_for_retry` | Failed, and tried again later. They aren't part of `steps.waiting`. Always 0 while [retries are switched off](../architecture/phase-2c-readiness.md#the-switch). | Growing: a service that many workflows use is away |

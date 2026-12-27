@@ -132,6 +132,8 @@ jobs:
         run: uv run pytest tests/integration/test_engine_contention.py -v
       - name: Retries and deadlines
         run: uv run pytest tests/integration/test_engine_retries.py -v
+      - name: Many due retries beside new runs
+        run: uv run pytest tests/integration/test_engine_fairness.py -v
       - name: Kill and restart the containers
         run: uv run pytest tests/integration/test_engine_container.py -v
       - name: Demonstrations

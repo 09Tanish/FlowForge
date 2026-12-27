@@ -109,7 +109,7 @@ Nothing grows with the amount of work, only with the number of workers.
 | Messages in the memory of a worker | Its free places | At most 4 |
 | Threads of handlers, also abandoned ones | Its places | 4 |
 | Steps waiting in Redis | `ENGINE_DISPATCH_BACKLOG` | 20 |
-| Runs in progress. Those that [only wait](retry-scheduling.md#parked-runs) for a retry don't count, and become more than the limit if many are woken at once. | `ENGINE_MAX_ACTIVE_RUNS` | 1,000 |
+| Runs in progress. Those that [only wait](retry-scheduling.md#parked-runs) for a retry don't count, and need [a place](retry-scheduling.md#places) when it is due. | `ENGINE_MAX_ACTIVE_RUNS` | 1,000 |
 | Connections to PostgreSQL, for each worker | `ENGINE_DATABASE_POOL_SIZE` | 7: one for each place, and one each to claim, to renew and to report |
 | Connections of the orchestrator | Fixed | 4: starting and waking, recovery and queueing for busy runs, the dispatcher, the leadership |
 | Connections of the API | `DATABASE_POOL_SIZE` | 15 |

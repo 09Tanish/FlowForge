@@ -4,7 +4,7 @@ Ready steps wait in PostgreSQL, which has room and knows all of them. Only a few
 
 | Limit | Where | Default |
 | --- | --- | --- |
-| Runs in progress | Orchestrator, `ENGINE_MAX_ACTIVE_RUNS`. New runs stay `pending` until one has ended. | 1,000 |
+| Runs in progress | Orchestrator, `ENGINE_MAX_ACTIVE_RUNS`. New runs stay `pending` until one has ended, and due retries of [parked](retry-scheduling.md#places) ones `waiting`. | 1,000 |
 | Steps at the same time | Each worker, `ENGINE_CONCURRENCY` | 4 |
 | Messages in the memory of a worker | Never more than its free places | 4 |
 | Steps that wait in Redis | Dispatcher, `ENGINE_DISPATCH_BACKLOG` | 20 |

@@ -46,8 +46,8 @@
 - **A page of failures is slow if it has many different, very large workflows**, because the names of the steps are only in the workflow: half a second with 20 different ones of 10,000
   steps each. See the [measurement](benchmarks/phase-2c3.md#names-of-steps).
 - **Undoing migration `0006` refuses if there are reviews**, because it would delete them. The release before it works with these tables as they are.
-- **After an outage of FlowForge, all retries that became due start together, and new runs wait for them.** See the
-  [measurement](benchmarks/phase-2c2.md#ten-thousand-retries-at-the-same-moment). It can only happen with the switch open.
+- **After an outage of FlowForge, due retries wait for [places](architecture/retry-scheduling.md#places)** if more than 1,000 runs are active. The interface shows "waiting" with a time that has
+  passed, and doesn't say why. It can only happen with the switch open.
 - **A retry can repeat an effect outside FlowForge** if a node wrongly says that nothing has happened. A stable
   [operation](architecture/retry-policy.md#four-identities) is given to each node, but only the service can recognise a repetition.
 - **Undoing migration `0002` deletes all workflows and runs.** Make a backup first.

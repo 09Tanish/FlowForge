@@ -61,9 +61,21 @@ MAX_WOKEN_TOGETHER = 100
 # With now(), which stays the same during the query, PostgreSQL can use the index. A run whose
 # deadline has come is left out, because it is about to end.
 DUE = text("""
-    SELECT run_id FROM steps
+    SELECT run_id, (SELECT parked FROM runs WHERE id = run_id) AS parked FROM steps
     WHERE state = 'waiting' AND retry_at <= now() AND run_id <> ALL(CAST(:others AS uuid[]))
         AND (SELECT deadline_at IS NULL OR deadline_at > now() FROM runs WHERE id = run_id)
+    ORDER BY retry_at LIMIT :limit
+""")
+# The same, only in runs that are active anyway. There are few of them, so PostgreSQL compares all
+# that is due with a list of these.
+DUE_IN_ACTIVE = text("""
+    WITH active AS MATERIALIZED (
+        SELECT id FROM runs WHERE state = 'running' AND NOT parked
+            AND (deadline_at IS NULL OR deadline_at > now())
+    )
+    SELECT run_id FROM steps
+    WHERE state = 'waiting' AND retry_at <= now() AND run_id <> ALL(CAST(:others AS uuid[]))
+        AND run_id IN (SELECT id FROM active)
     ORDER BY retry_at LIMIT :limit
 """)
 # Runs with the wrong flag. Only steps that wait, are ready or are in progress matter, and each of
@@ -102,6 +114,9 @@ class Orchestrator:
         # value: whether it has had a turn already, which wasn't long enough.
         self._overdue: dict[UUID, bool] = {}
         self._cannot_expire: set[UUID] = set()
+        # How many more places parked runs got than new ones, since both have been waiting for some.
+        self._parked_ahead = 0
+        self._look_in_active_at = 0.0
 
     async def work(self) -> bool:
         """Do one piece of each kind, so that none of them has to wait for the others."""
@@ -215,25 +230,59 @@ class Orchestrator:
             self.storage.monitor.report(Happened.RUN_EXPIRED, about={"run_id": run_id})
 
     async def wake_due_steps(self) -> bool:
-        """Make the steps ready whose next attempt is due, in all runs that nobody uses now."""
+        """Make the steps ready whose next attempt is due, in all runs that nobody uses now.
+
+        A parked run becomes active by this, so it needs a place like a new one.
+        """
         others = [*self._overdue, *self.storage.aside]
         async with self.storage.transaction() as session:
             values = {"others": others, "limit": MAX_WOKEN_TOGETHER}
-            found = (await session.scalars(DUE, values)).all()
+            due = (await session.execute(DUE, values)).all()
+            if not due:
+                self._parked_ahead = 0
+                return False
+            found = {run_id for run_id, parked in due if not parked}
+            parked = list(dict.fromkeys(run_id for run_id, parked in due if parked))
+            places, is_shared = await self._places_for_parked(session) if parked else (0, False)
+            if not is_shared:
+                self._parked_ahead = 0
+            found.update(parked[:places])
+            if len(parked) > places and monotonic() >= self._look_in_active_at:
+                # Behind those that have to wait may be some that don't.
+                self._look_in_active_at = monotonic() + self.storage.settings.engine_poll_seconds
+                found.update(await session.scalars(DUE_IN_ACTIVE, values))
             if not found:
                 return False
             # Several runs, but it never waits for one. So nobody can wait for it in a circle.
-            lock = select(Run.id).where(Run.id.in_(set(found))).with_for_update(skip_locked=True)
+            lock = select(Run.id).where(Run.id.in_(found)).with_for_update(skip_locked=True)
             free = (await session.scalars(lock)).all()
             woken = await wake_runs(session, free, MAX_WOKEN_TOGETHER)
+        if is_shared:
+            self._parked_ahead += len({run_id for run_id, _ in woken}.intersection(parked))
         for run_id in found:
             if run_id not in free:
                 self._overdue.setdefault(run_id, False)
         self._report_woken(woken)
-        return len(found) == MAX_WOKEN_TOGETHER
+        return len(due) == MAX_WOKEN_TOGETHER and len(parked) <= places
+
+    async def _places_for_parked(self, session: AsyncSession) -> tuple[int, bool]:
+        """How many parked runs may become active now. While new ones wait, each kind gets half.
+
+        New runs start one at a time, so what they haven't used yet is left for them.
+        """
+        most = self.storage.settings.engine_max_active_runs
+        active = select(Run.id).where(Run.state == RunState.RUNNING, ~Run.parked).limit(most)
+        is_new = (Run.state == RunState.PENDING, Run.id.not_in(self.storage.aside))
+        number = select(func.count()).select_from(active.subquery()).scalar_subquery()
+        used, is_shared = (await session.execute(select(number, exists().where(*is_new)))).one()
+        places = most - used
+        if is_shared:
+            places = max(0, min(places, (places - self._parked_ahead) // 2))
+        return places, is_shared
 
     def _report_woken(self, woken: Sequence[tuple[UUID, StepRetryDue]]) -> None:
         if woken:
+            self.storage.has_retries = True
             self.storage.dispatch.set()
         for run_id, step in woken:
             about = {"run_id": run_id, "node_id": step.node, "attempt": step.attempt}
@@ -289,6 +338,7 @@ class Orchestrator:
                 saved = await load_locked_run(session, run.id)
                 _, saved = await save_event(session, plan, saved, StartRun())
             self.storage.keep_when_committed(session, saved)
+        self._parked_ahead -= 1
         self.storage.dispatch.set()
         logger.info("Run started", extra={"run_id": run.id})
         return True
