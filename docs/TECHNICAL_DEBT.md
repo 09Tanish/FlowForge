@@ -9,6 +9,44 @@ to F-14 are in the
 [defect register](https://github.com/09Tanish/FlowForge/blob/b5335dd6af887a01ea56242656fded77b99c9a38/docs/reviews/phase-0-defect-register.md)
 on the audit branch.
 
+## What has to be done when
+
+**Proposed on 2026-12-27** with [decision 0013](decisions/0013-observability-and-reliability.md), and waits for the owner. The order changes nothing about the findings: **all of them stay open.**
+
+| Before | Finding | Why then |
+| --- | --- | --- |
+| **2D is accepted** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. Milestone 2D.3. |
+| **2D is accepted** | Throughput of one large run | A **decision with numbers**, not surely a correction: P2-9 asks for it. Milestone 2D.3. |
+| **2D is accepted** | The limit of connections isn't checked | Limits are the subject of 2D.4 |
+| **2D is accepted** | No history of operations, counters disappear with their process | Milestone 2D.1 |
+| **2D is accepted** | F-10, first readiness check takes 4 seconds | Monitoring relies on this check. Small. |
+| **2D is accepted** | The output of the containers has no limit, and Redis none for its memory. Found on 2026-12-27 in `docker-compose.yml`. | Tests of 8 hours can fill a disk |
+| **The switch for retries is opened** | Backup isn't automated and was only rehearsed | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
+| **2E** | F-12, first half: `tests/e2e` isn't linted | Cheap, and 2E adds such tests |
+| **2E** | A run that can't be read is tried every minute, visible only in the log | Schedules would create many of them unnoticed. The new timeline can show it. |
+| **Several people use it** | Policy for retention, sensitive data and credentials | The owner's condition since decision 0007. **Credentials are needed even earlier, with the first connector of Phase 4.** |
+| **Several people use it** | No sign-in, `/docs` is public, large requests aren't limited, weak passwords are accepted, nobody knows who confirmed something | All need Phase 5. Until then every port stays on `127.0.0.1`. |
+| **Several people use it** | F-11, unusual status becomes 500 | Harmless, but misleads others who use the API |
+| **Several people use it** | `main` isn't protected | A setting for the owner, possible at any time |
+| **Production** | **F-16, vulnerabilities in the images**, one of them critical | None in our dependencies, and nothing is reachable from outside. The list is from 2026-12-22 and has to be made again. |
+| **Production** | F-12, second half: dependencies aren't audited. Actions are pinned by tag. | Supply chain |
+| **Production** | Handlers can't be stopped, foreign code isn't isolated | Before the connectors of Phase 4, so earlier than production |
+| **Production** | Windows never tried, no review by another person | The review is worth more the earlier it comes |
+
+Deferred, each with its reason:
+
+| Finding | Why it can wait |
+| --- | --- |
+| F-14, `AGENTS.md` appears during development | Disturbs nobody but the developer, isn't tracked |
+| The core copies the state for each event | 0.1 ms for 10,000 steps. The lock on the run limits long before. |
+| One worker reaches only about 110 to 120 steps per second | More workers help, until the [machine is full](architecture/capacity-planning.md#what-limits-first) |
+| All types of nodes share one stream | Matters only with groups of workers that differ for good |
+| Runs with several steps after a storm of retries | Decided in [0012](decisions/0012-fairness-after-an-outage.md): not before Phase 5 |
+| Names in the list of failures, 0.8 s for recovering 10,000 steps, `/operations` beside 100,000 steps | Measured, rare, nobody else waits. The metrics of 2D don't use that query. |
+| `Retry-After`, entering a result by hand, which outputs a node wanted to send | Belong to the connectors of Phase 4 |
+| Deleting a chain of runs as a whole | Part of the policy for retention |
+| API types copied by hand, `"schema_version": true`, late result logged as an error | No wrong result |
+
 ## Needed at a fixed point
 
 | ID | Severity | Finding | Correct before |
