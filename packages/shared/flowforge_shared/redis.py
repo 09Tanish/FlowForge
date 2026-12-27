@@ -10,8 +10,10 @@ from redis.asyncio import BlockingConnectionPool, Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from flowforge_shared import metrics
 from flowforge_shared.config import Password, Port, Settings
 
 
@@ -42,11 +44,20 @@ class BoundedRedis(Redis):
 
 @asynccontextmanager
 async def bounded(seconds: float) -> AsyncIterator[None]:
+    """Limit whatever is done with Redis, and note whether Redis answered."""
     try:
         async with asyncio.timeout(seconds):
             yield
     except TimeoutError as error:
+        metrics.dependency("redis", works=False)
         raise RedisTimeoutError("Redis took too long") from error
+    except (RedisConnectionError, RedisTimeoutError):
+        metrics.dependency("redis", works=False)
+        raise
+    except ResponseError:  # An answer too. Other errors, or being cancelled, say nothing.
+        metrics.dependency("redis", works=True)
+        raise
+    metrics.dependency("redis", works=True)
 
 
 def create_redis(

@@ -10,6 +10,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from flowforge_shared import metrics
 from flowforge_shared.redis import (
     BoundedRedis,
     RedisSettings,
@@ -175,3 +176,35 @@ async def test_waiting_for_a_connection_is_limited_too(server: Server) -> None:
 def test_a_refused_command_is_not_an_outage() -> None:
     assert not is_redis_unavailable(ResponseError("WRONGTYPE"))
     assert not is_redis_unavailable(TimeoutError())  # That of PostgreSQL.
+
+
+async def test_every_use_says_whether_redis_answered(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said: list[bool] = []
+    monkeypatch.setattr(metrics, "dependency", lambda _, *, works: said.append(works))
+
+    async def refuse(data: bytes) -> bytes:
+        return b"-ERR no\r\n" if b"$3\r\nSET\r\n" in data else answer_politely(data)
+
+    server.answer = refuse
+    async with client(server.port) as redis:
+        await ping_redis(redis)
+        with pytest.raises(ResponseError):
+            await redis.set("key", "value")
+        async with bounded(LIMIT), redis.pipeline(False) as pipeline:
+            pipeline.set("other", "value")
+            await pipeline.execute(raise_on_error=False)
+        assert said == [True, True, True], "a refusal is an answer"
+        server.answer = None
+        cancelled = asyncio.create_task(ping_redis(redis))
+        await asyncio.sleep(0.05)
+        cancelled.cancel()
+        await asyncio.gather(cancelled, return_exceptions=True)
+        assert len(said) == 3, "who gives up doesn't know"
+        with pytest.raises(RedisTimeoutError):
+            await ping_redis(redis)
+    async with client(1) as redis:
+        with pytest.raises(RedisConnectionError):
+            await ping_redis(redis)
+    assert said[3:] == [False, False]

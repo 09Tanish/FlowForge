@@ -6,9 +6,11 @@ harmless, and consumer-groups.md explains the commands.
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
+from time import monotonic, time
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +18,7 @@ from redis.exceptions import ResponseError
 
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.messages import Problem, StepMessage, UnreadableMessageError
+from flowforge_engine.monitoring import FAILED, Monitor, cause_of
 from flowforge_shared.redis import bounded, create_redis
 
 logger = logging.getLogger(__name__)
@@ -38,6 +41,7 @@ class Delivery:
     id: str
     message: StepMessage | None
     problem: Problem | None = None
+    received_at: float = 0.0  # By the monotonic clock.
 
 
 class TaskStream:
@@ -81,10 +85,14 @@ class TaskStream:
         If this raises, any of them may have been added. The stream is never created here, because
         that would hide the loss of everything that was sent before.
         """
-        async with bounded(self._client.limit_seconds), self._client.pipeline(False) as pipeline:
-            for message in messages:
-                pipeline.xadd(self.name, message.encode(), nomkstream=True)  # type: ignore[arg-type]
-            replies = await pipeline.execute(raise_on_error=False)
+        with _timed("send"):
+            async with (
+                bounded(self._client.limit_seconds),
+                self._client.pipeline(False) as pipeline,
+            ):
+                for message in messages:
+                    pipeline.xadd(self.name, message.encode(), nomkstream=True)  # type: ignore[arg-type]
+                replies = await pipeline.execute(raise_on_error=False)
         if errors := [reply for reply in replies if isinstance(reply, Exception)]:
             logger.error("Redis refused messages", exc_info=errors[0])
         if None in replies:
@@ -136,20 +144,28 @@ class TaskStream:
                 block=int(READ_SECONDS * 1000),
                 claim_min_idle_time=self._reclaim_ms,
             )
-        except ResponseError as error:
-            if not str(error).startswith("NOGROUP"):
+        except Exception as error:
+            cause = cause_of(error)
+            Monitor.count(FAILED, step="read", reason=cause)
+            if cause != "missing":
                 raise
             self.is_open.clear()  # The dispatcher creates it again, and knows what was lost.
             return []
         self.is_open.set()
-        return [_decode(id_, fields) for _, entries in reply for id_, fields, *_ in entries]
+        received_at = monotonic()
+        if Monitor.is_measuring():
+            _measure(reply)
+        return [
+            _decode(id_, fields, received_at) for _, entries in reply for id_, fields, *_ in entries
+        ]
 
     async def acknowledge(self, delivery: Delivery) -> int:
         """Remove a message, and return how many are left."""
-        async with bounded(self._client.limit_seconds), self._client.pipeline() as pipeline:
-            pipeline.xackdel(self.name, GROUP, delivery.id)
-            pipeline.xlen(self.name)
-            _, left = await pipeline.execute()
+        with _timed("acknowledge"):
+            async with bounded(self._client.limit_seconds), self._client.pipeline() as pipeline:
+                pipeline.xackdel(self.name, GROUP, delivery.id)
+                pipeline.xlen(self.name)
+                _, left = await pipeline.execute()
         return int(left)
 
     async def leave(self) -> None:
@@ -167,8 +183,37 @@ class TaskStream:
         await asyncio.gather(self._client.aclose(), self._reader.aclose())
 
 
-def _decode(id_: str, fields: dict[str, str] | None) -> Delivery:
+@contextmanager
+def _timed(command: str) -> Iterator[None]:
+    started = monotonic()
     try:
-        return Delivery(id_, StepMessage.decode(fields or {}))
+        yield
+    finally:
+        seconds = monotonic() - started
+        Monitor.observe("flowforge_redis_command_seconds", seconds, command=command)
+
+
+def _measure(reply: Any) -> None:
+    """Redis says of each message for how long another consumer had it, and how often.
+
+    Both are 0 for a new one. A worker that stops gives its messages back, and then only the number
+    may be 0: that is neither a new message nor one that somebody lost.
+    """
+    now = time()
+    for _, entries in reply:
+        for entry in entries:
+            match entry:
+                case (str(id_), _, 0, 0):
+                    # The ID is the time by the clock of Redis, which may differ from this one.
+                    sent_at = int(id_.partition("-")[0]) / 1000
+                    seconds = now - sent_at
+                    Monitor.observe("flowforge_step_phase_seconds", seconds, phase="delivery")
+                case (_, _, _, int(times)) if times:
+                    Monitor.count("flowforge_messages_reclaimed_total")
+
+
+def _decode(id_: str, fields: dict[str, str] | None, received_at: float) -> Delivery:
+    try:
+        return Delivery(id_, StepMessage.decode(fields or {}), received_at=received_at)
     except UnreadableMessageError as error:
-        return Delivery(id_, None, error.problem)
+        return Delivery(id_, None, error.problem, received_at)
