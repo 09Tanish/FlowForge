@@ -1,0 +1,101 @@
+# Phase 2D.1: verification
+
+Date: 2026-12-27. Milestone 2D.1 of [decision 0013](../decisions/0013-observability-and-reliability.md): metrics. Reviewed: `8966341..33efc24`, then what was merged up to `7079d17`. The corrections of this
+review are on top of that.
+
+> **Not ready for acceptance yet.** The code holds, and the serious findings are corrected. Still missing: the measured [cost](#not-checked), which is a condition of the milestone (at most 5 %), a decision
+> about M-5 and M-6, and one failure of an existing test that [isn't explained](#one-failure-without-an-explanation).
+
+> **Limit on independence.** The reviewer wrote none of the code, but is the same AI as its authors. No other person has reviewed it.
+
+## In short
+
+| | |
+| --- | --- |
+| **Most serious** | M-1: whoever reached the port could stop the work of a process. M-2: a standby reported an outage of PostgreSQL for ever. Both corrected. |
+| **Corrected here** | M-1 to M-4, with tests |
+| **Open** | M-5 to M-13. None loses or changes a run. |
+| **Without `METRICS_PORT`** | The API contract is byte for byte the same. One query has one more column: M-10. |
+
+## Findings
+
+Severity: **high** harms the work or makes an alert useless, **medium** is a number that is wrong in a realistic case, **low** is everything else. Lines are those of this branch.
+
+| | Severity | Finding | Where | Status |
+| --- | --- | --- | --- | --- |
+| **M-1** | High | **The port had threads without a limit.** 1,500 connections that never finish their request, and send a byte every 3 seconds, took all 1,024 files of the process: 1,019 threads, a full core, and `Too many open files` for every new connection of the real work. The limit of 5 seconds counts from the last byte, so it didn't help. | `metrics.py`, `_serve` | Corrected, `48cce59`: 50 readers at most, others are hung up on. The same attack: 52 threads, no CPU, new connections work. |
+| **M-2** | High | **A standby showed an old outage for ever.** An active orchestrator that lost PostgreSQL while it was busy, and then became a standby, kept `flowforge_dependency_up{dependency="postgres"} 0`, also 20 seconds after everything worked again. A standby doesn't use the pool, so nothing ever corrected it. Seen in 2 of 2 tries. | `database.py`, `OwnConnection` | Corrected, `39be98f`. The lead had corrected it at the same time in `db6ff21`: see M-3. |
+| **M-3** | Medium | The correction in `db6ff21` also took the closing of a connection for an answer. Closing one that is dead succeeds at once. So in the middle of an outage it showed 1, and counted an outage as ended. | `database.py`, `_as_os_error` | Corrected, `054c44f` |
+| **M-4** | Medium | **Being slow or busy was reported as an outage**, in two cases: PostgreSQL ends a statement after `statement_timeout` (57014), as it does with a slow snapshot, and a transaction that only waited for a free connection. | `database.py`, `transaction` and `_notice` | Corrected, `2737891`. What remains is [below](#a-time-limit-isnt-an-outage). |
+| **M-5** | Medium | **Cancelling starts work in the background without a limit.** Each cancelled run asks PostgreSQL for the types of its steps, on the pool of the API or the orchestrator, for 2 seconds at most including the wait for a connection. With 150 cancellations at once of runs with 900 steps, 18 of these waited at the same time. In 2 of 5 tries, 3,600 to 4,500 steps were counted as `other` instead of their type. Outages that didn't exist were counted in 2 of 2 tries before the correction of M-4, and in 1 of 3 after it. | `runs.py:827` | **Open.** Proposal: one at a time in each process, and the 2 seconds without the wait. |
+| **M-6** | Medium | **Two numbers can be old without saying so.** Sizes of tables and `flowforge_failures_open` are asked every 5 minutes. If that fails, the old value stays, and `flowforge_snapshot_age_seconds` doesn't notice. Shown with a failing query: the value remained, the age was 0.002 s. `metrics.md` promises the opposite in rule 6. After one failure the next try is 5 minutes later. | `snapshot.py:162` | **Open.** Proposal: remove the value when its query fails. |
+| **M-7** | Low | A commit whose answer is lost counts as `failed`, and its events aren't counted, although PostgreSQL has saved them. Shown by losing the answer: one row saved, nothing counted. The step or run is right, the metric misses it, also without a crash of the process. The documents only name the crash. | `metrics.py`, `Unit` | **Open**, only the documents. Counting it would risk counting twice. |
+| **M-8** | Low | The snapshot borrows one of three connections of the orchestrator, for up to a second for each query. Decision 0013 says that it *never* delays the real work. With a snapshot that held a connection nearly all the time, none of 1,724 checkouts took over 0.1 s, so this is about the word and not about a problem seen. | `snapshot.py`, `_ask` | **Open.** Proposal: say "hardly ever". |
+| **M-9** | Low | Ending the port takes up to a second (0.2 to 0.5 measured) after everything else has ended. The sums in `graceful-shutdown.md` (16 and 12.6 seconds) and the "6 seconds" in `docker-compose.yml` don't have it. 17 is still below 20. | `metrics.py:500` | **Open**, only the documents |
+| **M-10** | Low | The search of the dispatcher has one more column, `waited`, also without `METRICS_PORT`. The contract allows cheap exceptions, but the rule "every call returns at once" doesn't mention it. | `dispatcher.py:42` | **Open.** Accept, and say so in `metrics.md`. |
+| **M-11** | Low | The time of `dispatch` is too long by the wait for a connection, because the clock is read before it. | `dispatcher.py:189` | **Open.** Read from the code, not measured. |
+| **M-12** | Low | The lock on a run is measured only where somebody queues for it. The usual ways of `wake`, `start` and `expire` skip runs in use, so they never appear, and neither does the time for which they hold the lock. `failed` transactions include claims that were refused on purpose, so "`failed` grows" isn't an alarm by itself. | `metrics.py`, `locking` | **Open**, only the documents |
+| **M-13** | Low | The status says that every job of the CI ran locally, and links to `docs/benchmarks/phase-2d1.md`. That file doesn't exist in this branch, and this review found no record of the jobs. `orchestrator.py:434` builds the type of a node by hand, although `node_type` in `runs.py` does the same. | `PROJECT_STATUS.md` | **Open** |
+
+Known already, and confirmed: `flowforge_worker_ends_total` for `stopped` and `stuck` is almost never seen. An idle worker showed it for 0.04 seconds before its port closed. It is in [`TECHNICAL_DEBT.md`](../TECHNICAL_DEBT.md).
+
+### A time limit isn't an outage
+
+The question was whether it is acceptable that a full pool looks like an outage. **It isn't necessary, and a small correction existed.** If the time ends before the first statement, the transaction has only
+waited in this process and says nothing. Those who have the connections know whether PostgreSQL answers. A connection that can't be made has a limit of its own, which still counts.
+
+What remains can't be told apart: a **statement** that reaches the limit may wait for a long lock or for a server that is gone. It counts as an outage until the next transaction. The check of `/ready` also
+still says so with a full pool, as its answer does. An alert has to wait, as the catalogue plans it.
+
+## How to reproduce
+
+| | How |
+| --- | --- |
+| M-1 | `test_slow_readers_do_not_use_up_the_process`. The attack itself: 1,500 threads that each send `GET /met`, then a byte every 3 seconds, to a process with a limit of 1,024 files. |
+| M-2, M-3 | `test_the_leadership_notices_an_outage_too`. With processes: two orchestrators, the active one behind a `Gate`. Submit 60 runs, close the gate, wait for the other one to lead, open the gate. |
+| M-4 | `test_being_slow_or_busy_is_no_outage` |
+| M-5 | 150 runs of `fan_out(900)`, then all `POST /runs/{id}/cancel` at once. Compare `flowforge_steps_finished_total{node_type="other"}` with 0. |
+| M-6 | Set `snapshot.FAILURES` to `SELECT 1/0 AS failures_open` after the first snapshot, with `RARE_SECONDS` and `INTERVAL_SECONDS` at 0.05 |
+| M-7 | `gate.mute()` as the last thing in a transaction, then look into the table |
+
+With `database.py` from before the corrections, both of its new tests fail.
+
+## What was checked and held
+
+| Question | How | Result |
+| --- | --- | --- |
+| API contract | `openapi()` of `8966341` and of this branch compared | The same 63,473 bytes |
+| Format of messages, migrations, core, web interface, workflows of the CI | Difference of the files | No change |
+| `API_RETRIES_ENABLED` | Search | `false` by default. `true` only in tests, demonstrations, benchmarks and one job of the CI, all from before. |
+| Counted after the commit, not on rollback, not in a savepoint too early | Code of the hook, existing tests | Holds. The actions run after the session is closed, so outside of every lock. |
+| Statements inside a lock | Code | None added. Three existing ones return one or two values more, only with metrics. |
+| Unit of one task in another | Code: the only task started after a commit begins after the unit has ended | Holds |
+| Labels | Code of every caller | Only values from lists. Errors of measuring are logged with their type and place, without the value. |
+| Other methods, long lines, 200 headers, bytes that aren't HTTP, foreign `Host` | Program | 501, 414, 431, 400. No version of Python, nothing about the process. A foreign `Host` is answered, so a web page could read the numbers of a developer's machine by DNS rebinding. Accepted: there is nothing secret in them. |
+| Port in use, bound address | Code and existing tests | The process goes on without metrics. `127.0.0.1` by default. |
+| Garbage collection | Code | Only notes the time, so it can't wait for a lock that it holds itself |
+| Dependencies | `uv.lock`, metadata of the package | Only `prometheus-client` 0.27.0, without dependencies, Apache-2.0 and BSD-2-Clause |
+| Image of Prometheus | Compose file | Pinned to `v3.17.0`, by tag, as all other images |
+| Limits for logs of containers | O-11 | Approved for 2D.1, so no scope beyond it |
+
+## Tests
+
+| | Result |
+| --- | --- |
+| Unit tests, Ruff, mypy | PASS. 1,114 tests. |
+| `test_metrics_*` except the catalogue, and `test_distributed_leadership.py`, with all corrections | PASS, 46 |
+| `test_metrics_catalogue.py` | **Failed in 4 of 4 runs at `33efc24`**: it expected a pool of 5 in the API, which is 15, and a lock of `wake` that never occurs. Corrected in `1936826`. Then PASS, 3 of 3. |
+| All other integration tests | NOT RUN by this review |
+
+### One failure without an explanation
+
+`test_redis_restarts_while_steps_are_sent`, which is older than this milestone and runs without metrics, **failed once**, in a run of four files. Its message wasn't kept. Alone it passed 14 of 14 times with
+this branch and 4 of 4 with `8966341`, and it passed in two other runs of the whole file. Nothing in the changes explains it, and nothing proves that they aren't the reason.
+
+## Not checked
+
+- **The cost.** No benchmark was run, and no result was in the branch. "At most 5 %" is unproven here.
+- The complete suite of integration tests, the end-to-end tests, and the start with `docker-compose.monitoring.yml`.
+- Long operation, memory over hours, several machines, clocks that differ.
+- The plans of the snapshot's queries with very many rows.
+- The code of the new benchmarks was only skimmed.
