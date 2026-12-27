@@ -62,4 +62,4 @@ On a Linux machine, commit `8966341` with these files added:
 | Redis delivery and recovery | 49 passed |
 | Distributed workers, and stopping them | 92 and 33 passed |
 | Demonstrations | Passed |
-| **Docker build and end-to-end tests, and those of recovery runs** | **Not tested yet: the disk of that machine was full** |
+| Docker build and end-to-end tests, and those of recovery runs | 23 and 5 passed |
