@@ -485,7 +485,11 @@ async def send(
 
 
 def measure_endpoint(write: Callable[..., None], *, tiny: bool) -> None:
-    """How long an answer takes when every possible series exists. Nothing else happens."""
+    """How long an answer takes with every combination of labels. Nothing else happens.
+
+    Many of them can't occur, such as each method for each route. The real maximum is in
+    docs/architecture/metrics-catalogue.md.
+    """
     from flowforge_api.main import API_V1_PREFIX, create_app  # noqa: PLC0415
     from flowforge_shared.metrics import Metrics  # noqa: PLC0415
 

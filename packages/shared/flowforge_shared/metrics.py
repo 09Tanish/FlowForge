@@ -50,6 +50,9 @@ MAX_READERS = 50
 REQUEST_SECONDS = 5  # A reader that stops in the middle of its request is cut off.
 # So many combinations of labels start at 0, so that their first event is an increase too.
 MAX_STARTING_AT_ZERO = 12
+# So many durations are entered together. One at a time, each costs several times as much, because
+# the real work in between has pushed the library out of the caches of the processor.
+DURATIONS_AT_ONCE = 250
 
 Value = float | Mapping[str, float]  # One number, or one for each value of the only label.
 Source = Callable[[], Value]
@@ -82,6 +85,7 @@ class Metrics:
             for name, metric in self.metrics.items()
         }
         self.registry: CollectorRegistry = CollectorRegistry()
+        self.registry.register(_Durations(self))  # The first one, so before all histograms.
         self._families: dict[str, Any] = {}
         self._children: dict[tuple[object, ...], Any] = {}
         for name, metric in self.metrics.items():
@@ -94,6 +98,7 @@ class Metrics:
             self._families[name] = kinds[metric.kind](name, metric.help, **about)
             self._start_at_zero(metric)
         self.sources: dict[str, list[Source]] = {}
+        self.durations: deque[tuple[str, float, dict[str, str]]] = deque()
         self.snapshot: dict[str, Value] = {}
         self.leading_since: float | None = None
         self.is_leading: Callable[[], bool] = lambda: False
@@ -158,6 +163,19 @@ class Metrics:
             lasted.observe(monotonic() - since)
         up.set(works)
 
+    def enter_durations(self) -> None:
+        """From any thread. Nothing is lost or entered twice, because a deque allows that."""
+        while self.durations:
+            try:
+                name, value, labels = self.durations.popleft()
+            except IndexError:  # Another thread was faster.
+                return
+            try:
+                if child := self.child(name, labels):
+                    child.observe(max(0.0, value))
+            except Exception as error:
+                self.complain(name if name in _NAMES else "observe", error)
+
     def text(self) -> bytes:
         from prometheus_client import generate_latest  # noqa: PLC0415
 
@@ -166,6 +184,20 @@ class Metrics:
 
 _NAMES = {metric.name for metric in CATALOGUE}
 _active: Metrics | None = None
+
+
+class _Durations:
+    """Has nothing to show. It enters what is still waiting whenever somebody reads the numbers."""
+
+    def __init__(self, metrics: Metrics) -> None:
+        self._metrics = metrics
+
+    def describe(self) -> list[Family]:
+        return []
+
+    def collect(self) -> list[Family]:
+        self._metrics.enter_durations()
+        return []
 
 
 class _Readings:
@@ -287,15 +319,13 @@ def count(name: str, number: float = 1, **labels: str) -> None:
 def observe(name: str, value: float, **labels: str) -> None:
     """Add a duration in seconds. Clocks of two machines may differ, so nothing is below 0.
 
-    Every statement does this, so it is as harmless as the others, but without their wrapper.
+    Every statement does this, so it is only noted here, and entered later with others.
     """
     if (active := _active) is None:
         return
-    try:
-        if child := active.child(name, labels):
-            child.observe(max(0.0, value))
-    except Exception as error:
-        active.complain(name if name in _NAMES else "observe", error)
+    active.durations.append((name, value, labels))
+    if len(active.durations) >= DURATIONS_AT_ONCE:
+        active.enter_durations()
 
 
 @_harmless

@@ -232,7 +232,7 @@ def correctness(rows: list[Row]) -> None:
 def endpoint(rows: list[Row]) -> None:
     rows = [row for row in rows if row["kind"] == "endpoint"]
     if rows:
-        print("\n## An answer with every series that is possible. Nothing else happens")
+        print("\n## An answer with every combination of labels, more than can occur")
         head("Role", "Series", "KiB", "Median / P95 / P99 / longest, ms", "Answers")
         for row in rows:
             kib = f"{row['bytes'] / 1024:.0f}"

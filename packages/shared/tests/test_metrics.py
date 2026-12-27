@@ -237,6 +237,30 @@ async def test_what_is_rolled_back_is_not_counted(worker: str) -> None:
     assert (await scrape(worker))[f"{CLAIMS}[accepted]"] == 1
 
 
+async def test_durations_are_entered_together_and_none_is_lost(worker: str) -> None:
+    """From several threads, while others read. Few of them wait at any time."""
+    active = metrics._active
+    assert active
+    name, most = "flowforge_db_statement_seconds", 0
+
+    def work() -> None:
+        nonlocal most
+        for _ in range(5_000):
+            metrics.observe(name, 0.25, operation="claim")
+            most = max(most, len(active.durations))
+
+    threads = [asyncio.create_task(asyncio.to_thread(work)) for _ in range(4)]
+    while not all(thread.done() for thread in threads):
+        await scrape(worker)
+    metrics.observe(name, 0.25, operation="claim")
+    assert len(active.durations) > 0
+    found = await scrape(worker)
+    assert found[f"{name}_count[claim]"] == 20_001
+    assert found[f"{name}_sum[claim]"] == 5_000.25
+    assert not active.durations
+    assert most <= metrics.DURATIONS_AT_ONCE + 4
+
+
 async def test_a_collection_is_measured_later(worker: str) -> None:
     gc.collect()
     async with asyncio.timeout(3):

@@ -47,6 +47,7 @@ flowchart LR
 - **`failed` transactions aren't an alarm.** They include claims that were refused on purpose, such as those of a second message for the same step.
 - **Cancelled steps are counted a moment later.** Cancelling works without the definition, so the types are asked afterwards, for one run after another. If that fails, they count as `other`. If the process ends just
   then, they are missing.
+- **Durations are entered in groups.** Each one is only noted at first, and up to 250 are entered together, always before an answer. One at a time cost several times as much in the real processes. An answer always has all of them.
 - **Delivery compares two clocks**, that of Redis and that of the worker. If they differ, so does the number.
 
 ## The port
