@@ -156,15 +156,18 @@ async def transaction(
     """
     with metrics.unit_of(operation) as unit:
         kind = _MeasuredSession if unit else Session
+        limit = asyncio.timeout(timeout_seconds)
         try:
             async with (
-                asyncio.timeout(timeout_seconds),
+                limit,
                 AsyncSession(engine, sync_session_class=kind, expire_on_commit=False) as session,
                 session.begin(),
             ):
                 yield session
         except Exception as error:
-            if unit:
+            # If the time ended before any statement, all connections were in use here. Those who
+            # have them know whether PostgreSQL answers.
+            if unit and (unit.began_at is not None or not limit.expired()):
                 _notice(unit, error)
             raise
         if unit:
@@ -173,7 +176,9 @@ async def transaction(
 
 def _notice(unit: metrics.Unit, error: Exception | None = None) -> None:
     """Whether PostgreSQL answered. An error of the caller before any statement says nothing."""
-    if error and not unit.committed and is_unavailable(error):
+    # 57014: PostgreSQL itself has ended a statement, such as a slow one of the snapshot.
+    answered = getattr(getattr(error, "orig", None), "sqlstate", None) == "57014"
+    if error and not unit.committed and not answered and is_unavailable(error):
         metrics.dependency("postgres", works=False)
     elif unit.began_at is not None:
         metrics.dependency("postgres", works=True)
