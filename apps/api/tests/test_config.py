@@ -82,3 +82,13 @@ def test_refuses_example_passwords_in_production(
     with pytest.raises(SystemExit):
         load_settings(ApiSettings)
     assert "flowforge_dev_only" not in capsys.readouterr().out
+
+
+def test_refuses_one_port_for_the_api_and_its_metrics(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("METRICS_PORT", "8000")
+    monkeypatch.setenv("API_PORT", "8000")
+    with pytest.raises(SystemExit):
+        load_settings(ApiSettings)
+    assert "METRICS_PORT and API_PORT must be different" in capsys.readouterr().out

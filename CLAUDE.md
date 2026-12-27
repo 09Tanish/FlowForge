@@ -68,7 +68,8 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   other. `leadership.py` keeps one orchestrator active, and `registry.py` reports how a worker is doing. `handlers.py` has what the nodes do.
   `stream.py` has all commands to the stream. Read `docs/architecture/execution-engine.md`, `redis-delivery.md` and `distributed-workers.md`
   before changing it.
-- `services/scheduler`, `infrastructure/*`: descriptions only until their phase.
+- `infrastructure/monitoring`: the optional Prometheus, used only with `docker-compose.monitoring.yml`. `services/scheduler` and the rest of
+  `infrastructure`: descriptions only until their phase.
 - `tests/demos` and `tests/benchmarks`: scripts that need Docker. `tests/integration` (Docker required) and `tests/e2e` (running stack required).
 
 ## Coding standards

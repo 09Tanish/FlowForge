@@ -1,9 +1,9 @@
 """Settings that only the API needs."""
 
 import re
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import NoDecode
 
 from flowforge_shared.config import Port
@@ -35,3 +35,10 @@ class ApiSettings(RedisSettings):
         if any(not re.fullmatch(r"https?://[^/\s*]+", origin) for origin in origins):
             raise ValueError("each origin must look like https://host[:port], without wildcards")
         return origins
+
+    @model_validator(mode="after")
+    def check_ports(self) -> Self:
+        # The metrics would take the port first, and the API couldn't start.
+        if self.metrics_port == self.api_port:
+            raise ValueError("METRICS_PORT and API_PORT must be different")
+        return self

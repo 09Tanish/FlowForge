@@ -47,7 +47,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 | `services/scheduler` | Planned (description only)                                    |
 | `packages/core`     | Workflow format and rules, without a database                  |
 | `packages/shared`   | Settings, logging, tables and run storage for every Python process |
-| `infrastructure/`   | Planned monitoring configuration                               |
+| `infrastructure/`   | Optional monitoring with Prometheus                            |
 | `tests/integration` | Tests against real PostgreSQL and Redis containers             |
 | `tests/demos`       | Demonstrations against a stack of their own                    |
 | `tests/benchmarks`  | Measures complete runs                                         |
