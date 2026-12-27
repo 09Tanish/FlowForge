@@ -34,6 +34,7 @@ from flowforge_core.definition import (
 from flowforge_core.issues import IssueCode, ValidationResult
 from flowforge_core.serialization import canonical_json, to_document
 from flowforge_core.validation import validate_document, validate_workflow
+from flowforge_shared import metrics
 from flowforge_shared.tables import Worker, WorkerState, Workflow, WorkflowVersion
 
 # Enough for a workflow with 10,000 nodes. The core limits the number of nodes and edges.
@@ -209,6 +210,7 @@ async def publish(
         # The draft goes on as the next version.
         next_draft = workflow.draft | {"version": definition.version + 1}
         await _save(session, workflow, draft=next_draft, updated_at=func.now())
+        metrics.when_committed(lambda: metrics.count("flowforge_workflow_versions_published_total"))
     response.headers["ETag"] = _etag(workflow.revision)
     response.headers["Location"] = (
         f"{request.url.path.removesuffix('/publish')}/versions/{definition.version}"
