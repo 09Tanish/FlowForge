@@ -66,6 +66,17 @@ class TaskStream:
         self.is_open.set()
         return Found.COMPLETE
 
+    async def state(self) -> dict[str, int]:
+        """How many messages there are, and how many of them were received. Only for people."""
+        try:
+            groups = await self._client.xinfo_groups(self.name)
+        except ResponseError as error:
+            if "no such key" not in str(error):
+                raise
+            groups = []
+        pending = sum(group["pending"] for group in groups if group["name"] == GROUP)
+        return {"all": await self._client.xlen(self.name), "pending": pending}
+
     async def create(self) -> None:
         """Create what is missing. The group starts with the oldest message that is there."""
         try:

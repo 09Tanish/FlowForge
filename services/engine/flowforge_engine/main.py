@@ -21,6 +21,7 @@ from flowforge_engine.leadership import Leadership, Term
 from flowforge_engine.monitoring import Monitor
 from flowforge_engine.orchestrator import Orchestrator
 from flowforge_engine.registry import Registration
+from flowforge_engine.snapshot import showing_state
 from flowforge_engine.storage import Loop, Storage, show_health
 from flowforge_engine.stream import TaskStream
 from flowforge_engine.worker import Worker
@@ -62,7 +63,8 @@ async def run_orchestrator(
     settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers
 ) -> None:
     """Start runs, send their steps and recover what was lost, while no other process does it."""
-    # Three loops use one connection each, and the leadership has its own.
+    # Three loops use one connection each, and the leadership has its own. If there are metrics, the
+    # snapshot borrows one for a moment.
     few = settings.model_copy(update={"database_pool_size": 3})
     database = create_engine(few, "flowforge-orchestrator")
     monitor = Monitor()
@@ -75,16 +77,14 @@ async def run_orchestrator(
         orchestrator = Orchestrator(storage, handlers)
         dispatcher = Dispatcher(storage, stream)
         listener = Loop("listener", storage, term.over)
-        await _run_while_active(
-            term,
-            {
-                Loop("orchestrator", storage, term.over): orchestrator.work,
-                Loop("recovery", storage, term.over): orchestrator.recover,
-                Loop("dispatcher", storage, term.over, storage.dispatch): dispatcher.work,
-                listener: lambda: listener.unless_stopping(dispatcher.listen()),
-            },
-            limit,
-        )
+        loops: dict[Loop, Callable[[], Awaitable[bool | None]]] = {
+            Loop("orchestrator", storage, term.over): orchestrator.work,
+            Loop("recovery", storage, term.over): orchestrator.recover,
+            Loop("dispatcher", storage, term.over, storage.dispatch): dispatcher.work,
+            listener: lambda: listener.unless_stopping(dispatcher.listen()),
+        }
+        async with showing_state(storage, stream, term):
+            await _run_while_active(term, loops, limit)
 
     leadership = Leadership(settings, stopping, lead)
 

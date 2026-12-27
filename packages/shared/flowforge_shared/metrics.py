@@ -88,6 +88,7 @@ class Metrics:
         self.sources: dict[str, list[Source]] = {}
         self.snapshot: dict[str, Value] = {}
         self.leading_since: float | None = None
+        self.is_leading: Callable[[], bool] = lambda: False
         self.collected_at: float | None = None
         self._down_since: dict[str, float] = {}
         self._reported: set[str] = set()
@@ -176,11 +177,12 @@ class _Readings:
             with _guarded(name):
                 if values := [source() for source in list(sources)]:
                     found[name] = _add_up(values)
-        found |= metrics.snapshot
-        leading_since = metrics.leading_since
+        # Asked now: this thread may be the first one that works again after the process was frozen.
+        leading_since = metrics.leading_since if metrics.is_leading() else None
         if "flowforge_leader" in metrics.metrics:
             found["flowforge_leader"] = leading_since is not None
         if leading_since is not None:
+            found |= metrics.snapshot
             newest = metrics.collected_at or leading_since
             found["flowforge_snapshot_age_seconds"] = monotonic() - newest
         for name, value in found.items():
@@ -307,10 +309,13 @@ def read(name: str, source: Source) -> Callable[[], None]:
 
 
 @_harmless
-def lead() -> None:
-    """This process has become the active orchestrator. From now on its snapshots count."""
+def lead(is_leading: Callable[[], bool] = lambda: True) -> None:
+    """This process has become the active orchestrator. From now on its snapshots count.
+
+    Each scrape asks `is_leading`, from another thread.
+    """
     if _active:
-        _active.snapshot, _active.collected_at = {}, None
+        _active.snapshot, _active.collected_at, _active.is_leading = {}, None, is_leading
         _active.leading_since = monotonic()
 
 

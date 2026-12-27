@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import exists, func, select, text
+from sqlalchemy import exists, extract, func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -383,22 +383,25 @@ class Orchestrator:
                 self._in_use.discard(run.id)
                 # Only what is seen now counts. During the wait, an attempt may have ended or been
                 # renewed. The run is locked first, as everywhere, so that nothing can deadlock.
+                late = func.clock_timestamp() - StepAttempt.lease_expires_at
+                measured = [extract("epoch", late)] if self.storage.monitor.is_measuring() else []
                 attempts = (
                     await session.execute(
-                        select(StepAttempt.node_id, StepAttempt.attempt)
+                        select(StepAttempt.node_id, StepAttempt.attempt, *measured)
                         .where(StepAttempt.run_id == run.id, *is_lost)
                         .order_by(StepAttempt.node_id)
                         .limit(MAX_ENDED_TOGETHER)
                         .with_for_update()
                     )
                 ).all()
+                seen_at = monotonic()
                 if not attempts:
                     self._had_turn.add(run.id)
                     return True
                 with blaming(run.id):
                     plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                     saved = await load_locked_run(session, run.id, self.storage.states.get, plan)
-                    for node, attempt in attempts:
+                    for node, attempt, *_ in attempts:
                         given_up = self._why_not_again(plan, saved.execution, node)
                         if given_up:
                             failed = StepFailed(node, attempt)
@@ -420,7 +423,16 @@ class Orchestrator:
             self.storage.monitor.report(Happened.RECOVERY_POSTPONED, about={"run_id": run.id})
             return True
         self.storage.dispatch.set()
+        until_saved = monotonic() - seen_at
+        for _, _, *seconds in attempts:
+            for late_by in seconds:  # There are none if nobody measures.
+                total = float(late_by) + until_saved
+                self.storage.monitor.observe("flowforge_loss_detection_seconds", total)
         for node, attempt, given_up in ended:
+            contract = plan.contracts[node]
+            self.storage.monitor.count(
+                "flowforge_attempts_lost_total", node_type=f"{contract.name}@{contract.version}"
+            )
             self.storage.monitor.report(
                 Happened.ATTEMPT_LOST,
                 given_up[0].code if given_up else "repeated",
