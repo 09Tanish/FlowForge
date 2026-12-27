@@ -158,12 +158,13 @@ async def test_the_state_is_that_of_postgresql(
             async with showing_state(parts.storage, parts.stream, term):
                 await until(ports[0], "flowforge_db_server_waiting", 1)
                 found = await until(ports[0], "flowforge_failures_open", 0)
+                await runs.wait(lambda: asyncio.sleep(0, len(collected) > 1))
                 term.over.set()
                 assert not OF_THE_ACTIVE_ONE & (await scrape(ports[0])).keys()
         await waiting
         finished = len(collected)
         await asyncio.sleep(0.3)
-        assert len(collected) == finished > 1
+        assert len(collected) == finished
 
     assert found.keys() >= OF_THE_ACTIVE_ONE
     assert found[LEADER] == 1
