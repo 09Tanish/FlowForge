@@ -218,10 +218,15 @@ class OwnConnection:
 
 @contextmanager
 def _as_os_error() -> Iterator[None]:
+    # A standby has no other connection, so this is what it knows about PostgreSQL.
     try:
         yield
-    except (asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as error:
+        metrics.dependency("postgres", works=False)
+        if isinstance(error, OSError):
+            raise
         raise ConnectionError(type(error).__name__) from error
+    metrics.dependency("postgres", works=True)
 
 
 def is_unavailable(error: Exception) -> bool:

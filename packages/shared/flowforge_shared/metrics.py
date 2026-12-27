@@ -532,6 +532,7 @@ def _serve(metrics: Metrics, host: str, port: int) -> ThreadingHTTPServer:
 
     class Server(ThreadingHTTPServer):
         daemon_threads = True
+        request_queue_size = 64  # With 5, some of 20 readers at once waited for a second.
 
         def handle_error(self, *_: object) -> None:
             """Somebody has hung up. The library would print a stack trace."""
