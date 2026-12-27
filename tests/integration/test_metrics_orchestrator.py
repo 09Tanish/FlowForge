@@ -122,7 +122,8 @@ async def add_workers(runs: Runs, parts: Parts) -> None:
         worker = Registration(parts.storage, owner, BUILTIN_HANDLERS, lambda: 0, ready)
         await worker.report()
         await runs.rows(
-            "UPDATE workers SET state = :state, ended = :ended, expires_at = now() + CAST(:rest AS interval), "
+            "UPDATE workers SET state = :state, ended = :ended, "
+            "expires_at = now() + CAST(:rest AS interval), "
             "heartbeat_at = now() - CAST(:age AS interval) WHERE id = :id",
             state="healthy" if state == "silent" else state,
             ended="stopped" if state == "offline" else None,
@@ -157,12 +158,13 @@ async def test_the_state_is_that_of_postgresql(
             async with showing_state(parts.storage, parts.stream, term):
                 await until(ports[0], "flowforge_db_server_waiting", 1)
                 found = await until(ports[0], "flowforge_failures_open", 0)
+                await runs.wait(lambda: asyncio.sleep(0, len(collected) > 1))
                 term.over.set()
                 assert not OF_THE_ACTIVE_ONE & (await scrape(ports[0])).keys()
         await waiting
         finished = len(collected)
         await asyncio.sleep(0.3)
-        assert len(collected) == finished > 1
+        assert len(collected) == finished
 
     assert found.keys() >= OF_THE_ACTIVE_ONE
     assert found[LEADER] == 1
