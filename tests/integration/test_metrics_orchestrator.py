@@ -277,7 +277,7 @@ async def test_a_lost_worker(cluster: Cluster, runs: Runs, ports: list[int]) -> 
     found = await until(ports[0], "flowforge_worker_ends_total[silent]", 1)
     assert found["flowforge_worker_ends_total[silent]"] == 1
     for loop in ("orchestrator", "recovery", "dispatcher"):
-        assert found[f"flowforge_loop_pass_seconds_count[{loop}]"] > 1
+        found = await until(ports[0], f"flowforge_loop_pass_seconds_count[{loop}]", 2)
         assert abs(time.time() - found[f"flowforge_loop_last_success_seconds[{loop}]"]) < 5
 
 
