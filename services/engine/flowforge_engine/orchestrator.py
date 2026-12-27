@@ -37,6 +37,7 @@ from flowforge_shared.runs import (
     expire_run,
     load_locked_run,
     lock_run,
+    node_type,
     recover_run,
     save_event,
     wake_runs,
@@ -431,10 +432,8 @@ class Orchestrator:
                 total = float(late_by) + until_saved
                 self.storage.monitor.observe("flowforge_loss_detection_seconds", total)
         for node, attempt, given_up in ended:
-            contract = plan.contracts[node]
-            self.storage.monitor.count(
-                "flowforge_attempts_lost_total", node_type=f"{contract.name}@{contract.version}"
-            )
+            kind = node_type(plan, node)
+            self.storage.monitor.count("flowforge_attempts_lost_total", node_type=kind)
             self.storage.monitor.report(
                 Happened.ATTEMPT_LOST,
                 given_up[0].code if given_up else "repeated",

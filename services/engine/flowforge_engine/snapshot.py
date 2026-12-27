@@ -160,9 +160,16 @@ class Snapshot:
         if all([await self._publish(name, ask) for name, ask in parts.items()]):
             self._storage.monitor.publish({})  # Only now everything is new.
         if monotonic() >= self._rare_at:
-            self._rare_at = monotonic() + RARE_SECONDS
-            await self._publish("sizes", partial(self._ask, SIZES))
-            await self._publish("failures", partial(self._ask, FAILURES))
+            rare: dict[str, TextClause] = {"db_size_bytes": SIZES, "failures_open": FAILURES}
+            if all([await self._publish_rare(*part) for part in rare.items()]):
+                self._rare_at = monotonic() + RARE_SECONDS
+
+    async def _publish_rare(self, metric: str, query: TextClause) -> bool:
+        """The age is that of the other numbers. So nothing is shown instead of an old one."""
+        works = await self._publish(metric, partial(self._ask, query))
+        if not works and self._term.is_running():
+            self._storage.monitor.publish({f"flowforge_{metric}": {}}, renews_age=False)
+        return works
 
     async def _publish(self, part: str, ask: Callable[[], Awaitable[Values]]) -> bool:
         try:

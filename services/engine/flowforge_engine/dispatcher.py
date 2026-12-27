@@ -186,6 +186,7 @@ class Dispatcher:
         still_has_retries = in_turn
         try:
             async with self.storage.transaction("search") as session:
+                await session.connection()  # The wait for one doesn't belong to the age of a step.
                 asked_at = monotonic()
                 found = (
                     await session.execute(WAITING_IN_TURN if in_turn else WAITING, values)

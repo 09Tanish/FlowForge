@@ -320,3 +320,24 @@ async def test_a_snapshot_that_fails_stops_nothing(
             while (await scrape(ports[0]))[AGE] > 1:  # noqa: ASYNC110 - it is in another thread
                 await asyncio.sleep(0.05)
     assert sorted(warnings()) == ["server", "state"]  # type: ignore[type-var]
+
+
+async def test_what_is_asked_rarely_is_never_shown_when_it_is_old(
+    engine_settings: EngineSettings, ports: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its age isn't that of the other numbers."""
+    name = "flowforge_failures_open"
+    settings = engine_settings.model_copy(update={"metrics_port": ports[0]})
+    monkeypatch.setattr(snapshot, "INTERVAL_SECONDS", 0.05)
+    monkeypatch.setattr(snapshot, "RARE_SECONDS", 0.05)
+    works = snapshot.FAILURES
+    async with running(settings):
+        await until(ports[0], name, 0)
+        monkeypatch.setattr(snapshot, "FAILURES", text("SELECT 1 / 0 AS failures_open"))
+        async with asyncio.timeout(5):
+            while name in (found := await scrape(ports[0])):  # noqa: ASYNC110 - it is in another thread
+                await asyncio.sleep(0.05)
+        assert found[LEADER] == 1
+        assert found[AGE] < 5
+        monkeypatch.setattr(snapshot, "FAILURES", works)
+        await until(ports[0], name, 0)

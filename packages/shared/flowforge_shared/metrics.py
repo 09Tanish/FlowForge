@@ -198,6 +198,8 @@ class _Readings:
             newest = metrics.collected_at or leading_since
             found["flowforge_snapshot_age_seconds"] = monotonic() - newest
         for name, value in found.items():
+            if value == {}:  # Withdrawn, because nobody knows it at the moment.
+                continue
             with _guarded(name):
                 metric = metrics.metrics[name]
                 kind = CounterMetricFamily if metric.kind == "counter" else GaugeMetricFamily
@@ -538,10 +540,14 @@ def _serve(metrics: Metrics, host: str, port: int) -> ThreadingHTTPServer:
         request_queue_size = 64  # With 5, some of 20 readers at once waited for a second.
 
         def process_request(self, request: Any, client_address: Any) -> None:
-            if places.acquire(blocking=False):
-                super().process_request(request, client_address)
-            else:
+            if not places.acquire(blocking=False):
                 self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request, client_address)
+            except BaseException:  # No thread was started, so none gives the place back.
+                places.release()
+                raise
 
         def process_request_thread(self, request: Any, client_address: Any) -> None:
             try:

@@ -4,7 +4,7 @@ The caller owns the transaction, so what one event changes is saved together or 
 """
 
 import asyncio
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -147,7 +147,7 @@ _CANCELLED_TYPES = text("""
     ) node ON node.id = cancelled.node_id
     GROUP BY 1
 """)
-CANCELLED_TYPES_SECONDS = 2.0
+CANCELLED_TYPES_SECONDS = 10.0
 
 
 # The input stays in PostgreSQL. A result stays where it is: only the run that has it is noted, so
@@ -822,13 +822,22 @@ def _count_woken(lags: Collection[float], measured_at: float) -> None:
 
 
 _counting: set[asyncio.Task[None]] = set()  # Python itself only remembers a task weakly.
+_to_count: deque[tuple[AsyncEngine, UUID, Decision]] = deque()
 
 
 def _count_cancelled_later(engine: AsyncEngine, run_id: UUID, decision: Decision) -> None:
     """Nobody waits for this. The cancellation is saved, and never depended on the types."""
-    task = asyncio.create_task(_count_cancelled(engine, run_id, decision))
-    _counting.add(task)
-    task.add_done_callback(_counting.discard)
+    _to_count.append((engine, run_id, decision))
+    if all(task.done() for task in _counting):
+        task = asyncio.create_task(_count_all_cancelled())
+        _counting.add(task)
+        task.add_done_callback(_counting.discard)
+
+
+async def _count_all_cancelled() -> None:
+    """One after another, so that very many cancellations leave the connections to the others."""
+    while _to_count:
+        await _count_cancelled(*_to_count.popleft())
 
 
 async def _count_cancelled(engine: AsyncEngine, run_id: UUID, decision: Decision) -> None:

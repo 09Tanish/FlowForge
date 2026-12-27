@@ -1,5 +1,6 @@
 """What is counted when runs and steps change, compared with what PostgreSQL has saved."""
 
+import asyncio
 from collections import Counter
 from contextlib import nullcontext
 from typing import Any
@@ -250,6 +251,29 @@ async def test_what_is_not_committed_is_not_counted(runs: Runs, parts: Parts) ->
             {("cancelled", "none"): 1},
             {("new",): 1},
         ]
+
+
+async def test_very_many_cancellations_leave_the_connections_to_others(
+    runs: Runs, parts: Parts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = workflow(node("one"), edges=["start one"])
+    count, at_once, most = storage._count_cancelled, 0, 0
+
+    async def watched(*about: Any) -> None:
+        nonlocal at_once, most
+        at_once += 1
+        most = max(most, at_once)
+        await count(*about)
+        at_once -= 1
+
+    monkeypatch.setattr(storage, "_count_cancelled", watched)
+    with measured() as numbers:
+        ids = [await runs.submit(body) for _ in range(12)]
+        assert await asyncio.gather(*(cancel(runs, run) for run in ids)) == [200] * 12
+        await counted(runs)
+        assert most == 1
+        assert sum(numbers["steps_finished_total"].values()) == 24
+        assert not [labels for labels in numbers["steps_finished_total"] if labels[0] == "other"]
 
 
 async def test_a_run_can_be_cancelled_whatever_happens_to_its_numbers(

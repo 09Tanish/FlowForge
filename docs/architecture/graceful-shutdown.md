@@ -54,8 +54,8 @@ With `DEPENDENCY_TIMEOUT_SECONDS` = 2, even if PostgreSQL and Redis accept conne
 | Waiting for commands that were cancelled | 2 | | Closing, and waiting for what was cancelled | 4 |
 | **Together** | **16** | | **Together** | **12.6** |
 
-Compose waits for 20 seconds (`stop_grace_period`) before it sends `SIGKILL`. **If you raise `ENGINE_SHUTDOWN_SECONDS`, raise that too**, to at least 7
-seconds more. Without an outage an idle worker ends within half a second.
+Compose waits for 20 seconds (`stop_grace_period`) before it sends `SIGKILL`. **If you raise `ENGINE_SHUTDOWN_SECONDS`, raise that too**, to at least 8
+seconds more. With [metrics](metrics.md), closing their port takes up to 1 second longer: 17 and 13.6. Without an outage an idle worker ends within half a second, or within one with metrics.
 
 One thing isn't covered: resolving a host name happens in a thread of Python that can't be interrupted. If the name server hangs at exactly that moment,
 the process may wait for it. Then `SIGKILL` is the limit, and it does no harm.
