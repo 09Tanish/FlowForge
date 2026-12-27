@@ -242,7 +242,7 @@ def endpoint(rows: list[Row]) -> None:
 def check() -> None:
     assert interval([2.0] * 9) == (2, 2, 2)
     median, low, high = interval([-1.0, 0, 1, 2, 3, 4, 5, 6, 7])
-    assert low < median == 3 < high  # noqa: PLR2004
+    assert low < median == 3 < high
     assert verdict(-3, 5, 7) == "**PASS**"
     assert verdict(-3, 5.1, 30) == "**NOT PROVABLE**"
     assert verdict(5.1, 9, 30) == "**FAIL**"
@@ -272,7 +272,11 @@ if __name__ == "__main__":
     seen = []
     for row in rows:
         if row["kind"] == "environment":
-            about = {k: v for k, v in row.items() if k not in ("kind", "command", "before")}
+            about = {
+                k: v
+                for k, v in row.items()
+                if k not in ("kind", "command", "before", "session", "busy_before")
+            }
             if about not in seen:
                 seen.append(about)
                 print("- " + ", ".join(f"{name}: {value}" for name, value in about.items()))
