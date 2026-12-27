@@ -300,7 +300,8 @@ class Orchestrator:
         try:
             async with self.storage.transaction("wake") as session:
                 await self._limit_waiting(session, again=in_vain)
-                await session.execute(select(Run.id).where(Run.id == run_id).with_for_update())
+                with self.storage.monitor.locking():
+                    await session.execute(select(Run.id).where(Run.id == run_id).with_for_update())
                 expired = await self._expire(session, run_id)
                 woken = [] if expired else await wake_runs(session, [run_id], MAX_WOKEN_TOGETHER)
         except DBAPIError as error:
@@ -379,7 +380,8 @@ class Orchestrator:
                 if not self._had_turn:
                     self._first_turn_at = run.now
                 await self._limit_waiting(session, again=run.id in self._in_use)
-                await session.execute(select(Run.id).where(Run.id == run.id).with_for_update())
+                with self.storage.monitor.locking():
+                    await session.execute(select(Run.id).where(Run.id == run.id).with_for_update())
                 self._in_use.discard(run.id)
                 # Only what is seen now counts. During the wait, an attempt may have ended or been
                 # renewed. The run is locked first, as everywhere, so that nothing can deadlock.

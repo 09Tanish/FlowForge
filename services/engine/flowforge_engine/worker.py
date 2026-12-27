@@ -231,16 +231,16 @@ class Worker:
             Step.state == StepState.READY,
             Step.attempt == attempt - 1,
         )
+        lock = (
+            update(Run)
+            .where(Run.id == run_id, Run.state == RunState.RUNNING, is_next)
+            .values(claimed_at=func.clock_timestamp())
+            .returning(Run.workflow_id, Run.workflow_version, Run.origin_run_id)
+            .execution_options(synchronize_session=False)
+        )
         async with self.storage.transaction("claim") as session:
-            run = (
-                await session.execute(
-                    update(Run)
-                    .where(Run.id == run_id, Run.state == RunState.RUNNING, is_next)
-                    .values(claimed_at=func.clock_timestamp())
-                    .returning(Run.workflow_id, Run.workflow_version, Run.origin_run_id)
-                    .execution_options(synchronize_session=False)
-                )
-            ).one_or_none()
+            with self.storage.monitor.locking():
+                run = (await session.execute(lock)).one_or_none()
             if run is None:
                 raise ClaimRefusedError(await _why_not(session, message))
             with blaming(run_id):

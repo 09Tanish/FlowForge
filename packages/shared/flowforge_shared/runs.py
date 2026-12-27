@@ -58,6 +58,7 @@ from flowforge_core.planning import Step as StepStatus
 from flowforge_core.recovery import RunRecord, continue_run, steps_in_doubt
 from flowforge_core.retries import FinalReason, Retry
 from flowforge_core.states import ExecutionError, ExecutionErrorCode, RunState, StepState
+from flowforge_shared import metrics
 from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput
 
 _EVENT_TYPES: Mapping[type[Event], str] = {
@@ -314,7 +315,8 @@ async def lock_run(
     plan: ExecutionPlan | None = None,
 ) -> SavedRun:
     """Lock a run until the transaction ends, so that its events are decided one after another."""
-    locked = await session.scalar(select(Run.id).where(Run.id == run_id).with_for_update())
+    with metrics.locking():
+        locked = await session.scalar(select(Run.id).where(Run.id == run_id).with_for_update())
     if locked is None:
         raise RunNotFoundError
     return await load_locked_run(session, run_id, remembered, plan)
@@ -336,7 +338,10 @@ async def load_locked_run(
     if remembered and (known := remembered(run_id)):
         current = await _catch_up(session, known, plan)
         if current:
+            how = "remembered" if current is known else "caught_up"
+            metrics.count("flowforge_state_loads_total", how=how)
             return current
+    metrics.count("flowforge_state_loads_total", how="complete")
     # Its own statement: one that waits for the lock would still see the events from before.
     query = select(func.max(RunEvent.sequence)).where(RunEvent.run_id == run_id)
     sequence = await session.scalar(query) or 0

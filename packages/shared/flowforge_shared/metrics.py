@@ -13,12 +13,18 @@ import logging
 import threading
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import (
+    AbstractContextManager,
+    asynccontextmanager,
+    contextmanager,
+    nullcontext,
+    suppress,
+)
 from contextvars import ContextVar
 from functools import wraps
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import monotonic, perf_counter
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 from flowforge_shared.metric_catalogue import (
     CATALOGUE,
@@ -90,6 +96,7 @@ class Metrics:
         self.leading_since: float | None = None
         self.collected_at: float | None = None
         self._down_since: dict[str, float] = {}
+        self._works: dict[str, bool] = {}
         self._reported: set[str] = set()
         self.registry.register(_Readings(self))
         self.registry.register(_Library())
@@ -137,6 +144,9 @@ class Metrics:
             logger.error("Something could not be measured", exc_info=error, extra={"metric": what})
 
     def dependency(self, name: str, *, works: bool) -> None:
+        if self._works.get(name) is works:  # As after nearly every transaction.
+            return
+        self._works[name] = works
         up = self.child("flowforge_dependency_up", {"dependency": name})
         if not works:
             self._down_since.setdefault(name, monotonic())
@@ -332,16 +342,52 @@ def publish(values: Mapping[str, Value], *, renews_age: bool = True) -> None:
 
 
 class Unit:
-    """One transaction, as it is seen by whoever measures it."""
+    """One transaction, as it is seen by whoever measures it.
+
+    database.transaction says when it was committed, and the engine says when a statement begins
+    and ends. An engine that was created before the metrics says nothing.
+    """
 
     def __init__(self, operation: str) -> None:
         self.operation = operation
         self.committed = False
         self.waiting: list[Callable[[], None]] = []
+        self.began_at: float | None = None  # The first statement, not the wait for a connection.
+        self.is_locking = False
+        self.locked_at: float | None = None
+
+    def __enter__(self) -> Self:
+        self._token = _unit.set(self)
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        with suppress(ValueError):  # Python ends a forgotten transaction in another task.
+            _unit.reset(self._token)
+        if self.committed:
+            for action in self.waiting:
+                with _guarded("after_commit"):
+                    action()
+        else:
+            self._end("failed")
 
     def commit(self, _session: object) -> None:
         """PostgreSQL has confirmed it. What comes after can't undo that."""
         self.committed = True
+        self._end("committed")
+        if self.locked_at is not None:
+            held = perf_counter() - self.locked_at
+            observe("flowforge_db_run_lock_held_seconds", held, operation=self.locks_for)
+
+    @property
+    def locks_for(self) -> str:
+        """The API locks a run for one reason only."""
+        return "cancel" if self.operation == "request" else self.operation
+
+    def _end(self, result: str) -> None:
+        if self.began_at is not None:
+            lasted = perf_counter() - self.began_at
+            name = "flowforge_db_transaction_seconds"
+            observe(name, lasted, operation=self.operation, result=result)
 
 
 _unit: ContextVar[Unit | None] = ContextVar("unit", default=None)
@@ -360,22 +406,48 @@ def when_committed(action: Callable[[], None]) -> None:
         unit.waiting.append(action)
 
 
-@contextmanager
-def unit_of(operation: str) -> Iterator[Unit | None]:
+def unit_of(operation: str) -> AbstractContextManager[Unit | None]:
     """Only for database.transaction, which says when it was committed."""
-    if _active is None:
-        yield None
+    return nullcontext() if _active is None else Unit(operation)
+
+
+class statement:  # noqa: N801 - used like a function, and cheaper than a generator
+    """Around one statement, whether it works or not."""
+
+    def __enter__(self) -> None:
+        self._began_at = perf_counter()
+        self._unit = _unit.get()
+        if self._unit and self._unit.began_at is None:
+            self._unit.began_at = self._began_at
+
+    def __exit__(self, kind: object, *_: object) -> None:
+        now = perf_counter()
+        lasted = now - self._began_at
+        unit = self._unit
+        operation = unit.operation if unit else "request"
+        observe("flowforge_db_statement_seconds", lasted, operation=operation)
+        if unit and unit.is_locking:
+            observe("flowforge_db_run_lock_wait_seconds", lasted, operation=unit.locks_for)
+            if kind is None and unit.locked_at is None:
+                unit.locked_at = now
+
+
+@contextmanager
+def locking() -> Iterator[None]:
+    """Around the one statement that locks a run and may have to wait for that.
+
+    The operation is that of the transaction. The time is that of the statement, without the wait
+    for a connection. From its success the run is ours, until the commit.
+    """
+    unit = _unit.get()
+    if unit is None:
+        yield
         return
-    unit = Unit(operation)
-    token = _unit.set(unit)
+    unit.is_locking = True
     try:
-        yield unit
+        yield
     finally:
-        _unit.reset(token)
-        if unit.committed:
-            for action in unit.waiting:
-                with _guarded("after_commit"):
-                    action()
+        unit.is_locking = False
 
 
 @asynccontextmanager
