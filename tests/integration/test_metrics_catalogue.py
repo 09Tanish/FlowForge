@@ -839,10 +839,12 @@ def listening(process: int) -> int:
     for descriptor in Path(f"/proc/{process}/fd").iterdir():
         with suppress(FileNotFoundError):
             sockets.add(str(descriptor.readlink()).removeprefix("socket:[").removesuffix("]"))
+    tables = [Path(f"/proc/{process}/net/{table}") for table in ("tcp", "tcp6")]
     lines = [
         line.split()
-        for table in ("tcp", "tcp6")
-        for line in Path(f"/proc/{process}/net/{table}").read_text().splitlines()[1:]
+        for table in tables
+        if table.exists()  # Not every machine has IPv6.
+        for line in table.read_text().splitlines()[1:]
     ]
     return sum(fields[3] == "0A" and fields[9] in sockets for fields in lines)
 
