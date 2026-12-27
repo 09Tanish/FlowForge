@@ -5,8 +5,8 @@ Date: 2026-12-27. Which test proves each of the 72 metrics of the [catalogue](..
 > **Not finished.** This was written while the metrics were being built. No result is in here yet: every status is NOT RUN. The columns "Tests of the developers" and
 > "Status" are filled in after all branches are merged, from real runs.
 
-> **Limit on independence.** The tests of this page were written from the catalogue, without following the code that they test. But the same AI wrote both, and no
-> other person has reviewed them.
+> **Limit on independence.** The tests of this page were written from the catalogue, before the code that they test was finished. Only the middleware of the API
+> was read before, to count its series. But the same AI wrote both, and no other person has reviewed them.
 
 ## Tests for all metrics together
 
