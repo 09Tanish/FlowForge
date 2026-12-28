@@ -15,6 +15,7 @@ wait for that: read the run again to follow it.
 | `GET /runs/{id}/steps/{node_id}` | Read a step with its attempts, inputs and outputs | 200 |
 | `GET /runs/{id}/steps/{node_id}/attempts` | List all attempts of a step, newest first | 200 |
 | `GET /runs/{id}/events` | List what happened, oldest first | 200 |
+| `GET /runs/{id}/timeline` | Where the time went, with the times of every attempt | 200 |
 
 Failed runs also have [a list of their own](failures.md), with the reasons and reviews.
 
@@ -191,3 +192,58 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
 | 409 | `version_not_runnable` | The version was valid once, but this release lacks one of its node types |
 | 413 | `content_too_large` | More than 1 MiB, as sent or as stored. `1e15` is stored as `1000000000000000.0`. |
 | 422 | `unprocessable_content` | The key is missing, or a field isn't valid |
+
+## Timeline
+
+`GET /runs/{id}/timeline` answers *Why is my run slow?*: see the [guide](../development/slow-runs.md).
+
+```json
+{
+  "run_id": "599bafdd-d833-487b-9719-7565231343e0",
+  "state": "succeeded",
+  "as_of": "2026-12-28T13:00:09.100000Z",
+  "created_at": "2026-12-28T13:00:00.000000Z",
+  "started_at": "2026-12-28T13:00:00.120000Z",
+  "finished_at": "2026-12-28T13:00:04.300000Z",
+  "elapsed_ms": 4300,
+  "phases": { "place": 120, "dispatch": 20, "worker": 160, "executing": 4000, "retry": 0, "other": 0 },
+  "work": { "dispatch": 30, "worker": 240, "executing": 7800, "retry": 0 },
+  "main_phase": "executing",
+  "attempts": 6,
+  "lost_attempts": 0,
+  "retries": 0,
+  "slowest": [{ "…": "up to 10 entries like in items, the longest executions first" }],
+  "items": [
+    {
+      "node_id": "report",
+      "name": "Write the report",
+      "type": "core.pass_through",
+      "attempt": 1,
+      "phase": "finished",
+      "outcome": "succeeded",
+      "error_code": null,
+      "worker": "5b9f0a5e-6b4b-4d53-9d0f-5f0c7cf0d9b1",
+      "ready_at": "2026-12-28T13:00:00.120000Z",
+      "dispatched_at": "2026-12-28T13:00:00.130000Z",
+      "started_at": "2026-12-28T13:00:00.150000Z",
+      "finished_at": "2026-12-28T13:00:04.150000Z",
+      "retry_at": null,
+      "dispatch_ms": 10,
+      "worker_ms": 20,
+      "executing_ms": 4000,
+      "retry_ms": null
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+- **`phases` adds up to `elapsed_ms`.** Each moment of the run counts once, for the most advanced thing that happened: executing before waiting for a worker, before waiting to be sent, before waiting for a retry. `place` is the time before the run was started, because of the
+  limit of active runs or because no orchestrator works. `other` is the rest, such as saving results.
+- **`work` adds up all steps**, so with parallel steps it is more than the elapsed time.
+- `main_phase` is the largest of `phases`, or null if nothing has taken any time.
+- **`null` means not known, and never zero.** `ready_at` and `dispatched_at` are saved only for the latest attempt of a step, so `dispatch_ms` and `worker_ms` of earlier ones are null.
+- An entry whose `phase` isn't `finished` is still going on, and its last duration counts until `as_of`: `waiting_for_dispatch`, `waiting_for_worker`, `executing` or `waiting_for_retry`.
+- Steps that wait for others, were skipped or reused have no entry. `GET /runs/{id}/steps` has them.
+- `items` comes in pages, in the order in which the attempts started. What hasn't started yet comes last. The sums are always about the whole run.
+- No inputs, outputs or messages are shown.

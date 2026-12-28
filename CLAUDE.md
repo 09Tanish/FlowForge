@@ -12,15 +12,16 @@ milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers
 The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1, the rules
 in the core, 2C.2, their execution, 2C.3, the list of failures with reviews, and 2C.4, recovery runs, are accepted, and so is 2C as a whole:
 `docs/acceptance/phase-2c-acceptance.md`. The architecture of 2D is accepted, with O-1 to O-12:
-`docs/decisions/0013-observability-and-reliability.md`. **2D.1, metrics, is built and waits for its acceptance**: `docs/architecture/metrics.md`. **Each of the milestones
-2D.1 to 2D.5 needs the owner's approval before it starts. Don't start 2E.** So there is no timeline, dashboard or scheduler yet.
+`docs/decisions/0013-observability-and-reliability.md`. 2D.1, metrics, is accepted: `docs/architecture/metrics.md`.
+**On 2026-12-28 the owner authorized the local implementation of everything up to Phase 5 in one go**, on the branch `work/flowforge-complete`: `docs/MASTER_PROGRESS.md`,
+`docs/REMAINING_WORK.md`, and the provisional choices in `docs/IMPLEMENTATION_DECISIONS.md`. Nothing of it is accepted by being built. Don't push and don't start GitHub Actions.
 `docs/decisions/0012-fairness-after-an-outage.md`, fairness between new runs and very many due retries, is built as 2C.5. Both are accepted. **`API_RETRIES_ENABLED` stays `false` by
 default** until the owner approves opening it. The acceptance of 2C didn't do that. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.
 
 **Phase approval policy**
 
-- Work only on the current phase. Never start the next one without the owner's explicit approval.
+- Work only on what the owner has approved. For the continuous run, that is everything up to Phase 5, locally.
 - Branches are named `phase-N-<topic>`. A phase may have several pull requests to `main`, if the owner
   agreed to the split.
 - Never merge a pull request. The owner does that.
@@ -126,6 +127,7 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - Format 1 must behave as in the accepted release: `packages/core/tests/compatibility.py` compares them.
 - Metrics: `docs/architecture/metrics.md`. Only `metrics.py` knows Prometheus. The engine measures through the `Monitor`. Count what PostgreSQL saves only after the commit (`when_committed`). A label has a fixed
   list in `metric_catalogue.py`, never an ID, a name or a message. Nothing is decided by a metric, and nothing fails because of one. A new metric needs a row in the catalogue and a test.
+- A new route or node type changes the number of series: `uv run python packages/shared/tools/count_series.py`.
 - Name the operation of each `storage.transaction("claim")`, one of `OPERATIONS`.
 - Every schema change is a migration with a working downgrade. Never edit a merged migration.
 - The interface never shows invented data, and says so when something isn't built.

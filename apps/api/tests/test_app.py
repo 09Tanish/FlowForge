@@ -135,6 +135,7 @@ async def test_openapi_documents_every_endpoint(client: AsyncClient) -> None:
         "GET /runs/{run_id}/steps/{node_id}",
         "GET /runs/{run_id}/steps/{node_id}/attempts",
         "GET /runs/{run_id}/events",
+        "GET /node-types",
         "GET /failures",
         "GET /failures/{run_id}",
         "PUT /failures/{run_id}/review",

@@ -61,6 +61,7 @@ BUILTIN_TYPES = NodeRegistry(
             inputs=(),
             repeatable=True,
             failures=_LARGE_OUTPUT,
+            description="Starts the workflow and hands on the input of the run.",
         ),
         NodeType(
             "core.constant",
@@ -69,8 +70,15 @@ BUILTIN_TYPES = NodeRegistry(
             ConstantSettings,
             repeatable=True,
             failures=_LARGE_OUTPUT,
+            description="Always sends the same value.",
         ),
-        NodeType("core.pass_through", 1, "Pass through", repeatable=True),
+        NodeType(
+            "core.pass_through",
+            1,
+            "Pass through",
+            repeatable=True,
+            description="Sends on what it receives, without a change.",
+        ),
         NodeType(
             "core.map_fields",
             1,
@@ -80,6 +88,7 @@ BUILTIN_TYPES = NodeRegistry(
             outputs=(OutputPort(data_type=DataType.OBJECT),),
             repeatable=True,
             failures=_WRONG_INPUT | _LARGE_OUTPUT,
+            description="Builds an object from chosen fields of another one.",
         ),
         NodeType(
             "core.condition",
@@ -90,6 +99,7 @@ BUILTIN_TYPES = NodeRegistry(
             outputs=(OutputPort("true", DataType.OBJECT), OutputPort("false", DataType.OBJECT)),
             repeatable=True,
             failures=_WRONG_INPUT,
+            description="Sends its input one way or the other, depending on a field.",
         ),
         NodeType(
             "core.merge",
@@ -99,6 +109,7 @@ BUILTIN_TYPES = NodeRegistry(
             outputs=(OutputPort(data_type=DataType.ARRAY),),
             repeatable=True,
             failures=_LARGE_OUTPUT | {FailureCode.INPUT_TOO_LARGE},
+            description="Waits for all paths and collects what arrives in a list.",
         ),
     ]
 )
