@@ -69,6 +69,7 @@ class RequestContextMiddleware:
             await response(scope, receive, send_with_id)
         finally:
             state.requests_in_progress -= 1
+            state.large_requests -= scope.get("state", {}).get("is_large", False)
             seconds = time.perf_counter() - started
             _measure(scope, outcome, seconds)
             logger.info(
