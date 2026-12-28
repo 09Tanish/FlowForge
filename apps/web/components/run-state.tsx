@@ -56,7 +56,7 @@ export function describeCounts(counts: Partial<Record<StepState, number>>): stri
 }
 
 const TRIGGERS: Record<string, string> = {
-  manual: "A person",
+  manual: "A request to the API",
   schedule: "A schedule",
   webhook: "A webhook",
   recovery: "Continuing another execution",

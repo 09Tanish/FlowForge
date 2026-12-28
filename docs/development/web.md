@@ -37,7 +37,7 @@ that this release doesn't know, the page says that the engine can't continue it.
 
 ## Limits
 
-- The list and the page of an execution say what started it, if the API sends `trigger`. A continued run also says what it continues.
+- The list and the page of an execution say what created it (`trigger` of the [runs API](../api/runs.md)). A continued run also says what it continues.
 - Other reasons why the engine sets a run aside are only in its log.
 - The list asks for the last result of each schedule separately, 20 requests for a full page.
 - The choices of workflows have the first 200.

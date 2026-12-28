@@ -109,8 +109,15 @@ test("starts a run with a signed request to a new webhook", async ({ page, reque
   await expect(row).toContainText("Succeeded", { timeout: 30_000 });
   await row.getByRole("link").click();
   await expect(page).toHaveURL(`/executions/${accepted.body.run_id}`);
-  await expect(page.getByRole("region", { name: "Summary" })).toContainText("Succeeded");
-  await page.goBack();
+  const summary = page.getByRole("region", { name: "Summary" });
+  await expect(summary).toContainText("Succeeded");
+  await expect(summary).toContainText("Started byA webhook");
+  await page.getByRole("link", { name: "Executions", exact: true }).click();
+  await expect(page.getByRole("row", { name: new RegExp(workflow.name) })).toContainText(
+    "Started by: A webhook",
+  );
+  await page.getByRole("link", { name: "Webhooks", exact: true }).first().click();
+  await page.getByRole("link", { name: "Shop", exact: true }).first().click();
 
   await page.getByRole("button", { name: "New secret" }).click();
   await page.getByRole("button", { name: "Replace the secret" }).click();

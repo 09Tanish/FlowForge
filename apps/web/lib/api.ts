@@ -324,7 +324,7 @@ export type Run = {
   recovers_run_id: string | null;
   recovered_by_run_id: string | null;
   step_counts: Partial<Record<StepState, number>>;
-  /** What started it. Missing from releases that don't say. */
+  /** What created it. Missing from releases that don't say. */
   trigger?: string;
 };
 export type RunWithInput = Run & { input: Record<string, unknown> };
