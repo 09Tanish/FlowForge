@@ -12,6 +12,16 @@ export type Readiness = {
   checks: { postgres: CheckStatus; redis: CheckStatus };
 };
 
+export type Issue = {
+  code: string;
+  severity: "error" | "warning";
+  message: string;
+  path: string;
+  nodes: string[];
+  edges: string[];
+  hint: string | null;
+};
+
 export class ApiError extends Error {
   constructor(
     /** "unreachable": no answer at all. "unexpected": an answer this client can't use. */
@@ -21,13 +31,15 @@ export class ApiError extends Error {
     readonly requestId?: string,
     /** The API's own name for the problem, such as "run_not_found". */
     readonly code?: string,
+    /** What is wrong with a workflow, if the API said so. */
+    readonly issues?: Issue[],
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-async function request<T>(
+export async function request<T>(
   path: string,
   isExpected: (body: unknown) => body is T,
   { acceptedStatuses = [200], ...options }: RequestInit & { acceptedStatuses?: number[] } = {},
@@ -54,38 +66,51 @@ async function request<T>(
       response.status,
       response.headers.get("X-Request-ID") ?? undefined,
       isRefusal(body) ? body.error.code : undefined,
+      isRefused(body) ? body.error.issues : undefined,
     );
   }
   return body;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
+export const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
-const isString = (value: unknown): value is string => typeof value === "string";
-const isNumber = (value: unknown): value is number => typeof value === "number";
-const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
-const oneOf =
+export const isString = (value: unknown): value is string => typeof value === "string";
+export const isNumber = (value: unknown): value is number => typeof value === "number";
+export const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
+export const oneOf =
   <T extends string>(...values: T[]) =>
   (value: unknown): value is T =>
     values.some((known) => known === value);
-const orNull =
+export const orNull =
   <T>(isT: (value: unknown) => value is T) =>
   (value: unknown): value is T | null =>
     value === null || isT(value);
-const listOf =
+export const listOf =
   <T>(isT: (value: unknown) => value is T) =>
   (value: unknown): value is T[] =>
     Array.isArray(value) && value.every(isT);
 /** Checks every field of an answer. Additional fields are fine: the API may grow. */
-const shape =
+export const shape =
   <T>(fields: { [K in keyof T]-?: (value: unknown) => value is T[K] }) =>
   (value: unknown): value is T =>
     isObject(value) &&
     (Object.keys(fields) as (keyof T & string)[]).every((name) => fields[name](value[name]));
-const pageOf = <T>(isT: (value: unknown) => value is T) =>
+export const pageOf = <T>(isT: (value: unknown) => value is T) =>
   shape<Page<T>>({ items: listOf(isT), next_cursor: orNull(isString) });
 
 const isRefusal = shape<{ error: { code: string } }>({ error: shape({ code: isString }) });
+export const isIssue = shape<Issue>({
+  code: isString,
+  severity: oneOf("error", "warning"),
+  message: isString,
+  path: isString,
+  nodes: listOf(isString),
+  edges: listOf(isString),
+  hint: orNull(isString),
+});
+const isRefused = shape<{ error: { issues: Issue[] } }>({
+  error: shape({ issues: listOf(isIssue) }),
+});
 const isCheck = oneOf<CheckStatus>("ok", "unavailable");
 const isHealth = shape<Health>({ status: oneOf("ok"), version: isString });
 const isReadiness = shape<Readiness>({
@@ -111,6 +136,7 @@ export type WorkflowItem = {
 };
 export type Run = {
   id: string;
+  workflow_id: string;
   workflow_name: string;
   workflow_version: number;
   state: RunState;
@@ -214,8 +240,8 @@ export type RunEvent = {
 };
 
 const RUN_STATES = ["pending", "running", "succeeded", "failed", "cancelled"] as const;
-const isRunState = oneOf<RunState>(...RUN_STATES);
-const isStepState = oneOf<StepState>(...RUN_STATES, "ready", "waiting", "skipped", "reused");
+export const isRunState = oneOf<RunState>(...RUN_STATES);
+export const isStepState = oneOf<StepState>(...RUN_STATES, "ready", "waiting", "skipped", "reused");
 const isCounts = (value: unknown): value is Run["step_counts"] =>
   isObject(value) &&
   Object.entries(value).every(([state, count]) => isStepState(state) && isNumber(count));
@@ -230,6 +256,7 @@ const isWorkflow = shape<WorkflowItem>({
 });
 const RUN = {
   id: isString,
+  workflow_id: isString,
   workflow_name: isString,
   workflow_version: isNumber,
   state: isRunState,
@@ -242,7 +269,7 @@ const RUN = {
   recovered_by_run_id: orNull(isString),
   step_counts: isCounts,
 };
-const isError = shape<NonNullable<Attempt["error"]>>({
+export const isError = shape<NonNullable<Attempt["error"]>>({
   code: isString,
   message: isString,
   reference: orNull(isString),
@@ -319,16 +346,17 @@ const isRunEvent = shape<RunEvent>({
   occurred_at: isString,
 });
 
-const page = (path: string, limit: number, cursor: string | null) =>
+export const page = (path: string, limit: number, cursor: string | null) =>
   `${path}?${new URLSearchParams({ limit: String(limit), ...(cursor ? { cursor } : {}) })}`;
-const runPath = (id: string) => `/runs/${encodeURIComponent(id)}`;
+export const runPath = (id: string) => `/runs/${encodeURIComponent(id)}`;
 const stepPath = (id: string, node: string) => `${runPath(id)}/steps/${encodeURIComponent(node)}`;
 const failurePath = (id: string) => `/failures/${encodeURIComponent(id)}`;
 
 export const getWorkflows = (cursor: string | null) =>
   request(`${page("/workflows", 20, cursor)}&include_archived=true`, pageOf(isWorkflow));
-export const getRuns = (cursor: string | null) =>
-  request(page("/runs", 20, cursor), pageOf(shape<Run>(RUN)));
+/** The filter is a query, such as "workflow_id=…&state=failed". */
+export const getRuns = (cursor: string | null, filter = "") =>
+  request(`${page("/runs", 20, cursor)}${filter && `&${filter}`}`, pageOf(shape<Run>(RUN)));
 /** This run and all that continue each other with it, the latest first. */
 export const getChain = (id: string, cursor: string | null) =>
   request(
@@ -337,8 +365,8 @@ export const getChain = (id: string, cursor: string | null) =>
   );
 export const getRun = (id: string) =>
   request(runPath(id), shape<RunWithInput>({ ...RUN, input: isObject }));
-export const getSteps = (id: string, cursor: string | null) =>
-  request(page(`${runPath(id)}/steps`, 50, cursor), pageOf(shape<Step>(STEP)));
+export const getSteps = (id: string, cursor: string | null, limit = 50) =>
+  request(page(`${runPath(id)}/steps`, limit, cursor), pageOf(shape<Step>(STEP)));
 export const getStep = (id: string, node: string) =>
   request(
     stepPath(id, node),

@@ -1,0 +1,140 @@
+{
+  "items": [
+    {
+      "name": "core.condition",
+      "version": 1,
+      "title": "Condition",
+      "description": "Sends its input one way or the other, depending on a field.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "object", "required": true, "multiple": false }],
+      "outputs": [
+        { "name": "true", "data_type": "object" },
+        { "name": "false", "data_type": "object" }
+      ],
+      "settings_schema": {
+        "$defs": { "JsonValue": {} },
+        "additionalProperties": false,
+        "properties": {
+          "field": { "maxLength": 200, "minLength": 1, "title": "Field", "type": "string" },
+          "operator": {
+            "enum": ["exists", "equals", "not_equals", "greater_than", "less_than"],
+            "title": "Operator",
+            "type": "string"
+          },
+          "value": { "$ref": "#/$defs/JsonValue", "default": null }
+        },
+        "required": ["field", "operator"],
+        "title": "ConditionSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "core.constant",
+      "version": 1,
+      "title": "Constant value",
+      "description": "Always sends the same value.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "any", "required": true, "multiple": false }],
+      "outputs": [{ "name": "main", "data_type": "any" }],
+      "settings_schema": {
+        "$defs": { "JsonValue": {} },
+        "additionalProperties": false,
+        "properties": { "value": { "$ref": "#/$defs/JsonValue" } },
+        "required": ["value"],
+        "title": "ConstantSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "core.manual_start",
+      "version": 1,
+      "title": "Manual start",
+      "description": "Starts the workflow and hands on the input of the run.",
+      "is_start": true,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [],
+      "outputs": [{ "name": "main", "data_type": "any" }],
+      "settings_schema": {
+        "additionalProperties": false,
+        "description": "Base for the settings of a node type. Without fields, it allows no settings.",
+        "properties": {},
+        "title": "NodeSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "core.map_fields",
+      "version": 1,
+      "title": "Choose and rename fields",
+      "description": "Builds an object from chosen fields of another one.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "object", "required": true, "multiple": false }],
+      "outputs": [{ "name": "main", "data_type": "object" }],
+      "settings_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "additionalProperties": { "maxLength": 200, "minLength": 1, "type": "string" },
+            "maxProperties": 200,
+            "minProperties": 1,
+            "propertyNames": { "maxLength": 200, "minLength": 1 },
+            "title": "Fields",
+            "type": "object"
+          }
+        },
+        "required": ["fields"],
+        "title": "MapFieldsSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "core.merge",
+      "version": 1,
+      "title": "Merge",
+      "description": "Waits for all paths and collects what arrives in a list.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "any", "required": true, "multiple": true }],
+      "outputs": [{ "name": "main", "data_type": "array" }],
+      "settings_schema": {
+        "additionalProperties": false,
+        "description": "Base for the settings of a node type. Without fields, it allows no settings.",
+        "properties": {},
+        "title": "NodeSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "core.pass_through",
+      "version": 1,
+      "title": "Pass through",
+      "description": "Sends on what it receives, without a change.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "any", "required": true, "multiple": false }],
+      "outputs": [{ "name": "main", "data_type": "any" }],
+      "settings_schema": {
+        "additionalProperties": false,
+        "description": "Base for the settings of a node type. Without fields, it allows no settings.",
+        "properties": {},
+        "title": "NodeSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    }
+  ]
+}
