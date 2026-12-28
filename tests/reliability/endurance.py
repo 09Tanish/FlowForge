@@ -127,6 +127,7 @@ class Test:
         self.outside = Outside(log.with_name("outside"))
         self.random = random.Random(options.seed)  # noqa: S311 - not a secret
         self.members: dict[str, Member] = {}
+        self.engine = dict(ENGINE)
         self.workflows: dict[str, str] = {}
         self.submitted: list[tuple[str, str]] = []  # Only of runs whose answer arrived.
         self.unclear = 0  # Requests without an answer, during an outage.
@@ -152,11 +153,11 @@ class Test:
     async def start_worker(self, place: str) -> None:
         self.generation += 1
         name = f"{place}-{self.generation}"
-        self.members[place] = await self.cluster.worker(name, **ENGINE)
+        self.members[place] = await self.cluster.worker(name, **self.engine)
 
     async def start_all(self) -> None:
         for place in ("orchestrator-a", "orchestrator-b"):
-            self.members[place] = await self.cluster.orchestrator(place, **ENGINE)
+            self.members[place] = await self.cluster.orchestrator(place, **self.engine)
         for number in range(self.options.workers):
             await self.start_worker(f"worker-{number}")
 
@@ -339,7 +340,7 @@ class Test:
         await asyncio.sleep(2)
         self.generation += 1
         name = f"{active[0]}-{self.generation}"
-        self.members[active[0]] = await self.cluster.orchestrator(name, **ENGINE)
+        self.members[active[0]] = await self.cluster.orchestrator(name, **self.engine)
         return {"place": active[0]}
 
     async def fault_freeze(self) -> dict[str, Any]:
@@ -558,7 +559,7 @@ class Test:
         return found
 
 
-async def test(options: argparse.Namespace, stack: Stack) -> bool:
+async def test(options: argparse.Namespace, stack: Stack, kind: type[Test] = Test) -> bool:
     app = create_app(ApiSettings())
     with tempfile.TemporaryDirectory() as folder:
         log = Path(folder) / "executions"
@@ -569,7 +570,7 @@ async def test(options: argparse.Namespace, stack: Stack) -> bool:
                 transport=ASGITransport(app=app), base_url="http://test/api/v1", timeout=60
             ) as http,
         ):
-            whole = Test(options, Runs(http, app.state.engine), stack, log)
+            whole = kind(options, Runs(http, app.state.engine), stack, log)
             try:
                 return await whole()
             finally:
@@ -595,8 +596,8 @@ def parsed() -> argparse.Namespace:
     return parser.parse_args()
 
 
-if __name__ == "__main__":
-    chosen = parsed()
+def prepare() -> Stack:
+    """Migrate a disposable installation, and let this process know the nodes of the tests."""
     assert PROJECT.startswith("flowforge-test"), "only a disposable project may be broken"
     os.environ.update(
         ENVIRONMENT | {"API_RETRIES_ENABLED": "true", "LOG_LEVEL": "ERROR", "ENGINE_STREAM": STREAM}
@@ -604,13 +605,18 @@ if __name__ == "__main__":
     known = NodeRegistry([*map(BUILTIN_TYPES.latest, BUILTIN_TYPES.names), *TYPES])
     for module in (api_runs, api_workflows, sys.modules["engines"]):
         vars(module)["BUILTIN_TYPES"] = known
-    whole_stack = Stack()
-    whole_stack.compose("down", "--volumes")
+    stack = Stack()
+    stack.compose("down", "--volumes")
+    stack.compose("up", "--build", "--wait", "api")
+    stack.compose("stop", "api")  # Only its migrations were needed.
+    return stack
+
+
+if __name__ == "__main__":
+    chosen = parsed()
     passed = False
     try:
-        whole_stack.compose("up", "--build", "--wait", "api")
-        whole_stack.compose("stop", "api")  # Only its migrations were needed.
-        passed = asyncio.run(test(chosen, whole_stack))
+        passed = asyncio.run(test(chosen, prepare()))
     finally:
-        whole_stack.compose("down", "--volumes")
+        Stack().compose("down", "--volumes")
     sys.exit(0 if passed else 1)

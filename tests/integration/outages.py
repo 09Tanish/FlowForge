@@ -26,6 +26,7 @@ class Gate:
         self.target = target
         self.port = 0
         self.connections = 0  # All that were ever made.
+        self.delay = 0.0  # Seconds for each packet, in both directions.
         self._mode: Literal["open", "closed", "frozen", "mute"] = "open"
         self._moving = asyncio.Event()
         self._moving.set()
@@ -90,6 +91,8 @@ class Gate:
     ) -> None:
         with suppress(OSError):
             while data := await reader.read(65536):
+                if self.delay:
+                    await asyncio.sleep(self.delay)
                 await self._moving.wait()
                 if answers and self._mode == "mute":
                     continue
