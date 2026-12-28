@@ -72,6 +72,12 @@ def test_the_builtin_types() -> None:
         "core.map_fields": ([("main", "object", True, False)], [("main", "object")]),
         "core.merge": ([("main", "any", True, True)], [("main", "array")]),
         "core.pass_through": ([("main", "any", True, False)], [("main", "any")]),
+        "data.combine": ([("main", "object", True, True)], [("main", "object")]),
+        "data.filter": ([("main", "array", True, False)], [("main", "array")]),
+        "data.get": ([("main", "any", True, False)], [("main", "any")]),
+        "data.set_fields": ([("main", "object", True, False)], [("main", "object")]),
+        "http.fetch": ([("main", "any", True, False)], [("main", "object")]),
+        "http.send": ([("main", "any", True, False)], [("main", "object")]),
     }
     assert [n for n in BUILTIN_TYPES.names if BUILTIN_TYPES.latest(n).is_start] == [
         "core.manual_start"

@@ -38,6 +38,7 @@ class IssueCode(StrEnum):
     UNKNOWN_FAILURE_CODE = "unknown_failure_code"
     FAILURE_NOT_RETRYABLE = "failure_not_retryable"
     RETRY_WITHOUT_EFFECT = "retry_without_effect"
+    UNKNOWN_CREDENTIAL = "unknown_credential"  # Only the server can know it.
 
 
 @dataclass(frozen=True)

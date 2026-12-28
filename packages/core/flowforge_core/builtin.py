@@ -4,6 +4,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, JsonValue, model_validator
 
+from flowforge_core.connectors import CONNECTOR_TYPES
 from flowforge_core.contracts import (
     DataType,
     InputPort,
@@ -50,8 +51,8 @@ _OBJECT_IN = (InputPort(data_type=DataType.OBJECT),)
 _LARGE_OUTPUT = frozenset({FailureCode.OUTPUT_TOO_LARGE})
 _WRONG_INPUT = frozenset({FailureCode.INVALID_INPUT_TYPE, FailureCode.MISSING_INPUT})
 
-# All of them only calculate from their settings and inputs, so repeating them is harmless. For the
-# same reason none has a temporary failure of its own.
+# The core.* types only calculate from their settings and inputs, so repeating them is harmless, and
+# they have no temporary failure of their own. connectors.py has the others.
 BUILTIN_TYPES = NodeRegistry(
     [
         NodeType(
@@ -111,5 +112,6 @@ BUILTIN_TYPES = NodeRegistry(
             failures=_LARGE_OUTPUT | {FailureCode.INPUT_TOO_LARGE},
             description="Waits for all paths and collects what arrives in a list.",
         ),
+        *CONNECTOR_TYPES,
     ]
 )

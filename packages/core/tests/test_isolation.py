@@ -10,7 +10,7 @@ from pathlib import Path
 PACKAGE = Path(__file__).parents[1] / "flowforge_core"
 ALLOWED = {
     "collections", "dataclasses", "datetime", "difflib", "enum", "flowforge_core", "heapq", "json",
-    "math", "pydantic", "pydantic_core", "types", "typing",
+    "math", "pydantic", "pydantic_core", "re", "types", "typing", "urllib",
 }  # fmt: skip
 
 
