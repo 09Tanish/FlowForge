@@ -1,6 +1,6 @@
 # Phase 2D.1: what the metrics cost
 
-Three series, each of all six loads. **The goal: at most 5 % less throughput, and the whole 95 % interval has to say so.** The first two didn't prove it for every load. After each of them the metrics became cheaper, and everything was measured again. No metric was removed for it.
+Three series of the engine, each of all six loads, and two of the API. **The goal: at most 5 % less throughput, and the whole 95 % interval has to say so.** The first two didn't prove it for every load. After each of them the metrics became cheaper, and everything was measured again. No metric was removed for it.
 
 ## The rules, written before each series
 
@@ -25,3 +25,16 @@ Three series, each of all six loads. **The goal: at most 5 % less throughput, an
 | 40 chains of 10, 100 ms each | 4 | 1.5 % | 1.1 to 2.2 % | PASS |
 
 40 rounds each, 480 measurements. Every run succeeded, and the metrics counted exactly the steps that PostgreSQL has.
+
+## The API, and the rules of its second series
+
+The first series of the API had 12 rounds. Five of six kinds of requests were below 5 % with the whole interval. **`GET /operations` with 10 at once was not provable: 4.0 %, 0.1 to 5.2 %.** With 10 runs started at once, the slowest 1 % of the requests took 124 ms and not 84 ms.
+
+A probe explains both. Each process of the API does a full garbage collection, of about 60 ms, twice in the whole measurement, **with metrics, without them and in the release before.** Each part took only 2 to 6 seconds, so a collection was in it or wasn't. In the samples of the profile, the metrics have about 1.5 % of the processor time.
+
+So nothing was changed in the metrics. The second series, whose rules were written before it, measures longer:
+
+- the release before this milestone and the code of `a01c845` with a reader every 15 seconds, no third variant
+- four times as many requests in each part, and 24 rounds. The number is fixed.
+- `GET /operations` comes before the runs are started. It then has less to do, and the share of the metrics can only be larger.
+- passed, if the upper end of the interval is at most 5 %, for each of the six. The first series doesn't count.
