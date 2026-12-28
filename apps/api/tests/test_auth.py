@@ -129,6 +129,10 @@ def test_the_limiter(monkeypatch: pytest.MonkeyPatch) -> None:
             {"environment": "production", "api_auth_secret": "dev_only_" + "x" * 32},
             "refused in production",
         ),
+        (
+            {"environment": "production", "cors_origins": ("http://flow.example.com",)},
+            "CORS_ORIGINS needs https",
+        ),
     ],
 )
 def test_unsafe_settings_are_refused(
