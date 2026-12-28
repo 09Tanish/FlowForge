@@ -46,6 +46,7 @@ remove the old container by itself.
 | `SHUTDOWN_TIMEOUT_SECONDS` | Time for open requests to finish. Default 10. |
 | `METRICS_PORT`, `METRICS_HOST` | Where a process outside Docker shows its numbers. No port: switched off. See [monitoring](monitoring.md). |
 | `PROMETHEUS_PORT` | Port of Prometheus on your machine, if you start it. See [monitoring](monitoring.md). |
+| `GRAFANA_PORT` | The same for Grafana |
 
 Compose doesn't pass on the three limits in seconds and `METRICS_*`, so containers use the defaults. If you change `WEB_PORT`, also
 change `CORS_ORIGINS`. If you change `API_PORT`, also change `NEXT_PUBLIC_API_URL`.

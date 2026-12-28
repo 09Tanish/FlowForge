@@ -1,0 +1,687 @@
+{
+  "uid": "flowforge-delivery",
+  "title": "4 Queue and delivery",
+  "description": "How much work is waiting? Is Redis delayed? docs/architecture/operational-dashboards.md",
+  "tags": [
+    "flowforge"
+  ],
+  "schemaVersion": 42,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "FlowForge",
+      "tags": [
+        "flowforge"
+      ],
+      "asDropdown": false,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "title": "Ready in PostgreSQL",
+      "type": "stat",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 6,
+        "h": 4,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "max(flowforge_steps{state=\"ready\"})",
+          "legendFormat": "Ready in PostgreSQL",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "id": 1
+    },
+    {
+      "title": "In Redis",
+      "type": "stat",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 6,
+        "h": 4,
+        "x": 6,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "max(flowforge_stream_messages{state=\"all\"})",
+          "legendFormat": "In Redis",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "id": 2
+    },
+    {
+      "title": "In the workers",
+      "type": "stat",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 6,
+        "h": 4,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(flowforge_worker_messages_received)",
+          "legendFormat": "In the workers",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "id": 3
+    },
+    {
+      "title": "Executing",
+      "type": "stat",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 6,
+        "h": 4,
+        "x": 18,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(flowforge_worker_places_used{by=\"step\"})",
+          "legendFormat": "Executing",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "id": 4
+    },
+    {
+      "title": "Work, and places for it",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "max(flowforge_steps{state=\"ready\"})",
+          "legendFormat": "ready",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "max(flowforge_steps{state=\"running\"})",
+          "legendFormat": "running",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(flowforge_worker_places)",
+          "legendFormat": "places",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "id": 5
+    },
+    {
+      "title": "Oldest ready step",
+      "type": "timeseries",
+      "description": "A fault only while places are free.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 30
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "custom": {
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "max(flowforge_oldest_ready_step_seconds)",
+          "legendFormat": "step",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "id": 6
+    },
+    {
+      "title": "Delivery, P95",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 12
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, phase) (rate(flowforge_step_phase_seconds_bucket{phase=~\"dispatch|delivery|local\"}[$__rate_interval])))",
+          "legendFormat": "P95 {{phase}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "id": 7
+    },
+    {
+      "title": "Commands to Redis, P95",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 12
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, command) (rate(flowforge_redis_command_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "P95 {{command}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "id": 8
+    },
+    {
+      "title": "Messages that weren't used, each second",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum by (result) (rate(flowforge_claims_total{result!=\"accepted\"}[$__rate_interval]))",
+          "legendFormat": "{{result}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "id": 9
+    },
+    {
+      "title": "Messages sent, each second",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 25,
+            "stacking": {
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum by (kind) (rate(flowforge_messages_sent_total[$__rate_interval]))",
+          "legendFormat": "{{kind}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "id": 10
+    },
+    {
+      "title": "Something was lost or refused, in 10 minutes",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 24,
+        "h": 8,
+        "x": 0,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(increase(flowforge_reconciliations_total[10m]))",
+          "legendFormat": "stream created again",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(increase(flowforge_messages_reclaimed_total[10m]))",
+          "legendFormat": "taken over",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(increase(flowforge_messages_failed_total[10m]))",
+          "legendFormat": "failed",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "id": 11
+    },
+    {
+      "title": "What to do",
+      "type": "text",
+      "gridPos": {
+        "w": 24,
+        "h": 3,
+        "x": 0,
+        "y": 36
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "A long queue with full places is no fault, only more work than workers. After a loss of Redis: nothing, the orchestrator sends everything again. **Never** delete the stream by hand."
+      },
+      "id": 12
+    }
+  ]
+}

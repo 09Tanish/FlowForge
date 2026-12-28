@@ -9,7 +9,7 @@ opens no port for it and starts no Prometheus. What each number means is in the 
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build --wait
 ```
 
-This starts the API, the orchestrator and the workers again, with port 9100 open inside the networks of the containers, and Prometheus. Data and running
+This starts the API, the orchestrator and the workers again, with port 9100 open inside the networks of the containers, Prometheus and Grafana. Data and running
 workflows are kept, as with every restart. `--scale worker=4` works as usual: each worker is found within 10 seconds.
 
 `METRICS_PORT` in `.env` has no effect on containers, with or without the second file. Only the second file switches them on.
@@ -23,6 +23,7 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml
 | | Value | Where |
 | --- | --- | --- |
 | Page of Prometheus | http://localhost:9090, only on your machine | `PROMETHEUS_PORT` in `.env` |
+| Page of Grafana | http://localhost:3001, only on your machine | `GRAFANA_PORT` in `.env` |
 | Asked every | 15 seconds, with a limit of 5 | `infrastructure/monitoring/prometheus.yml` |
 | Kept for | 15 days, but about 2 GB at most, in the volume `prometheus-data` | the same file |
 | Largest answer of a process | 5,000 series and 2 MB. Above that, Prometheus shows it as down. | the same file |
@@ -49,6 +50,25 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml restart pr
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml exec prometheus wget -qO- http://worker:9100/metrics
 ```
 
+## Charts
+
+http://localhost:3001 opens **1 Platform overview**, and has a link to each of the [nine dashboards](../architecture/operational-dashboards.md). Everybody who can open the page may look at everything, and nobody
+can change anything there: there is no sign-in, no administrator, and the dashboards are files. "No data" is right for what never happened, such as failures by code before the first failure.
+
+## Alerts
+
+http://localhost:9090/alerts shows 22 rules, and which of them are active. **Nobody is told**: for that, connect an [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/), which FlowForge doesn't bring.
+`severity: wake` means that somebody has to look now, `morning` that it can wait. Each rule says what to do. The limits are proposals: they were checked with made-up numbers, and with one healthy
+platform under load, where none was active. Whether they are right for your load is something only your load can show.
+
+### Check a change
+
+This proves that every rule becomes active when it should, and not before:
+
+```bash
+docker run --rm --network none -v "$PWD/infrastructure/monitoring:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.17.0 test rules /etc/prometheus/alerts.test.yml
+```
+
 ## Useful questions
 
 Enter them on http://localhost:9090/query. The [plan for the dashboards](../architecture/operational-dashboards.md) has more, and says what to do about the answers.
@@ -65,7 +85,7 @@ An empty answer to the last one means that no step was executed in the last five
 
 ## Switch off
 
-Start as usual. `--remove-orphans` removes Prometheus, and the other containers start again without the port. If you put `COMPOSE_FILE` in `.env`, remove it first.
+Start as usual. `--remove-orphans` removes Prometheus and Grafana, and the other containers start again without the port. If you put `COMPOSE_FILE` in `.env`, remove it first.
 
 ```bash
 docker compose up --build --wait --remove-orphans
@@ -96,7 +116,7 @@ The Prometheus of the Compose file asks containers only.
 | What you see | Reason and what to do |
 | --- | --- |
 | `Metrics are not available` in the log | Usually another process has the port. FlowForge works without metrics then. Choose another `METRICS_PORT` and start the process again. |
-| Compose says that port 9090 is in use | Set `PROMETHEUS_PORT` in `.env`. |
+| Compose says that port 9090 or 3001 is in use | Set `PROMETHEUS_PORT` or `GRAFANA_PORT` in `.env`. |
 | A target is **DOWN** with `connection refused` | The process is starting or stopped, or it runs without metrics: look at its log. |
 | A target is **DOWN** with `sample limit exceeded` or `body size limit exceeded` | A process has far more series than [planned](../architecture/metrics-catalogue.md#how-many-series-that-is). That is a mistake in FlowForge. |
 | A worker is missing on the page | Docker names running containers only, so one that is gone disappears within a minute. Compare `sum by (job) (up)` with the number you started. Only if none of a service is left, the last ones stay, as **DOWN**. |
@@ -104,12 +124,12 @@ The Prometheus of the Compose file asks containers only.
 
 ## Security
 
-**Neither `/metrics` nor the page of Prometheus has a sign-in. Never publish either of them**, and keep `METRICS_HOST` at `127.0.0.1` outside containers. The numbers contain no names, IDs or contents, but they tell how
+**Neither `/metrics` nor the pages of Prometheus and Grafana have a sign-in. Never publish any of them**, and keep `METRICS_HOST` at `127.0.0.1` outside containers. The numbers contain no names, IDs or contents, but they tell how
 the installation is used. Whoever has to look from another machine uses a tunnel, such as `ssh -L 9090:127.0.0.1:9090 <server>`.
 
 - Port 9100 isn't published. The other containers of the project can read it, also `web`, `postgres` and `redis`. On Linux, so can programs on the same machine, through the address of a container.
 - Prometheus has a network of its own with the three services. It can't reach PostgreSQL or Redis.
-- It runs without root, can't change its configuration, and can't be reconfigured or emptied through its page.
+- Prometheus runs without root, can't change its configuration, and can't be reconfigured or emptied through its page.
 
 ## Logs of the containers
 

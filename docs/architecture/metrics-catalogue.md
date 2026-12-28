@@ -103,7 +103,7 @@ Workers are told apart by the label `instance`, which the collector adds. FlowFo
 | Metric | What it is | Unit | Type | Labels | From | Collected | Combine | Series | Reset | Alert |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `flowforge_db_pool_connections` | Connections of this process | connections | Gauge | `state`: used, idle, limit | A, O, W | Scrape | Max by instance | 3 | None | Used equals limit for 1 minute |
-| `flowforge_db_checkout_seconds` | Waiting for a free connection of the pool | seconds | Histogram | – | A, O, W | Event | Sum of buckets, then P99 | 17 | Process | **P99 above 100 ms** |
+| `flowforge_db_checkout_seconds` | Waiting for a free connection of the pool, with the check that it is still alive | seconds | Histogram | – | A, O, W | Event | Sum of buckets, then P99 | 17 | Process | **P99 above 100 ms** |
 | `flowforge_db_transaction_seconds` | From the first statement to the end | seconds | Histogram | `operation`, `result`: committed, failed | A, O, W | Event | Sum of buckets, then P95 by operation | 442 | Process | `failed` grows |
 | `flowforge_db_statement_seconds` | Statements. Their count, divided by the attempts, is the number of statements per step. | seconds | Histogram | `operation` | A, O, W | Event | Sum of buckets, then P95 | 221 | Process | – |
 | `flowforge_db_run_lock_wait_seconds` | Waiting for the lock on a run | seconds | Histogram | `operation`: claim, save, recover, wake, cancel | A, O, W | Event | Sum of buckets, then P95 | 85 | Process | P95 above 1 s |

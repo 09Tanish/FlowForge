@@ -1,0 +1,97 @@
+# When each rule fires, and that it doesn't fire too early:
+# docs/development/monitoring.md#check-a-change
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: A healthy platform raises nothing
+    interval: 15s
+    input_series:
+      - { series: 'flowforge_leader{instance="a"}', values: "1x400" }
+      - { series: 'flowforge_leader{instance="b"}', values: "0x400" }
+      - { series: 'flowforge_workers{state="healthy"}', values: "2x400" }
+      - { series: 'flowforge_dependency_up{dependency="postgres"}', values: "1x400" }
+      - { series: 'flowforge_snapshot_age_seconds', values: "9x400" }
+      - { series: 'flowforge_oldest_pending_run_seconds', values: "3x400" }
+      - { series: 'flowforge_oldest_ready_step_seconds', values: "300x400" }
+      - { series: 'flowforge_worker_places', values: "4x400" }
+      - { series: 'flowforge_worker_places_used{by="step"}', values: "4x400" }
+      - { series: 'flowforge_worker_places_used{by="abandoned"}', values: "0x400" }
+      - { series: 'flowforge_leases{state="expired"}', values: "0x400" }
+      - { series: 'flowforge_attempts_lost_total{node_type="core.map@1"}', values: "0x20 4x380" }
+      - { series: 'flowforge_db_server_connections{state="idle"}', values: "70x400" }
+      - { series: 'flowforge_db_server_connections{state="limit"}', values: "100x400" }
+      - { series: 'flowforge_db_deadlocks_total', values: "3x400" }
+      - { series: 'up{job="api"}', values: "1x400" }
+      - { series: 'process_cpu_seconds_total{job="worker"}', values: "0+12x400" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS) or vector(0)', eval_time: 10m, exp_samples: [{ labels: "{}", value: 0 }] }
+      - { expr: 'count(ALERTS) or vector(0)', eval_time: 90m, exp_samples: [{ labels: "{}", value: 0 }] }
+
+  - name: Each fault raises its own alert
+    interval: 15s
+    input_series:
+      - { series: 'flowforge_leader{instance="a"}', values: "0x400" }
+      - { series: 'flowforge_workers{state="healthy"}', values: "0x400" }
+      - { series: 'flowforge_dependency_up{dependency="redis", job="worker"}', values: "0x400" }
+      - { series: 'flowforge_dependency_up{dependency="redis", job="api"}', values: "1x400" }
+      - { series: 'flowforge_snapshot_age_seconds', values: "0+15x400" }
+      - { series: 'flowforge_oldest_pending_run_seconds', values: "61x400" }
+      - { series: 'flowforge_oldest_ready_step_seconds', values: "61x400" }
+      - { series: 'flowforge_worker_places{instance="w"}', values: "4x400" }
+      - { series: 'flowforge_worker_places_used{by="abandoned", instance="w"}', values: "1x400" }
+      - { series: 'flowforge_leases{state="expired"}', values: "1x400" }
+      - { series: 'flowforge_attempts_lost_total{node_type="core.map@1"}', values: "0+1x400" }
+      - { series: 'flowforge_oldest_overdue_step_seconds', values: "61x400" }
+      # The first one ever: the series begins with it.
+      - { series: 'flowforge_steps_failed_total{node_type="x@1", reason="outcome_unknown", code="lost"}', values: "_x20 1x380" }
+      - { series: 'flowforge_steps_failed_total{node_type="x@1", reason="not_retryable", code="internal_error"}', values: "_x20 1x380" }
+      - { series: 'flowforge_db_server_connections{state="idle"}', values: "81x400" }
+      - { series: 'flowforge_db_server_connections{state="limit"}', values: "100x400" }
+      - { series: 'flowforge_db_oldest_transaction_seconds', values: "11x400" }
+      - { series: 'flowforge_db_deadlocks_total', values: "0x20 1x380" }
+      - { series: 'up{job="api", instance="i"}', values: "0x400" }
+      - { series: 'flowforge_loop_last_success_seconds{loop="worker", instance="w"}', values: "0x400" }
+      - { series: 'flowforge_http_request_seconds_count{status="5xx"}', values: "0+1x400" }
+      - { series: 'flowforge_http_request_seconds_count{status="2xx"}', values: "0+9x400" }
+      - { series: 'flowforge_db_checkout_seconds_bucket{job="api", le="0.1"}', values: "0+90x400" }
+      - { series: 'flowforge_db_checkout_seconds_bucket{job="api", le="0.25"}', values: "0+100x400" }
+      - { series: 'flowforge_db_checkout_seconds_bucket{job="api", le="+Inf"}', values: "0+100x400" }
+      - { series: 'flowforge_event_loop_delay_seconds_bucket{job="worker", le="0.25"}', values: "0+90x400" }
+      - { series: 'flowforge_event_loop_delay_seconds_bucket{job="worker", le="0.5"}', values: "0+100x400" }
+      - { series: 'flowforge_event_loop_delay_seconds_bucket{job="worker", le="+Inf"}', values: "0+100x400" }
+      - { series: 'process_cpu_seconds_total{job="worker"}', values: "0+14x400" }
+    promql_expr_test:
+      # Too early, apart from those that need no waiting.
+      - { expr: 'count(ALERTS{alertstate="firing"}) or vector(0)', eval_time: 15s, exp_samples: [{ labels: "{}", value: 0 }] }
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        eval_time: 15m
+        exp_samples:
+          - { labels: '{alertname="NotOneOrchestrator"}', value: 1 }
+          - { labels: '{alertname="NoHealthyWorker"}', value: 1 }
+          - { labels: '{alertname="DependencyAway"}', value: 1 }
+          - { labels: '{alertname="NumbersAreOld"}', value: 1 }
+          - { labels: '{alertname="RunsWaitForLong"}', value: 1 }
+          - { labels: '{alertname="StepsWaitBesideFreePlaces"}', value: 1 }
+          - { labels: '{alertname="ExpiredLeases"}', value: 1 }
+          - { labels: '{alertname="ManyLostAttempts"}', value: 1 }
+          - { labels: '{alertname="RetriesAreLate"}', value: 1 }
+          - { labels: '{alertname="OutcomeUnknown"}', value: 1 }
+          - { labels: '{alertname="ConnectionsNearLimit"}', value: 1 }
+          - { labels: '{alertname="LongTransaction"}', value: 1 }
+          - { labels: '{alertname="ProcessAway"}', value: 1 }
+          - { labels: '{alertname="LoopStandsStill"}', value: 1 }
+          - { labels: '{alertname="InternalErrors"}', value: 1 }
+          - { labels: '{alertname="ApiFails"}', value: 1 }
+          - { labels: '{alertname="AbandonedHandlers"}', value: 1 }
+          - { labels: '{alertname="Deadlocks"}', value: 1 }
+          - { labels: '{alertname="WaitingForConnections"}', value: 1 }
+          - { labels: '{alertname="ProcessorIsFull"}', value: 1 }
+          - { labels: '{alertname="EventLoopIsLate"}', value: 1 }
+      - { expr: 'count(ALERTS{alertname="OutcomeUnknown", alertstate="firing"}) or vector(0)', eval_time: 30m, exp_samples: [{ labels: "{}", value: 0 }] }
+
+  - name: Memory that grows in a day
+    interval: 4m
+    input_series:
+      - { series: 'process_resident_memory_bytes{job="worker"}', values: "300000000+160000x420" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS{alertstate="firing"}) by (alertname)', eval_time: 27h, exp_samples: [{ labels: '{alertname="MemoryGrows"}', value: 1 }, { labels: '{alertname="NotOneOrchestrator"}', value: 1 }] }

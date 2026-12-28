@@ -1,0 +1,270 @@
+{
+  "uid": "flowforge-capacity",
+  "title": "9 Capacity",
+  "description": "How much more is possible? What is the next limit? docs/architecture/operational-dashboards.md",
+  "tags": [
+    "flowforge"
+  ],
+  "schemaVersion": 42,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "FlowForge",
+      "tags": [
+        "flowforge"
+      ],
+      "asDropdown": false,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "title": "Used of each limit",
+      "type": "bargauge",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 24,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.6
+              },
+              {
+                "color": "red",
+                "value": 0.8
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(max by (state) (flowforge_db_server_connections{state!=\"limit\"})) / max(flowforge_db_server_connections{state=\"limit\"})",
+          "legendFormat": "Connections of PostgreSQL",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "max(flowforge_db_pool_connections{state=\"used\"} / ignoring(state) flowforge_db_pool_connections{state=\"limit\"})",
+          "legendFormat": "Fullest pool of a process",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(flowforge_worker_places_used) / sum(flowforge_worker_places)",
+          "legendFormat": "Places for steps",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "max(flowforge_runs{state=\"running\"}) / max(flowforge_runs_limit)",
+          "legendFormat": "Active runs",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "id": 1
+    },
+    {
+      "title": "Steps that ended, each second",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(rate(flowforge_steps_finished_total[$__rate_interval]))",
+          "legendFormat": "steps",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "id": 2
+    },
+    {
+      "title": "Size of the database",
+      "type": "timeseries",
+      "description": "The free space of the disk isn't known here.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "flowforge"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(max by (table) (flowforge_db_size_bytes))",
+          "legendFormat": "now",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "flowforge"
+          },
+          "expr": "sum(max by (table) (predict_linear(flowforge_db_size_bytes[6h], 14 * 86400)))",
+          "legendFormat": "in 14 days",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "id": 3
+    },
+    {
+      "title": "What to do",
+      "type": "text",
+      "gridPos": {
+        "w": 24,
+        "h": 3,
+        "x": 0,
+        "y": 16
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "What to do about each limit: `docs/architecture/capacity-planning.md`. More workers can also make things slower."
+      },
+      "id": 4
+    }
+  ]
+}

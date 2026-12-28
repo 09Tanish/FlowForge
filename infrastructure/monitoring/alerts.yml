@@ -1,0 +1,175 @@
+# Loaded by prometheus.yml. Prometheus shows them on its page under Alerts. They reach nobody until
+# somebody adds an Alertmanager: docs/development/monitoring.md
+# wake: somebody has to look now. morning: it can wait. Both are proposals until a real load has
+# shown that they are right. infrastructure/monitoring/alerts.test.yml proves when each one fires.
+groups:
+  - name: flowforge-now
+    rules:
+      - alert: NotOneOrchestrator
+        expr: (sum(flowforge_leader) or vector(0)) != 1
+        for: 30s
+        labels: { severity: wake }
+        annotations:
+          summary: "{{ $value }} orchestrators are active instead of one"
+          action: No run is started without one. Look at the containers of orchestrator and at their logs.
+      - alert: NoHealthyWorker
+        expr: max(flowforge_workers{state="healthy"}) == 0
+        for: 30s
+        labels: { severity: wake }
+        annotations:
+          summary: No worker executes steps
+          action: Look at the containers of worker and at their logs. Runs wait, and nothing is lost.
+      - alert: DependencyAway
+        expr: min by (dependency) (flowforge_dependency_up) == 0
+        for: 30s
+        labels: { severity: wake }
+        annotations:
+          summary: "A process can't reach {{ $labels.dependency }}"
+          action: Look at its container. Everything goes on by itself when it is back.
+      - alert: NumbersAreOld
+        expr: max(flowforge_snapshot_age_seconds) > 60
+        for: 30s
+        labels: { severity: wake }
+        annotations:
+          summary: "The numbers about all runs are {{ $value | humanizeDuration }} old"
+          action: Trust none of the others. Look at PostgreSQL first.
+      - alert: RunsWaitForLong
+        expr: max(flowforge_oldest_pending_run_seconds) > 60
+        for: 1m
+        labels: { severity: wake }
+        annotations:
+          summary: "A run has been waiting for its start for {{ $value | humanizeDuration }}"
+          action: Too many active runs, see ENGINE_MAX_ACTIVE_RUNS, or the orchestrator is behind.
+      - alert: StepsWaitBesideFreePlaces
+        expr: >
+          max(flowforge_oldest_ready_step_seconds) > 60
+          and sum(flowforge_worker_places_used) < sum(flowforge_worker_places)
+        for: 1m
+        labels: { severity: wake }
+        annotations:
+          summary: "A step has been ready for {{ $value | humanizeDuration }}, and places are free"
+          action: Look at the dashboard Queue and delivery, and whether one run is locked.
+      - alert: ExpiredLeases
+        expr: max(flowforge_leases{state="expired"}) > 0
+        for: 30s
+        labels: { severity: wake }
+        annotations:
+          summary: "{{ $value }} attempts are lost, and nobody ends them"
+          action: Recovery stands still. Look at the log of the active orchestrator.
+      - alert: ManyLostAttempts
+        expr: sum(increase(flowforge_attempts_lost_total[10m])) > 5
+        labels: { severity: wake }
+        annotations:
+          summary: "{{ $value | humanize }} attempts were lost in 10 minutes"
+          action: Workers disappear again and again, often because of too little memory.
+      - alert: RetriesAreLate
+        expr: max(flowforge_oldest_overdue_step_seconds) > 60
+        for: 1m
+        labels: { severity: wake }
+        annotations:
+          summary: "A retry is {{ $value | humanizeDuration }} late"
+          action: Look at the loop of the orchestrator on the dashboard Resources.
+      # A series begins with its first event, and increase() can't see that one.
+      - alert: OutcomeUnknown
+        expr: >
+          sum by (node_type) (increase(flowforge_steps_failed_total{reason="outcome_unknown"}[15m])) > 0
+          or sum by (node_type) (flowforge_steps_failed_total{reason="outcome_unknown"}
+          unless flowforge_steps_failed_total{reason="outcome_unknown"} offset 15m) > 0
+        labels: { severity: wake }
+        annotations:
+          summary: "Nobody knows whether a step of {{ $labels.node_type }} had its effect outside"
+          action: Look in the other system before you continue the run. GET /failures lists it.
+      - alert: ConnectionsNearLimit
+        expr: >
+          sum(max by (state) (flowforge_db_server_connections{state!="limit"}))
+          > 0.8 * max(flowforge_db_server_connections{state="limit"})
+        for: 1m
+        labels: { severity: wake }
+        annotations:
+          summary: "{{ $value }} connections to PostgreSQL, more than 80 % of its limit"
+          action: Stop workers, or raise max_connections. See docs/architecture/capacity-planning.md.
+      - alert: LongTransaction
+        expr: max(flowforge_db_oldest_transaction_seconds) > 10
+        for: 30s
+        labels: { severity: wake }
+        annotations:
+          summary: "A transaction has been open for {{ $value | humanizeDuration }}"
+          action: Find it in pg_stat_activity. Its application_name says whom it belongs to.
+      - alert: ProcessAway
+        expr: up == 0
+        for: 1m
+        labels: { severity: wake }
+        annotations:
+          summary: "{{ $labels.job }} {{ $labels.instance }} gives no numbers"
+          action: It has ended, or it has too many series. See the page of the targets.
+      - alert: LoopStandsStill
+        expr: time() - flowforge_loop_last_success_seconds > 60
+        for: 30s
+        labels: { severity: wake }
+        annotations:
+          summary: "The loop {{ $labels.loop }} hasn't worked for {{ $value | humanizeDuration }}"
+          action: Look at the log of {{ $labels.instance }}.
+
+  - name: flowforge-later
+    rules:
+      - alert: InternalErrors
+        expr: >
+          sum(increase(flowforge_steps_failed_total{code="internal_error"}[15m])) > 0
+          or sum(flowforge_steps_failed_total{code="internal_error"}
+          unless flowforge_steps_failed_total{code="internal_error"} offset 15m) > 0
+        labels: { severity: morning }
+        annotations:
+          summary: Steps failed because of a mistake in FlowForge or a node
+          action: GET /failures?code=internal_error, then the log by run_id.
+      - alert: ApiFails
+        expr: >
+          sum(rate(flowforge_http_request_seconds_count{status="5xx"}[5m]))
+          > 0.05 * sum(rate(flowforge_http_request_seconds_count[5m]))
+        for: 5m
+        labels: { severity: morning }
+        annotations:
+          summary: More than 5 % of all requests end with 5xx
+          action: Look at the dashboard Failures and incidents, and at PostgreSQL.
+      - alert: AbandonedHandlers
+        expr: sum by (instance) (flowforge_worker_places_used{by="abandoned"}) > 0
+        for: 5m
+        labels: { severity: morning }
+        annotations:
+          summary: "{{ $labels.instance }} has {{ $value }} places that a hanging node holds"
+          action: Find the type of node, and correct its time limit or its code.
+      - alert: Deadlocks
+        expr: max(increase(flowforge_db_deadlocks_total[15m])) > 0
+        labels: { severity: morning }
+        annotations:
+          summary: PostgreSQL had to end a deadlock
+          action: That is a mistake in FlowForge. The log of PostgreSQL has both statements.
+      - alert: WaitingForConnections
+        expr: histogram_quantile(0.99, sum by (job, le) (rate(flowforge_db_checkout_seconds_bucket[5m]))) > 0.1
+        for: 5m
+        labels: { severity: morning }
+        annotations:
+          summary: "{{ $labels.job }} waits for a free connection for {{ $value | humanizeDuration }}"
+          action: Raise DATABASE_POOL_SIZE of this process, if PostgreSQL has connections left.
+      - alert: ProcessorIsFull
+        expr: rate(process_cpu_seconds_total[5m]) > 0.9
+        for: 10m
+        labels: { severity: morning }
+        annotations:
+          summary: "{{ $labels.job }} {{ $labels.instance }} uses its whole core"
+          action: Add workers, not places. See docs/architecture/capacity-planning.md.
+      - alert: EventLoopIsLate
+        expr: histogram_quantile(0.99, sum by (instance, job, le) (rate(flowforge_event_loop_delay_seconds_bucket[5m]))) > 0.25
+        for: 5m
+        labels: { severity: morning }
+        annotations:
+          summary: "{{ $labels.job }} {{ $labels.instance }} answers late"
+          action: Something blocks the process, often very large results.
+      - alert: MemoryGrows
+        expr: >
+          process_resident_memory_bytes > 1.1 * (process_resident_memory_bytes offset 1d)
+          and process_resident_memory_bytes > 300e6
+        for: 1h
+        labels: { severity: morning }
+        annotations:
+          summary: "{{ $labels.job }} {{ $labels.instance }} has 10 % more memory than a day ago"
+          action: Compare the load. Restarting a worker costs nothing.

@@ -33,6 +33,8 @@ for several machines says so. It was never measured.
 API × 15  +  orchestrators × 4  +  workers × (places + 3)  ≤  max_connections − 3 − reserve
 ```
 
+The active orchestrator compares this with the registered workers, and logs `connections_short` once when the server allows too few. It changes nothing by itself.
+
 A reserve of 10 is recommended, for a migration, a backup, `psql` and monitoring.
 
 | API processes | Orchestrators | Taken before the first worker | Workers with 4 places, **with reserve** | Without reserve |

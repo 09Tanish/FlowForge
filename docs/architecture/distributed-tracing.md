@@ -76,7 +76,7 @@ Every entry is one line of JSON. The field `event` has a fixed name, so that a s
 | Retries | `retry_scheduled`, `retry_due` | INFO, DEBUG | `reason`, `delay_seconds` |
 | PostgreSQL and Redis | `dependency_lost`, `dependency_back` | ERROR, INFO | `dependency`, `outage_ms` |
 | Leadership | `leader_taken`, `leader_lost` | INFO | `reason` |
-| Exhausted resources | `pool_exhausted`, `places_exhausted` | WARNING, INFO | `used`, `limit` |
+| Exhausted resources | `pool_exhausted`, `places_exhausted`, `connections_short` | WARNING, INFO, WARNING | `used`, `limit`; for the last one `needed`, `limit` |
 
 Different from the plan: names have underscores, because those of 2A to 2C already had them. A failed step has the entry "Step failed" with its error, so `step_finished` stays DEBUG for it. All places in use is normal under load, so that is INFO.
 The time that a message was on its way is in the [metrics](metrics-catalogue.md) and the timeline.

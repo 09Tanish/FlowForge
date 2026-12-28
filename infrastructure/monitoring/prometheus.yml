@@ -13,6 +13,9 @@ storage:
       time: 15d
       size: 2GB
 
+# Shown on its page. They reach nobody without an Alertmanager.
+rule_files: [/etc/prometheus/alerts.yml]
+
 # Docker answers with the address of every container of a service, so each one is found, however many
 # there are: docker compose up --scale worker=4
 scrape_configs:
