@@ -1,25 +1,31 @@
 "use client";
 
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Ban, Play } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useId, useState } from "react";
-import { OUTCOMES, RunError, StepError } from "@/components/failure-text";
+import { useCallback, useState } from "react";
+import { Dialog } from "@/components/dialog";
+import { RunError } from "@/components/failure-text";
 import { LoadState } from "@/components/load-state";
 import { Pager, usePages } from "@/components/pager";
 import { Chain, Recovery } from "@/components/recovery";
+import { RunButton } from "@/components/run-dialog";
+import { RunGraph } from "@/components/run-graph";
 import { describeCounts, RunStateLabel } from "@/components/run-state";
+import { RunTiming } from "@/components/run-timing";
+import { Code, StepRow } from "@/components/step-row";
+import { BUTTON, PRIMARY } from "@/components/styles";
 import {
+  ApiError,
   getEvents,
   getRun,
-  getStep,
   getSteps,
-  type Preview,
   type Run,
   type RunEvent,
-  type Step,
+  type RunWithInput,
 } from "@/lib/api";
-import { formatBytes, formatDate, formatDuration, formatTime, plural } from "@/lib/format";
+import { formatDate, formatDuration, formatTime } from "@/lib/format";
 import { usePolling } from "@/lib/polling";
+import { asApiError, cancelRun } from "@/lib/workflows";
 
 const isActive = (run: Run) => run.state === "pending" || run.state === "running";
 const whileActive = (run: Run) => (isActive(run) ? 2_000 : null);
@@ -50,6 +56,13 @@ export function RunDetail({ id }: { id: string }) {
         {(run) => (
           <>
             <Summary run={run} />
+            <Actions run={run} reload={polled.refresh} />
+            <RunGraph
+              runId={id}
+              workflowId={run.workflow_id}
+              version={run.workflow_version}
+              active={isActive(run)}
+            />
             <section aria-labelledby="input" className="grid gap-3">
               <h2 id="input">Input</h2>
               <InputText input={run.input} />
@@ -61,7 +74,8 @@ export function RunDetail({ id }: { id: string }) {
               </Recovery>
             )}
             {(run.recovers_run_id || run.recovered_by_run_id) && <Chain id={id} />}
-            <Timeline id={id} active={isActive(run)} />
+            <RunTiming id={id} active={isActive(run)} />
+            <Events id={id} active={isActive(run)} />
           </>
         )}
       </LoadState>
@@ -119,6 +133,81 @@ function Summary({ run }: { run: Run }) {
   );
 }
 
+function Actions({ run, reload }: { run: RunWithInput; reload: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [state, setState] = useState<"idle" | "sending" | ApiError>("idle");
+  const cancel = async () => {
+    setState("sending");
+    try {
+      await cancelRun(run.id);
+      setState("idle");
+      setConfirming(false);
+    } catch (error) {
+      setState(asApiError(error));
+    }
+    reload();
+  };
+  return (
+    <div className="flex flex-wrap gap-2">
+      {isActive(run) && (
+        <button
+          type="button"
+          className={BUTTON}
+          onClick={() => {
+            setState("idle");
+            setConfirming(true);
+          }}
+        >
+          <Ban aria-hidden className="size-4" />
+          Cancel execution
+        </button>
+      )}
+      <RunButton
+        workflowId={run.workflow_id}
+        label="Run again"
+        version={run.workflow_version}
+        input={run.input}
+        icon={<Play aria-hidden className="size-4" />}
+      />
+      <Link href={`/workflows/${run.workflow_id}`} className={BUTTON}>
+        Open the workflow
+      </Link>
+      {confirming && (
+        <Dialog
+          title="Cancel this execution?"
+          onClose={() => setConfirming(false)}
+          locked={state === "sending"}
+        >
+          <p>
+            No further steps are started. What a step has already done outside FlowForge can&apos;t
+            be undone.
+          </p>
+          {state instanceof ApiError && (
+            <p role="alert" className="border-bad border-l-2 pl-3">
+              {state.code === "run_finished"
+                ? "It has ended already."
+                : "The API didn't confirm it. Trying again is safe."}
+            </p>
+          )}
+          <div className="flex gap-3">
+            <button
+              type="button"
+              className={PRIMARY}
+              disabled={state === "sending"}
+              onClick={() => void cancel()}
+            >
+              Yes, cancel it
+            </button>
+            <button type="button" className={BUTTON} onClick={() => setConfirming(false)}>
+              Close
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
 function RunLink({ id, children }: { id: string | null; children: string }) {
   if (!id) return null;
   return (
@@ -148,18 +237,6 @@ function InputText({ input }: { input: Record<string, unknown> }) {
   );
 }
 
-function Code({ label, children }: { label: string; children: string }) {
-  return (
-    <pre
-      tabIndex={0}
-      aria-label={label}
-      className="border-line bg-canvas max-h-72 overflow-auto rounded-md border p-3 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"
-    >
-      {children}
-    </pre>
-  );
-}
-
 function Steps({ id, active }: { id: string; active: boolean }) {
   const pages = usePages();
   return (
@@ -167,7 +244,7 @@ function Steps({ id, active }: { id: string; active: boolean }) {
       <div>
         <h2 id="steps">Steps</h2>
         <p className="text-muted mt-1 text-sm">
-          Sorted by their IDs. The timeline below shows the order of execution.
+          Sorted by their IDs. The events below show the order of execution.
         </p>
       </div>
       <StepsPage key={pages.cursor} id={id} active={active} pages={pages} />
@@ -204,144 +281,6 @@ function StepsPage({ id, active, pages }: PageProps) {
   );
 }
 
-function StepRow({ id, step }: { id: string; step: Step }) {
-  const [open, setOpen] = useState(false);
-  const details = useId();
-  const last = step.last_attempt;
-  const Chevron = open ? ChevronDown : ChevronRight;
-  return (
-    <li className="p-4">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? details : undefined}
-        onClick={() => setOpen(!open)}
-        className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-left"
-      >
-        <Chevron aria-hidden className="text-muted size-4 shrink-0" />
-        <span className="min-w-0 flex-1 basis-40">
-          <span className="font-semibold [overflow-wrap:anywhere]">{step.name}</span>{" "}
-          <span className="text-muted block font-mono text-xs">{step.type}</span>
-        </span>
-        <span className="w-28">
-          <RunStateLabel state={step.state} />
-        </span>
-        <span className="text-muted w-24 text-sm">{plural(step.attempt, "attempt")}</span>
-        <span className="text-muted w-20 text-sm">
-          {last?.finished_at ? formatDuration(last.started_at, last.finished_at) : "–"}
-        </span>
-      </button>
-      {step.state === "skipped" && (
-        <p className="text-muted mt-2 text-sm">The execution took a different path.</p>
-      )}
-      {step.reused_from_run_id && (
-        <p className="text-muted mt-2 text-sm">
-          Not executed here. Its result comes from{" "}
-          <Link
-            href={`/executions/${step.reused_from_run_id}`}
-            className="text-accent font-mono text-xs underline"
-          >
-            {step.reused_from_run_id.slice(0, 8)}
-          </Link>{" "}
-          and may be out of date.
-        </p>
-      )}
-      {step.retry_at && (
-        <p className="mt-2 text-sm">
-          The last attempt failed. The next one is due at{" "}
-          <time dateTime={step.retry_at}>{formatDate(step.retry_at)}</time>.
-        </p>
-      )}
-      {last?.error && <StepError error={last.error} reason={last.reason} />}
-      {open && (
-        <div id={details} className="mt-4">
-          {/* A change of the step loads its data again. */}
-          <StepData key={`${step.state} ${step.attempt}`} id={id} node={step.node_id} />
-        </div>
-      )}
-    </li>
-  );
-}
-
-function StepData({ id, node }: { id: string; node: string }) {
-  const polled = usePolling(
-    useCallback(() => getStep(id, node), [id, node]),
-    never,
-  );
-  return (
-    <LoadState polled={polled} what="The data of this step">
-      {(step) => (
-        <div className="grid gap-5">
-          <div className="grid gap-5 lg:grid-cols-2">
-            <div className="grid min-w-0 content-start gap-2">
-              <h3 className="text-sm font-semibold">Input</h3>
-              {step.inputs.length === 0 && (
-                <p className="text-muted text-sm">Nothing arrived from another step.</p>
-              )}
-              {step.inputs.map((input, index) => (
-                <Data
-                  key={index}
-                  preview={input}
-                  title={`From ${input.source}${input.source_port === "main" ? "" : `, output ${input.source_port}`}`}
-                />
-              ))}
-              {step.input_count > step.inputs.length && (
-                <p className="text-muted text-sm">
-                  The first {step.inputs.length} of {plural(step.input_count, "input")}.
-                </p>
-              )}
-            </div>
-            <div className="grid min-w-0 content-start gap-2">
-              <h3 className="text-sm font-semibold">Output</h3>
-              {step.outputs.length === 0 && <p className="text-muted text-sm">No output.</p>}
-              {step.outputs.map((output) => (
-                <Data key={output.port} preview={output} title={`Output ${output.port}`} />
-              ))}
-            </div>
-          </div>
-          {step.attempts.length > 0 && (
-            <div>
-              <h3 className="text-sm font-semibold">Attempts, newest first</h3>
-              <ul className="mt-1 grid gap-1 text-sm">
-                {step.attempts.map((attempt) => (
-                  <li key={attempt.attempt}>
-                    {attempt.attempt}: {OUTCOMES[attempt.outcome ?? "running"]},{" "}
-                    <span className="text-muted">
-                      started {formatTime(attempt.started_at)}
-                      {attempt.error && `. ${attempt.error.message}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-    </LoadState>
-  );
-}
-
-function readable(preview: Preview): string {
-  if (!preview.is_complete) return preview.text;
-  try {
-    return JSON.stringify(JSON.parse(preview.text), null, 2);
-  } catch {
-    return preview.text;
-  }
-}
-
-function Data({ preview, title }: { preview: Preview; title: string }) {
-  return (
-    <div>
-      <p className="text-muted mb-1 text-xs [overflow-wrap:anywhere]">
-        {title} · {formatBytes(preview.size_bytes)}
-        {!preview.is_complete && " · Only the beginning is shown"}
-      </p>
-      <Code label={title}>{readable(preview)}</Code>
-    </div>
-  );
-}
-
 const EVENTS: Record<string, string> = {
   run_created: "Execution created",
   run_started: "Execution started",
@@ -362,24 +301,24 @@ function describeEvent({ type, node_id, attempt }: RunEvent): string {
   return `${node_id}: ${words}${attempt && attempt > 1 ? `, attempt ${attempt}` : ""}`;
 }
 
-function Timeline({ id, active }: { id: string; active: boolean }) {
+function Events({ id, active }: { id: string; active: boolean }) {
   const pages = usePages();
   return (
-    <section aria-labelledby="timeline" className="grid gap-3">
-      <h2 id="timeline">Timeline</h2>
-      <TimelinePage key={pages.cursor} id={id} active={active} pages={pages} />
+    <section aria-labelledby="events" className="grid gap-3">
+      <h2 id="events">Events</h2>
+      <EventsPage key={pages.cursor} id={id} active={active} pages={pages} />
     </section>
   );
 }
 
-function TimelinePage({ id, active, pages }: PageProps) {
+function EventsPage({ id, active, pages }: PageProps) {
   const { cursor } = pages;
   const polled = usePolling(
     useCallback(() => getEvents(id, cursor), [id, cursor]),
     active ? soon : never,
   );
   return (
-    <LoadState polled={polled} what="The timeline">
+    <LoadState polled={polled} what="The events">
       {({ items, next_cursor }) => (
         <>
           <ol className="border-line ml-1 border-l text-sm">
@@ -399,7 +338,7 @@ function TimelinePage({ id, active, pages }: PageProps) {
               </li>
             ))}
           </ol>
-          <Pager pages={pages} next={next_cursor} label="Pages of the timeline" />
+          <Pager pages={pages} next={next_cursor} label="Pages of the events" />
         </>
       )}
     </LoadState>

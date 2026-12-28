@@ -5,7 +5,12 @@ import ExecutionsPage from "@/app/executions/page";
 import WorkflowsPage from "@/app/workflows/page";
 import { RunDetail } from "@/components/run-detail";
 import { formatBytes, formatDuration } from "@/lib/format";
-import { EVENT, page, RUN, STEP, stubPaths } from "./helpers";
+import { EVENT, GRAPH, page, RUN, STEP, stubPaths } from "./helpers";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 afterEach(() => void vi.useRealTimers());
 
@@ -103,10 +108,10 @@ describe("execution list", () => {
     const { replies } = stubPaths({ "/runs": page([{ ...RUN, state: "running" }]) });
     render(<ExecutionsPage />);
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByText("Running")).toBeVisible();
+    expect(within(screen.getByRole("table")).getByText("Running")).toBeVisible();
     replies["/runs"] = page([RUN]);
     await act(() => vi.advanceTimersByTimeAsync(3_000));
-    expect(screen.getByText("Succeeded")).toBeVisible();
+    expect(within(screen.getByRole("table")).getByText("Succeeded")).toBeVisible();
   });
 });
 
@@ -128,6 +133,7 @@ describe("execution", () => {
 
   it("shows the steps, why one failed, and what was skipped", async () => {
     stubPaths({
+      ...GRAPH,
       [PATH]: { body: { ...RUN, state: "failed" } },
       [`${PATH}/steps`]: page([STEP, failed, skipped]),
       [`${PATH}/events`]: page([
@@ -164,6 +170,7 @@ describe("execution", () => {
     const given_up = { ...waiting, node_id: "pay", name: "Pay", state: "failed", retry_at: null };
     const later = { ...given_up, node_id: "log", name: "Log" };
     stubPaths({
+      ...GRAPH,
       [PATH]: {
         body: {
           ...RUN,
@@ -190,7 +197,8 @@ describe("execution", () => {
     const summary = await screen.findByRole("region", { name: "Summary" });
     expect(summary).toHaveTextContent("1 succeeded, 1 ready, 2 waiting");
     expect(within(summary).getByText("Deadline").nextSibling).toHaveTextContent("23 Dec 2026");
-    const [send, pay, log] = (await screen.findAllByRole("listitem")).slice(0, 3);
+    const steps = screen.getByRole("region", { name: "Steps" });
+    const [send, pay, log] = await within(steps).findAllByRole("listitem");
     expect(within(send!).getByText("Waiting")).toBeVisible();
     expect(send).toHaveTextContent(/The next one is due at 22 Dec 2026, \d\d:30:00\./);
     expect(within(send!).getByRole("time")).toHaveAttribute("datetime", "2026-12-22T11:30:00Z");
@@ -207,6 +215,7 @@ describe("execution", () => {
 
   it("says that the deadline ended an execution", async () => {
     stubPaths({
+      ...GRAPH,
       [PATH]: {
         body: {
           ...RUN,
@@ -231,6 +240,7 @@ describe("execution", () => {
 
   it("shows a code of a failed execution that this version doesn't know", async () => {
     stubPaths({
+      ...GRAPH,
       [PATH]: { body: { ...RUN, state: "failed", error_code: "something_new" } },
       [`${PATH}/steps`]: page([STEP]),
       [`${PATH}/events`]: page([EVENT]),
@@ -243,6 +253,7 @@ describe("execution", () => {
 
   it("shows the data of a step on request, and says if it is cut", async () => {
     const { fetchStub } = stubPaths({
+      ...GRAPH,
       [PATH]: { body: RUN },
       [`${PATH}/steps`]: page([STEP]),
       [`${PATH}/events`]: page([EVENT]),
@@ -279,6 +290,7 @@ describe("execution", () => {
   it("loads the final steps when the run ends, and then stops asking", async () => {
     vi.useFakeTimers();
     const { replies, fetchStub } = stubPaths({
+      ...GRAPH,
       [PATH]: { body: { ...RUN, state: "running", finished_at: null } },
       [`${PATH}/steps`]: page([{ ...STEP, state: "running" }]),
       [`${PATH}/events`]: page([EVENT]),

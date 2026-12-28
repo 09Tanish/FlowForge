@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { RunList } from "@/components/run-list";
 
 export const metadata: Metadata = { title: "Executions" };
@@ -10,7 +11,9 @@ export default function ExecutionsPage() {
         <h1>Executions</h1>
         <p className="text-muted mt-1">Every run of a workflow, newest first.</p>
       </header>
-      <RunList />
+      <Suspense>
+        <RunList />
+      </Suspense>
     </div>
   );
 }
