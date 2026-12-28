@@ -23,10 +23,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # Format 1 is compared with an accepted release in the history.
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
@@ -44,10 +44,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # Format 1 is compared with an accepted release in the history.
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
       - name: Install and import the core alone
@@ -71,8 +71,8 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -92,8 +92,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
@@ -102,7 +102,7 @@ jobs:
           uv run pytest tests/integration -v
           --ignore-glob='*/test_engine_*.py' --ignore-glob='*/test_delivery_*.py'
           --ignore-glob='*/test_distributed_*.py' --ignore-glob='*/test_worker_*.py'
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: integration-container-logs
@@ -113,8 +113,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
@@ -138,7 +138,7 @@ jobs:
         run: uv run pytest tests/integration/test_engine_container.py -v
       - name: Demonstrations
         run: uv run python tests/demos/demonstrate.py >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: engine-container-logs
@@ -149,8 +149,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
@@ -162,7 +162,7 @@ jobs:
         run: uv run pytest tests/integration/test_delivery_backpressure.py -v
       - name: Demonstrations
         run: uv run python tests/demos/deliver.py >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: delivery-container-logs
@@ -173,8 +173,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
@@ -202,7 +202,7 @@ jobs:
         run: uv run python tests/demos/retry.py >> "$GITHUB_STEP_SUMMARY"
       - name: Demonstrations of recovery runs
         run: uv run python tests/demos/recover.py >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: distributed-container-logs
@@ -213,8 +213,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -223,6 +223,23 @@ jobs:
         run: |
           cp .env.example .env
           docker compose --profile scheduling up --build --wait
+      # Libraries with a known serious vulnerability that has a correction stop the build. Packages of
+      # the base images are only listed, because their correction comes from somebody else.
+      - name: Audit the dependencies
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Audit the libraries in our images
+        run: |
+          for image in api worker scheduler web; do
+            name=$(docker compose --profile scheduling images --format json "$image" \
+              | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["ID"])')
+            trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --pkg-types os "$name"
+            trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed --pkg-types library "$name"
+          done
       - name: Install Playwright
         working-directory: tests/e2e
         run: |
@@ -242,7 +259,7 @@ jobs:
       - name: Show container logs
         if: failure()
         run: docker compose --profile scheduling logs --no-color
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: playwright-report
