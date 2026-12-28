@@ -10,7 +10,7 @@ from typing import Any, Self
 
 import asyncpg  # type: ignore[import-untyped]
 from sqlalchemy import AsyncAdaptedQueuePool, MetaData, event, text
-from sqlalchemy.exc import DBAPIError, DisconnectionError
+from sqlalchemy.exc import DBAPIError, DisconnectionError, InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Session
 from sqlalchemy.pool import PoolProxiedConnection
@@ -48,7 +48,7 @@ def create_engine(settings: Settings, name: str = "flowforge") -> AsyncEngine:
     """
     engine = create_async_engine(
         settings.database_url,
-        poolclass=_MeasuredPool if metrics.is_on() else AsyncAdaptedQueuePool,
+        poolclass=_MeasuredPool if metrics.is_on() else _Pool,
         pool_size=settings.database_pool_size,
         max_overflow=0,
         # Longer than a transaction may take. Its own limit then ends the waiting, with an error
@@ -94,7 +94,17 @@ def _check_connection(connection: Any, _record: object, _proxy: object) -> None:
         raise DisconnectionError from error
 
 
-class _MeasuredPool(AsyncAdaptedQueuePool):
+class _Pool(AsyncAdaptedQueuePool):
+    def connect(self) -> PoolProxiedConnection:
+        try:
+            return super().connect()
+        except InvalidRequestError as error:
+            # PostgreSQL has ended every connection that the pool tried. That is an outage, but
+            # SQLAlchemy reports it like a mistake in the program.
+            raise ConnectionResetError("PostgreSQL ends all connections") from error
+
+
+class _MeasuredPool(_Pool):
     """SQLAlchemy has an event for the end of the wait for a connection, but none for its start."""
 
     forget: Callable[[], None] | None = None

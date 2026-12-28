@@ -5,13 +5,21 @@ from collections import Counter
 
 import pytest
 from engines import Parts, Runs, chain
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.exc import DisconnectionError
 from test_worker_registry import registration
 
 from flowforge_engine import registry
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.monitoring import Happened
-from flowforge_shared.database import LEADER_LOCK, OwnConnection, create_engine, transaction
+from flowforge_shared import metrics
+from flowforge_shared.database import (
+    LEADER_LOCK,
+    OwnConnection,
+    create_engine,
+    is_unavailable,
+    transaction,
+)
 
 pytestmark = pytest.mark.usefixtures("nothing_remains")
 
@@ -34,6 +42,25 @@ async def test_no_request_fails_because_its_connection_has_just_ended(runs: Runs
         await asyncio.sleep(turn % 20 * 0.0002)
         seen[(await runs.api.get(path)).status_code] += 1
     assert seen == {200: 120}
+
+
+@pytest.mark.parametrize("measured", [False, True])
+async def test_connections_that_end_again_and_again_are_an_outage(
+    engine_settings: EngineSettings, monkeypatch: pytest.MonkeyPatch, *, measured: bool
+) -> None:
+    """The pool tries another connection, and then gives up with an error of another kind."""
+    monkeypatch.setattr(metrics, "is_on", lambda: measured)
+    engine = create_engine(engine_settings)
+
+    @event.listens_for(engine.sync_engine, "checkout")
+    def ended(*_: object) -> None:
+        raise DisconnectionError
+
+    with pytest.raises(ConnectionResetError) as error:
+        async with transaction(engine, 5) as session:
+            await session.execute(text("SELECT 1"))
+    assert is_unavailable(error.value)
+    await engine.dispose()
 
 
 async def test_a_lock_of_its_own_reports_an_ended_connection_as_such(
