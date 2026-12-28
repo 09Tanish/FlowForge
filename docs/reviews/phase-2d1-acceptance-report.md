@@ -56,6 +56,9 @@ one works. That needs a pool with several connections. Measured with 300 request
 | --- | --- | --- |
 | 1 | 0 of 400 | 0 of 300 |
 | 2 | 66 of 300 | 68 of 300 |
+| 5 | 71 of 300 | 95 of 300 |
+
+With five, this code had more of them. One measurement each can't say whether that is more than chance.
 
 The test usually has only one connection. With metrics, counting a cancelled run takes a second one for a moment, and it stays in the pool. An API that is really used has several anyway. Nothing is lost or executed twice. It isn't changed here, because
 it is older behaviour, and is an open finding in [`TECHNICAL_DEBT.md`](../TECHNICAL_DEBT.md), proposed for 2D.4.
