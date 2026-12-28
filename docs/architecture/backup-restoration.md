@@ -1,6 +1,6 @@
 # Backup and restoration
 
-**A plan, with one rehearsal.** There is no script for backups in FlowForge yet, and no schedule. The proposed procedure below was carried out once, with throwaway data: [what was proven](#the-rehearsal-of-2026-12-27).
+**Built in milestone 2D.5:** a [script](#the-script) saves, checks and restores, and `tests/integration/test_backup.py` proves it after every change. Nothing makes backups by itself: [who starts it](#regularly) is up to the operator.
 The decision is [0013](../decisions/0013-observability-and-reliability.md).
 
 ## What has to be saved
@@ -21,9 +21,51 @@ The decision is [0013](../decisions/0013-observability-and-reliability.md).
 | 2B works with its own backup from before the migrations | PASS, throwaway data | The same |
 | Backup **while everything works**, restored in **another** server, with an empty Redis | PASS, 29 of 29 checks, throwaway data, 2026-12-27 | [Below](#the-rehearsal-of-2026-12-27) |
 | Backup of a large database, with its duration | **NOT RUN** | Milestone 2D.5 |
-| A damaged backup is noticed | **NOT RUN** | Milestone 2D.5 |
+| A damaged backup is noticed: a changed bit, a missing end, no description, an unreadable file | PASS, automated | `test_a_damaged_backup_is_noticed` |
+| Backup during work with the script, restored in another server, then executed on | PASS, automated | `test_a_backup_during_work_is_restored_in_another_server` |
 | Point-in-time recovery | **NOT RUN**, not planned before a deployment | [Decisions](#what-a-backup-cant-do) |
 | Backup of a real deployment | **NOT RUN**: there is none | – |
+
+## The script
+
+It needs Docker with the running installation, and [uv](../development/setup.md). It asks for no password, because it works through the container of PostgreSQL. `--project` is the name of the Compose project, `flowforge` by default.
+
+```bash
+uv run python infrastructure/backup/backup.py backup
+```
+
+This writes `backups/flowforge-<UTC time>/` with the file of `pg_dump` and `about.json`: commit, migration, checksum of the file, and the number of rows and a checksum of each table, from the same moment. Everybody can go on working. A folder that ends with `.unfinished` is no backup.
+**The file contains all inputs and outputs in plain text.** Only your user may read it. Encrypt it before it leaves the machine, for example with `gpg --encrypt`. The script deletes nothing, also no old backups.
+
+```bash
+uv run python infrastructure/backup/backup.py verify backups/<folder>
+```
+
+To restore, start an empty PostgreSQL as another project, on another port, and restore into it. The script refuses a database that isn't empty, a damaged file and another major version. At the end it compares every row with the backup.
+
+```bash
+POSTGRES_PORT=5533 docker compose -p flowforge-restored up --wait postgres
+```
+
+```bash
+uv run python infrastructure/backup/backup.py restore backups/<folder> --project flowforge-restored
+```
+
+Then follow [Restoration](#procedure) from step 4. This lists all steps that haven't ended and must not be executed twice, so that you can [decide](#what-was-in-progress) about them **before** an orchestrator starts:
+
+```bash
+uv run python infrastructure/backup/backup.py in-progress --project flowforge-restored
+```
+
+To cancel such a run, start only the API and use `POST /api/v1/runs/{id}/cancel`.
+
+### Regularly
+
+FlowForge doesn't start backups. On Linux, a line for `cron` does, here at 02:00. Check now and then that it worked, and restore one from time to time: only that proves a backup.
+
+```text
+0 2 * * *  cd /path/to/FlowForge && uv run python infrastructure/backup/backup.py backup >> backups/log.txt 2>&1
+```
 
 ## Procedure
 
@@ -50,7 +92,7 @@ The decision is [0013](../decisions/0013-observability-and-reliability.md).
 
 | What | How | Must hold |
 | --- | --- | --- |
-| Migration | `alembic_version` | `0007`, and the release belongs to it |
+| Migration | `alembic_version` | The one in `about.json`, and the release belongs to it |
 | Every row | Number and checksum of each table | Same as in the backup |
 | Workflow versions | Try to change one | Refused by the trigger |
 | Execution history | Send the events of each run to the core again, as the tests do | Arrives at exactly the saved state |
@@ -72,7 +114,7 @@ The decision is [0013](../decisions/0013-observability-and-reliability.md).
 | **Step ready, executed after the backup** | **Is executed again**, because FlowForge doesn't know about it | **An outside effect happens twice.** [Shown](#the-rehearsal-of-2026-12-27) in the rehearsal |
 
 The last row can't be prevented by FlowForge alone. Against it: the key of the operation is the same in both executions if the service [supports it](linked-recovery.md), short distances between backups, and, for a restoration after damage, cancelling the runs in progress before the workers start.
-**Proposed for 2D.5:** a documented query that lists all runs in progress whose next steps have outside effects.
+The [command `in-progress`](#the-script) lists these steps.
 
 ## Redis from PostgreSQL
 
@@ -113,11 +155,11 @@ The switch stays `false`. After the first use of format 2 or of recovery runs, [
 | | Evidence | State |
 | --- | --- | --- |
 | 1 | Backup and restoration of format 2, waiting steps and recovery runs, every row compared | PASS, 29 of 29 checks, throwaway data, 2026-12-27 |
-| 2 | The same as an automated test in the repository, so that it stays true after later migrations | NOT RUN, 2D.5 |
-| 3 | A script that the owner has used, with a file that was restored from another machine | NOT RUN, 2D.5 |
+| 2 | The same as an automated test in the repository, so that it stays true after later migrations | PASS, `tests/integration/test_backup.py` |
+| 3 | A script that the owner has used, with a file that was restored from another machine | The script exists. **The owner hasn't used it yet.** |
 | 4 | Backup and restoration with 100,000 runs, with both durations | NOT RUN, 2D.5 |
 | 5 | A backup from **right before the switch** exists, and the way back with it was rehearsed | NOT RUN, on the day of the switch |
-| 6 | The dashboards or `/metrics` show retries, waiting steps and overdue ones | NOT RUN, 2D.1 |
+| 6 | The dashboards or `/metrics` show retries, waiting steps and overdue ones | PASS, [dashboard 6](operational-dashboards.md#6-retries-and-recovery) |
 | 7 | The stability test over 8 hours with many retries has passed | NOT RUN, 2D.5 |
 | 8 | The owner agrees | Open |
 

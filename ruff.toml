@@ -7,4 +7,5 @@ select = ["ASYNC", "B", "E", "F", "I", "N", "PL", "RUF", "S", "SIM", "UP", "W"]
 
 [lint.per-file-ignores]
 # Tests assert, compare with literals, use throwaway passwords and call the docker CLI.
+"infrastructure/**" = ["S603", "S607", "T201"]  # Tools for the command line, which run Docker.
 "**/tests/**" = ["PLR2004", "S101", "S105", "S106", "S603", "S607"]

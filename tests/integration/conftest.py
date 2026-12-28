@@ -54,11 +54,12 @@ class Response:
 
 
 class Stack:
-    def __init__(self) -> None:
-        self.environment = {**os.environ, **ENVIRONMENT}
+    def __init__(self, project: str = PROJECT, **changes: str) -> None:
+        self.project = project
+        self.environment = {**os.environ, **ENVIRONMENT, **changes}
 
     def compose(self, *args: str) -> str:
-        command = ["docker", "compose", "-p", PROJECT, "--env-file", ".env.example"]
+        command = ["docker", "compose", "-p", self.project, "--env-file", ".env.example"]
         result = subprocess.run(
             [*command, *args],
             cwd=ROOT,

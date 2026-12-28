@@ -32,4 +32,4 @@ strict = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 mypy_path = "tests/integration"
-files = ["packages/core", "packages/shared", "apps/api", "services/engine", "services/scheduler", "tests/integration", "tests/demos"]
+files = ["packages/core", "packages/shared", "apps/api", "services/engine", "services/scheduler", "tests/integration", "tests/demos", "tests/reliability", "infrastructure"]

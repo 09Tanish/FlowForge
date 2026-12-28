@@ -373,6 +373,9 @@ class Test:
             self.workflows[kind] = await published(self.runs.api, body())
         await self.start_all()
         reached = self.options.capacity or await self.capacity()
+        # A process that has never worked has no threads, and only some of its connections.
+        await asyncio.gather(*(self.submit("small-25") for _ in range(20)))
+        await self.drain(60)
         rate = reached * self.options.share
         idle = await self.settled()
         self.write(
