@@ -18,7 +18,7 @@
 | `tests/integration/test_failed_runs.py` | Docker | [List of failures and reviews](../api/failures.md): filters, pages, simultaneous reviews, all attempts of a step |
 | `tests/integration/test_worker_*.py` | Docker | [Stopping in time](../architecture/graceful-shutdown.md#proof), also during outages, and the [registry](../architecture/worker-registry.md#proof) |
 | `tests/integration/test_metrics_*.py` | Docker | [Metrics](../architecture/metrics.md): every one of them compared with PostgreSQL or a known event, [listed here](../reviews/phase-2d1-metric-tests.md), and the optional Compose file |
-| `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
+| `tests/e2e` | A running stack | Sign-in, roles, users and the audit log, startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
 
 ## Python, from the root
 
@@ -140,6 +140,11 @@ npm test
 ```
 
 ## End-to-end
+
+The tests run with sign-in **on**, as `.env.example` has it. Before them, `global-setup.ts` makes an administrator of its own with
+`docker compose exec api python -m flowforge_api create-admin`, so run them where `docker compose` reaches that stack. Every test signs in
+anew, because the refresh cookie changes with each use. Use the same host name for the interface and the API (`localhost`): the cookie is
+`SameSite=Strict`. A test fails if the browser blocks anything because of the Content-Security-Policy.
 
 From the root. The tests of schedules need the scheduler:
 
