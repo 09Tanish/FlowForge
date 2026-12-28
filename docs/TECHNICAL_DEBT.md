@@ -63,7 +63,7 @@ fine for local development, but a policy has to be approved **before a deploymen
 | --- | --- | --- | --- |
 | F-14 | P3 | `npm run dev` creates an untracked `AGENTS.md` | `next.config.ts` |
 | F-16 | P3 | The base images contain packages with known vulnerabilities | Dockerfiles, `docker-compose.yml` |
-| F-26 | P3 | Cancelling 1,000 large runs takes up to 23 seconds | `runs.py` |
+| F-26 | P3 | Cancelling 1,000 large runs is close to its limit of 10 seconds | `runs.py` |
 | F-25 | P3 | If all workers stand still at once, a lost attempt is noticed up to 10 seconds late | `database.py`, proposal 0015 |
 
 ### F-16 Known vulnerabilities in the container images
@@ -92,10 +92,10 @@ Found on 2026-12-28 with [scenario R13](benchmarks/phase-2d4.md#r13-all-workers-
 - **When it matters:** if a whole machine with all workers pauses while PostgreSQL goes on elsewhere. A single frozen worker is covered by F-23.
 - **Correction:** a shorter limit for waiting on the side of PostgreSQL changes how long workers wait for a run, which is [proposal 0015](decisions/0015-locked-runs.md). So nothing was changed.
 
-### F-26 (P3) Cancelling 1,000 large runs takes longer than 10 seconds
+### F-26 (P3) Cancelling 1,000 large runs is close to its limit
 
-Found on 2026-12-28 with [scenario R18](benchmarks/phase-2d4.md#r18-1000-runs-are-cancelled): 10.3 to 23.2 seconds for 1,000 runs of 200 steps, against a proposed limit of 10. Each one is cancelled correctly and at once when its request is handled. Only all of them together take long, because 200,000 steps are written one run at a time.
-There is no request that cancels many runs, so this needs a program. **Correction if it matters:** end the steps with one statement for each run. Not planned.
+Found on 2026-12-28 with [scenario R18](benchmarks/phase-2d4.md#r18-1000-runs-are-cancelled). 1,000 runs of 200 steps are cancelled in 8.5 to 8.7 seconds on a quiet machine, and the proposed limit is 10. **Beside other work it took 10.3 to 23.2 seconds.** Each one is cancelled correctly.
+Only all of them together take long, because 200,000 steps are written one run at a time. There is no request that cancels many runs, so this needs a program. **Correction if it matters:** end the steps with one statement for each run. Not planned.
 
 ## Not verified
 

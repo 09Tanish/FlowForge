@@ -31,7 +31,7 @@ Each scenario has disposable containers, real processes and a load of small runs
 | R15 | 6,000 runs at once | **PASS** | All ended, none started before an older one. [Limits of this test](#r15-6000-runs-at-once). |
 | R16 | Nodes that never end | **PASS** | 39 runs failed as they should, 8 restarts of full workers, the others went on |
 | R17 | A storm of retries | **PASS** in the integration tests | `test_new_runs_beside_many_due_retries` |
-| R18 | 1,000 running runs of 200 steps cancelled at once | **FAIL**, 4 of 4 rounds | [Below](#r18-1000-runs-are-cancelled) |
+| R18 | 1,000 running runs of 200 steps cancelled at once | **PASS on a quiet machine**, 2 of 2 rounds. FAIL on a busy one, 4 of 4. | [Below](#r18-1000-runs-are-cancelled) |
 | R19 | Somebody locks one run for 9 s, again and again | **FAIL** | [Below](#r19-somebody-locks-one-run) |
 | R20 | A chain of recovery runs is interrupted | **PASS** in the integration tests | `test_a_failure_while_creating_leaves_no_trace`, `test_a_worker_crashes_during_a_recovery_run` |
 
@@ -54,7 +54,7 @@ The counts of rounds 3 and 4 are the differences to the round before, because th
 
 ### R18: 1,000 runs are cancelled
 
-Finding [F-26](../TECHNICAL_DEBT.md#f-26-p3-cancelling-1000-large-runs-takes-longer-than-10-seconds). The proposed limit was 10 seconds. With 20 requests at the same time it took **10.3, 19.4, 23.2 and 17.2 s**. All 1,000 were cancelled each time, and no step began afterwards. A single request takes 0.2 to 0.5 s in this queue.
+Finding [F-26](../TECHNICAL_DEBT.md#f-26-p3-cancelling-1000-large-runs-takes-longer-than-10-seconds). The proposed limit was 10 seconds. With 20 requests at the same time it took **10.3, 19.4, 23.2 and 17.2 s** beside other development, and **8.7 and 8.5 s** when nothing else ran, with the code after 2D.3. All 1,000 were cancelled each time, and no step began afterwards.
 Each cancellation writes the end of about 200 steps, so 200,000 rows change.
 
 ### R19: somebody locks one run
