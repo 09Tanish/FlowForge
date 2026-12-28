@@ -1,6 +1,6 @@
 # Phase 2D.1: what the metrics cost
 
-Three series of the engine, each of all six loads, and two of the API. **The goal: at most 5 % less throughput, and the whole 95 % interval has to say so.** The first two didn't prove it for every load. After each of them the metrics became cheaper, and everything was measured again. No metric was removed for it.
+Three series of the engine, each of all six loads, and two of the API. **The goal: at most 5 % less throughput, and the whole 95 % interval has to say so.** The first two series of the engine didn't prove it for every load, **the third one did**. After each of them the metrics became cheaper, and everything was measured again. No metric was removed for it.
 
 ## The rules, written before each series
 
@@ -25,6 +25,63 @@ Three series of the engine, each of all six loads, and two of the API. **The goa
 | 40 chains of 10, 100 ms each | 4 | 1.5 % | 1.1 to 2.2 % | PASS |
 
 40 rounds each, 480 measurements. Every run succeeded, and the metrics counted exactly the steps that PostgreSQL has.
+
+## The third series: all six loads
+
+| Load | Workers | Rounds | Steps/s before | With metrics | Loss | Interval | At most 5 % |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| one fan-out of 1000 | 1 | 40 | 98.8 | 95.6 | 2.5 % | 1.4 to 2.9 % | **PASS** |
+| one fan-out of 1000 | 4 | 80 | 104.9 | 103.6 | 1.4 % | 0.6 to 2.6 % | **PASS** |
+| 40 fan-outs of 25 | 1 | 80 | 113.5 | 110.0 | 3.2 % | 2.7 to 3.9 % | **PASS** |
+| 40 fan-outs of 25 | 4 | 40 | 230.0 | 222.1 | 3.1 % | 2.0 to 3.9 % | **PASS** |
+| 100 chains of 10 | 4 | 40 | 211.2 | 202.9 | 2.4 % | 1.9 to 3.8 % | **PASS** |
+| 40 chains of 10, 100 ms each | 4 | 40 | 127.2 | 125.1 | 1.3 % | 0.9 to 2.0 % | **PASS** |
+
+640 measurements on 2026-12-28. Every run succeeded, no attempt was repeated, and the metrics counted exactly the steps of PostgreSQL in 320 of 320. Everything else on the machine used 0.20 cores in the
+middle and 0.46 at most.
+
+### What else it costs
+
+Before → with metrics, medians. In brackets the difference within a round and its interval.
+
+| Load, workers | Median ms of an attempt | P95 ms | P99 ms | Processor time |
+| --- | --- | --- | --- | --- |
+| one fan-out of 1000, 1 | 14.8 → 15.1 (+2.1 %, 1.2 to 2.6) | 17.2 → 17.5 (+2.1 %) | 18.9 → 19.4 (+1.6 %, −0.2 to 3.8) | +3.0 % |
+| one fan-out of 1000, 4 | 35.0 → 35.5 (+1.0 %, 0.0 to 2.8) | 69.0 → 70.4 (+1.5 %) | 91.3 → 93.2 (0.0 %, −1.5 to 2.0) | +3.1 % |
+| 40 fan-outs of 25, 1 | 10.7 → 11.1 (+3.4 %, 2.7 to 4.0) | 13.0 → 13.4 (+3.7 %) | 15.0 → 15.7 (+4.5 %, 3.2 to 5.4) | +3.8 % |
+| 40 fan-outs of 25, 4 | 20.1 → 20.7 (+2.8 %, 1.5 to 4.4) | 29.2 → 30.3 (+2.7 %) | 39.6 → 41.8 (**+6.1 %**, 1.0 to 9.2) | +4.1 % |
+| 100 chains of 10, 4 | 21.0 → 21.8 (+2.6 %, 1.6 to 3.9) | 30.3 → 31.2 (+2.7 %) | 34.9 → 36.6 (+3.5 %, 1.2 to 4.9) | +3.3 % |
+| 40 chains of 10, 100 ms each, 4 | 113.1 → 113.9 (+0.5 %, 0.4 to 0.7) | 120.4 → 121.8 (+0.8 %) | 125.2 → 127.9 (+1.5 %, 0.9 to 2.1) | +3.9 % |
+
+- **Unfavourable:** the slowest 1 % of the attempts got up to 6.1 % slower with 40 runs at once. That is 2 ms. The goal is about throughput, so this doesn't fail it.
+- **Memory:** 3 MiB more in each process, 3.7 to 4.0 %. At most 88 MiB.
+- **PostgreSQL:** between 0.6 % fewer and 0.3 % more transactions, and between 0.4 % fewer and 0.2 % more statements. The snapshot is hidden in that.
+- **A scrape** takes 7 to 14 ms in the middle, and the slowest one of a measurement usually up to 21 ms. It gives 45 KiB. An orchestrator has 554 series and a worker 543 to 560. None failed.
+
+## Several readers
+
+8 rounds of "40 fan-outs of 25" with 4 workers, each process read **every second**, compared with one reader every 15 seconds:
+
+| Readers of each process | Loss | Interval | P99 of an attempt | Scrape, median |
+| --- | --- | --- | --- | --- |
+| 1 every second | 1.1 % | −0.2 to 3.1 % | +4.0 %, not provable | 12 ms |
+| 5 every second | **4.9 %** | 1.8 to 8.8 % | **+40 %** | 35 ms |
+| 20 every second | **14.8 %** | 12.2 to 16.9 % | **+110 %** | 117 ms |
+
+**So one Prometheus is meant, or two, every 15 seconds.** Writing the answer takes processor time from the same process that does the work. The goal of 5 % is about one reader every 15 seconds. Whoever can reach the port can slow
+FlowForge down. That is one more reason why it is never public.
+
+## The first series, and what was changed after each
+
+12 rounds with the code of `ca4babe`: three loads passed, three were not provable, with intervals up to 10.1 %.
+
+| After | Changed | Commit |
+| --- | --- | --- |
+| First series | Durations are only noted, and entered 100 at a time or when somebody reads | `9c4bbe7` |
+| Second series | Counters too, and the statements of a transaction together | `a01c845` |
+
+A short profile, with samples every 2 ms, gave the metrics 4.1 % of the processor time of the engine at first, 3.2 % after the first change and an **estimated** 2.2 % after the second. Doing it one at a time is
+expensive because the real work in between pushes the library out of the caches of the processor.
 
 ## The API, and the rules of its second series
 

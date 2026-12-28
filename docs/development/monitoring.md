@@ -27,6 +27,9 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml
 | Kept for | 15 days, but about 2 GB at most, in the volume `prometheus-data` | the same file |
 | Largest answer of a process | 5,000 series and 2 MB. Above that, Prometheus shows it as down. | the same file |
 
+**Keep it at one or two readers and every 15 seconds.** The process that does the work also writes the answers. Five readers every second cost about 5 % of the throughput, and twenty 15 %:
+[measured](../benchmarks/phase-2d1.md#several-readers).
+
 After a change of `prometheus.yml`, check it, then restart Prometheus:
 
 ```bash
