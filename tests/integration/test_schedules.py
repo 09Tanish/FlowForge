@@ -271,9 +271,14 @@ async def test_a_due_schedule_gets_one_run_and_a_next_time(
     assert (occurrence["outcome"], occurrence["missed"]) == ("run_created", 0)
     run = await runs.read(occurrence["run_id"])
     assert (run["state"], run["input"]) == ("pending", {"secret": "do-not-log"})
+    assert run["trigger"] == "schedule"
     ((key,),) = await runs.rows("SELECT idempotency_key FROM runs")
     due_at = when(occurrence["due_at"]).isoformat()
     assert key == f"schedule:{created['id']}:{due_at}"
+    taken = await runs.api.post(
+        f"/workflows/{run['workflow_id']}/runs", json={}, headers={"Idempotency-Key": key}
+    )
+    assert taken.json()["error"]["code"] == "reserved_idempotency_key"
     after = await read(runs, created["id"])
     assert when(after["next_at"]) == when(occurrence["due_at"]) + timedelta(hours=1)
     assert after["revision"] == 1, "an ETag has to stay valid while the schedule works"
