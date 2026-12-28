@@ -14,6 +14,7 @@ from concurrent.futures import Future
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
+from itertools import islice
 from random import random
 from threading import Thread
 from time import monotonic
@@ -22,10 +23,13 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import ARRAY, Text, case, cast, exists, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.dml import ReturningUpdate
 
 from flowforge_core.definition import Edge, Node
 from flowforge_core.failures import FailureCode, NodeError
 from flowforge_core.planning import (
+    Decision,
+    Execution,
     ExecutionPlan,
     StepStarted,
     StepSucceeded,
@@ -104,6 +108,17 @@ class NotForUsError(Exception):
     """This worker has no handler for the step, but another one does."""
 
 
+@dataclass(eq=False)
+class _Result:
+    """The end of an attempt that is to be saved, maybe together with others of its run."""
+
+    claim: Claim
+    outputs: Mapping[str, Any]
+    failure: Failure | None
+    saved: asyncio.Future[bool]  # False: not by the group, so do it alone.
+    outcome: str | None = None
+
+
 class Worker:
     def __init__(
         self, storage: Storage, handlers: Handlers, loop: Loop, stream: TaskStream, owner: UUID
@@ -120,6 +135,8 @@ class Worker:
         self._threads: dict[Claim, float | None] = {}
         # Until when each claim is surely ours, by the local clock. Shorter than in PostgreSQL.
         self._ours_until: dict[Claim, float] = {}
+        # For each run whose lock a result waits for, the results that will be saved with it.
+        self._joining: dict[UUID, list[_Result]] = {}
         self._looked_at: Delivery | None = None  # The last one, which may have to wait here.
         self._full_since_report = -math.inf
         monitor = storage.monitor
@@ -150,6 +167,8 @@ class Worker:
         if delivery is not self._looked_at:
             self._looked_at = delivery
             self._took("local", delivery.received_at)
+        if await self._begin_together(free):
+            return True
         try:
             done = await self._consider(delivery)
         except Exception as error:
@@ -186,10 +205,47 @@ class Worker:
             )
             return False  # It isn't acknowledged, so it goes to another worker.
         if claim:
-            task = asyncio.create_task(self._handle(claim))
-            self._tasks[claim] = task
-            task.add_done_callback(lambda _: self._forget(claim))
+            self._begin(claim)
         return True
+
+    def _begin(self, claim: Claim) -> None:
+        task = asyncio.create_task(self._handle(claim))
+        self._tasks[claim] = task
+        task.add_done_callback(lambda _: self._forget(claim))
+
+    async def _begin_together(self, free: int) -> bool:
+        """Claim the next steps with one transaction, if they belong to the same run.
+
+        So a large run is locked less often. The order of the messages stays. False: nothing was
+        claimed, because one of the steps isn't as its message says. Then each is considered alone.
+        """
+        messages = list[StepMessage]()
+        for delivery in islice(self._received, free):
+            message = delivery.message
+            if message is None or (messages and message.run_id != messages[0].run_id):
+                break
+            if any(message.node_id == other.node_id for other in messages):
+                break  # A copy.
+            messages.append(message)
+        if len(messages) <= 1 or messages[0].run_id in self.storage.aside:
+            return False
+        began = monotonic()
+        try:
+            claims = await self._claim_together(messages)
+        except Exception as error:
+            if is_unavailable(error):
+                raise  # As in _consider.
+            return False  # Alone, it is found out whose fault it is.
+        used = [self._received.popleft() for _ in claims]
+        for claim, delivery in zip(claims, used, strict=True):
+            if delivery is not self._looked_at:
+                self._took("local", delivery.received_at)
+            self._took("claim", began, claim)
+            self.storage.monitor.report(Happened.CLAIM_ACCEPTED, about=claim.about)
+            self._begin(claim)
+        for delivery in used:
+            await self._acknowledge(delivery)
+        return bool(claims)
 
     async def _acknowledge(self, delivery: Delivery) -> None:
         """Nothing depends on it. Without it the message comes again, and is refused."""
@@ -266,28 +322,46 @@ class Worker:
         self.storage.monitor.report(Happened.CLAIM_ACCEPTED, about=message.about)
         return claim
 
+    async def _claim_together(self, messages: list[StepMessage]) -> list[Claim]:
+        """Reserve all of these steps of one run, or none."""
+        run_id = messages[0].run_id
+        lease = Lease(self.owner, self.storage.settings.engine_lease_seconds)
+        claimed_from, claims = monotonic(), list[Claim]()
+        async with self.storage.transaction("claim") as session:
+            with self.storage.monitor.locking():
+                run = (await session.execute(_lock_for(messages[0]))).one_or_none()
+            if run is None:
+                return []
+            plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
+            saved = await load_locked_run(session, run_id, self.storage.states.get, plan)
+            if not all(self._is_ready(message, plan, saved.execution) for message in messages):
+                return []
+            for message in messages:
+                node, attempt = message.node_id, message.attempt
+                event = StepStarted(node, attempt)
+                _, saved = await save_event(session, plan, saved, event, lease=lease)
+                sources = active_inputs(plan, saved.execution, node)
+                operation = run.origin_run_id or run_id
+                claims.append(Claim(run_id, plan, node, attempt, sources, operation))
+            self.storage.keep_when_committed(session, saved)
+        for claim in claims:
+            self._ours_until[claim] = claimed_from + lease.seconds
+        return claims
+
+    def _is_ready(self, message: StepMessage, plan: ExecutionPlan, execution: Execution) -> bool:
+        step = execution.steps.get(message.node_id)
+        if step is None or step.state is not StepState.READY or step.attempt != message.attempt - 1:
+            return False
+        contract = plan.contracts[message.node_id]
+        return (contract.name, contract.version) in self.handlers
+
     async def _claim(self, message: StepMessage) -> Claim:
         settings = self.storage.settings
         run_id, node, attempt = message.run_id, message.node_id, message.attempt
         claimed_from = monotonic()
-        # Part of the statement that locks the run. So a copy, of which there may be many, costs
-        # neither the lock nor the state of the whole run.
-        is_next = exists().where(
-            Step.run_id == run_id,
-            Step.node_id == node,
-            Step.state == StepState.READY,
-            Step.attempt == attempt - 1,
-        )
-        lock = (
-            update(Run)
-            .where(Run.id == run_id, Run.state == RunState.RUNNING, is_next)
-            .values(claimed_at=func.clock_timestamp())
-            .returning(Run.workflow_id, Run.workflow_version, Run.origin_run_id)
-            .execution_options(synchronize_session=False)
-        )
         async with self.storage.transaction("claim") as session:
             with self.storage.monitor.locking():
-                run = (await session.execute(lock)).one_or_none()
+                run = (await session.execute(_lock_for(message))).one_or_none()
             if run is None:
                 raise ClaimRefusedError(await _why_not(session, message))
             with blaming(run_id):
@@ -580,23 +654,71 @@ class Worker:
         """Save the result, the end of the attempt and everything that follows, all together.
 
         Return how the attempt ended, or None if that was decided before.
+
+        While this waits for the run, other results of the same run join it. One transaction then
+        saves them all, in the order in which they came, so the run is locked less often. If it
+        fails, each is saved alone: a result that can't be saved must not harm the others.
         """
-        follows: Retry | FinalReason | None = None
+        mine = _Result(claim, outputs, failure, asyncio.get_running_loop().create_future())
+        if (joining := self._joining.get(claim.run_id)) is not None:
+            joining.append(mine)
+            if await mine.saved:
+                return mine.outcome
+            await self._record([mine], [])
+            return mine.outcome
+        group, joining = [mine], list[_Result]()
+        self._joining[claim.run_id] = joining
+        try:
+            await self._record(group, joining)
+        except Exception as error:
+            if len(group) == 1 or is_unavailable(error):
+                raise
+            await self._record([mine], [])
+        finally:
+            self._close(claim.run_id, joining)
+            for other in [*group[1:], *joining]:
+                if not other.saved.done():
+                    other.saved.set_result(False)
+        return mine.outcome
+
+    def _close(self, run_id: UUID, joining: list[_Result]) -> None:
+        """Nobody may join any more. The next result begins a new group."""
+        if self._joining.get(run_id) is joining:
+            del self._joining[run_id]
+
+    async def _record(self, group: list[_Result], joining: list[_Result]) -> None:
+        run_id, plan = group[0].claim.run_id, group[0].claim.plan
+        ends = list[tuple[Decision, Retry | FinalReason | None]]()
         async with self.storage.transaction("save") as session:
-            saved = await lock_run(session, claim.run_id, self.storage.states.get, claim.plan)
-            if failure:
-                step = (claim.node, claim.attempt)
-                # A new random number for each try to save it. Only the one that is saved counts.
-                chance = random()  # noqa: S311 - it spreads retries, and isn't a secret
-                decision, saved, follows = await save_failure(
-                    session, claim.plan, saved, step, failure, chance=chance
-                )
-            else:
-                event = StepSucceeded(claim.node, claim.attempt, frozenset(outputs))
-                decision, saved = await save_event(
-                    session, claim.plan, saved, event, outputs=outputs
-                )
+            saved = await lock_run(session, run_id, self.storage.states.get, plan)
+            self._close(run_id, joining)
+            group.extend(joining)
+            joining.clear()
+            for result in group:
+                claim, follows = result.claim, None
+                if result.failure:
+                    step = (claim.node, claim.attempt)
+                    # A new random number for each try to save it. Only the saved one counts.
+                    chance = random()  # noqa: S311 - it spreads retries, and isn't a secret
+                    decision, saved, follows = await save_failure(
+                        session, plan, saved, step, result.failure, chance=chance
+                    )
+                else:
+                    event = StepSucceeded(claim.node, claim.attempt, frozenset(result.outputs))
+                    decision, saved = await save_event(
+                        session, plan, saved, event, outputs=result.outputs
+                    )
+                ends.append((decision, follows))
             self.storage.keep_when_committed(session, saved)
+        for result, (decision, follows) in zip(group, ends, strict=True):
+            result.outcome = self._ended(result, decision, follows)
+            if not result.saved.done():  # It is if its step has been cancelled meanwhile.
+                result.saved.set_result(True)
+
+    def _ended(
+        self, result: _Result, decision: Decision, follows: Retry | FinalReason | None
+    ) -> str | None:
+        claim, failure = result.claim, result.failure
         if failure and isinstance(follows, Retry):
             about = claim.about | {"delay_seconds": round(follows.delay_seconds, 3)}
             self.storage.monitor.report(Happened.RETRY_SCHEDULED, failure.code, about)
@@ -620,6 +742,25 @@ class Worker:
                 if monotonic() + RETRY_SECONDS > self._ours_until.get(claim, 0):
                     raise LeaseOverError from error
             await asyncio.sleep(RETRY_SECONDS)
+
+
+def _lock_for(message: StepMessage) -> ReturningUpdate[UUID, int, UUID | None]:
+    """Lock the run of a message, if it still names the next attempt of a step that is ready."""
+    # Part of the statement that locks the run. So a copy, of which there may be many, costs
+    # neither the lock nor the state of the whole run.
+    is_next = exists().where(
+        Step.run_id == message.run_id,
+        Step.node_id == message.node_id,
+        Step.state == StepState.READY,
+        Step.attempt == message.attempt - 1,
+    )
+    return (
+        update(Run)
+        .where(Run.id == message.run_id, Run.state == RunState.RUNNING, is_next)
+        .values(claimed_at=func.clock_timestamp())
+        .returning(Run.workflow_id, Run.workflow_version, Run.origin_run_id)
+        .execution_options(synchronize_session=False)
+    )
 
 
 async def _why_not(session: AsyncSession, message: StepMessage) -> str:
