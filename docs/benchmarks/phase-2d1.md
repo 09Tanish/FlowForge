@@ -118,3 +118,17 @@ Starting runs one at a time differs by 5.8 percentage points from round to round
 - only `POST /workflows/{id}/runs`, one at a time, with the same code (`a01c845`), the same amount of requests and the same reader
 - 96 rounds. The number is fixed, and this is the last series: whatever it says is the result.
 - Because nothing was changed since the second series, those rounds may not be forgotten. Passed only if the upper end of the interval is at most 5 % **both** for the 96 new rounds alone **and** for all 120 together.
+
+#### Its result: passed
+
+96 rounds, 192 measurements, on 2026-12-28.
+
+| Rounds | Loss | Interval | At most 5 % |
+| --- | --- | --- | --- |
+| The 96 new ones alone | 1.0 % | 0.2 to 2.0 % | PASS |
+| All 120 together | 1.1 % | 0.3 to 2.1 % | PASS |
+
+## What the new code costs while the metrics are switched off
+
+They are switched off by default, so this concerns everybody. **Written before it was measured:** the release before this milestone and the finished code without `METRICS_PORT`. The engine with "40 fan-outs of 25" and 4 workers, 24 rounds, and the
+API with 10 requests at once, 12 rounds. The numbers are fixed. There is no goal in decision 0013 for this, so nothing passes or fails: it is only reported.
