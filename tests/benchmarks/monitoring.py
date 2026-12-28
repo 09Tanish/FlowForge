@@ -63,12 +63,12 @@ class Cell:
 
 
 CELLS = (
-    Cell("one fan-out of 1000", 1, 24, 2, (1, 250)),
-    Cell("one fan-out of 1000", 4, 20, 2, (1, 250)),
-    Cell("40 fan-outs of 25", 1, 14, 2, (10, 25)),
-    Cell("40 fan-outs of 25", 4, 14, 3, (16, 25)),
-    Cell("100 chains of 10", 4, 12, 3, (20, 10)),
-    Cell("40 chains of 10, 100 ms each", 4, 12, 3, (16, 5)),
+    Cell("one fan-out of 1000", 1, 40, 2, (1, 250)),
+    Cell("one fan-out of 1000", 4, 80, 2, (1, 250)),
+    Cell("40 fan-outs of 25", 1, 80, 2, (10, 25)),
+    Cell("40 fan-outs of 25", 4, 40, 3, (16, 25)),
+    Cell("100 chains of 10", 4, 40, 3, (20, 10)),
+    Cell("40 chains of 10, 100 ms each", 4, 40, 3, (16, 5)),
 )
 # Name, requests at once, and how many are measured.
 REQUESTS = (
