@@ -59,6 +59,8 @@ TABLES = (
     "run_events",
     "run_reviews",
     "runs",
+    "schedule_occurrences",
+    "schedules",
     "step_attempts",
     "step_outputs",
     "steps",

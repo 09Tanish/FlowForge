@@ -7,6 +7,7 @@ members = [
     "flowforge-api",
     "flowforge-core",
     "flowforge-engine",
+    "flowforge-scheduler",
     "flowforge-shared",
 ]
 
@@ -251,6 +252,25 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.14,<3" }]
 name = "flowforge-engine"
 version = "0.1.0"
 source = { editable = "services/engine" }
+dependencies = [
+    { name = "flowforge-core" },
+    { name = "flowforge-shared" },
+    { name = "pydantic" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "flowforge-core", editable = "packages/core" },
+    { name = "flowforge-shared", editable = "packages/shared" },
+    { name = "pydantic", specifier = ">=2.14,<3" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1,<2.2" },
+]
+
+[[package]]
+name = "flowforge-scheduler"
+version = "0.1.0"
+source = { editable = "services/scheduler" }
 dependencies = [
     { name = "flowforge-core" },
     { name = "flowforge-shared" },

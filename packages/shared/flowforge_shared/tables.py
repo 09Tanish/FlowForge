@@ -81,6 +81,45 @@ class ReviewStatus(StrEnum):
 MAX_NOTE_CHARACTERS = 2_000
 
 
+class Missed(StrEnum):
+    """What a schedule does with occurrences that are too late."""
+
+    SKIP = "skip"
+    LATEST = "latest"
+
+
+class Overlap(StrEnum):
+    """What a schedule does while one of its runs hasn't ended."""
+
+    ALLOW = "allow"
+    SKIP = "skip"
+
+
+class PausedReason(StrEnum):
+    BY_PERSON = "by_person"
+    WORKFLOW_ARCHIVED = "workflow_archived"
+    INVALID_VERSION = "invalid_version"
+
+
+class Outcome(StrEnum):
+    """What happened to one occurrence of a schedule."""
+
+    RUN_CREATED = "run_created"
+    SKIPPED_MISSED = "skipped_missed"
+    SKIPPED_OVERLAP = "skipped_overlap"
+    REFUSED = "refused"
+    WORKFLOW_ARCHIVED = "workflow_archived"
+
+
+class Refusal(StrEnum):
+    """Why an occurrence was refused."""
+
+    RETRIES_NOT_ENABLED = "retries_not_enabled"
+    WORKERS_OUTDATED = "workers_outdated"
+    VERSION_NOT_RUNNABLE = "version_not_runnable"
+    KEY_TAKEN = "key_taken"
+
+
 class Workflow(Base):
     """A workflow with its draft. The draft is a complete definition with the next version."""
 
@@ -430,3 +469,82 @@ class Worker(Base):
     heartbeat_at: Mapped[datetime] = mapped_column(Timestamp)
     # From then on it counts as offline, whatever the state says.
     expires_at: Mapped[datetime] = mapped_column(Timestamp)
+
+
+class Schedule(Base):
+    """When a published version runs by itself. Only the scheduler creates those runs."""
+
+    __tablename__ = "schedules"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workflow_id", "workflow_version"],
+            ["workflow_versions.workflow_id", "workflow_versions.version"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("(cron IS NULL) <> (interval_seconds IS NULL)", "cadence"),
+        CheckConstraint("interval_seconds >= 60", "interval_seconds"),
+        CheckConstraint(_one_of("missed", Missed), "missed"),
+        CheckConstraint(_one_of("overlap", Overlap), "overlap"),
+        CheckConstraint(_one_of("paused_reason", PausedReason), "paused_reason"),
+        CheckConstraint("enabled = (paused_reason IS NULL)", "enabled"),
+        CheckConstraint("enabled = (next_at IS NOT NULL)", "next_at"),
+        CheckConstraint("deleted_at IS NULL OR NOT enabled", "deleted"),
+        CheckConstraint("revision >= 1", "revision"),
+        Index("ix_schedules_due", "next_at", postgresql_where=text("enabled")),
+        Index("ix_schedules_created_at_id", "created_at", "id"),
+        Index("ix_schedules_workflow_id_created_at_id", "workflow_id", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    workflow_id: Mapped[UUID]
+    workflow_version: Mapped[int]
+    cron: Mapped[str | None] = mapped_column(Text)
+    interval_seconds: Mapped[int | None]
+    # An interval counts from here.
+    anchor_at: Mapped[datetime] = mapped_column(Timestamp)
+    time_zone: Mapped[str] = mapped_column(Text)
+    input: Mapped[dict[str, Any]] = mapped_column(JSON)
+    missed: Mapped[str] = mapped_column(Text)
+    overlap: Mapped[str] = mapped_column(Text)
+    enabled: Mapped[bool]
+    paused_reason: Mapped[str | None] = mapped_column(Text)
+    next_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    # Changes only when a person, or a pause, changes the schedule. Not with next_at.
+    revision: Mapped[int] = mapped_column(server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    # The history stays, so a deleted schedule is only hidden.
+    deleted_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class ScheduleOccurrence(Base):
+    """One occurrence that was handled. Its key makes sure that it is handled only once."""
+
+    __tablename__ = "schedule_occurrences"
+    __table_args__ = (
+        CheckConstraint(_one_of("outcome", Outcome), "outcome"),
+        CheckConstraint("(outcome = 'run_created') = (run_id IS NOT NULL)", "run_id"),
+        CheckConstraint(
+            f"(outcome = 'refused') = (reason IS NOT NULL) AND {_one_of('reason', Refusal)}",
+            "reason",
+        ),
+        CheckConstraint("missed >= 0", "missed"),
+        Index(
+            "uq_schedule_occurrences_run_id",
+            "run_id",
+            unique=True,
+            postgresql_where=text("run_id IS NOT NULL"),
+        ),
+    )
+
+    schedule_id: Mapped[UUID] = mapped_column(
+        ForeignKey("schedules.id", ondelete="CASCADE"), primary_key=True
+    )
+    due_at: Mapped[datetime] = mapped_column(Timestamp, primary_key=True)
+    outcome: Mapped[str] = mapped_column(Text)
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    reason: Mapped[str | None] = mapped_column(Text)
+    # Occurrences that were left out before this one, or with it, and never ran.
+    missed: Mapped[int] = mapped_column(server_default=text("0"))
+    missed_at_least: Mapped[bool] = mapped_column(server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())

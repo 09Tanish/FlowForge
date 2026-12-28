@@ -147,6 +147,27 @@ services:
       <<: *engine-environment
       ENGINE_ROLE: worker
 
+  # Creates the runs of schedules, only with: docker compose --profile scheduling up
+  # It needs no Redis. Several may run.
+  scheduler:
+    profiles: ["scheduling"]
+    image: ${COMPOSE_PROJECT_NAME}-scheduler
+    build:
+      context: .
+      dockerfile: services/scheduler/Dockerfile
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      <<: *common-environment
+      API_RETRIES_ENABLED: ${API_RETRIES_ENABLED:-false}
+      SCHEDULER_POLL_SECONDS: ${SCHEDULER_POLL_SECONDS:-5}
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
   web:
     build:
       context: ./apps/web

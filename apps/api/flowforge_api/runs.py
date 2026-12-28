@@ -257,7 +257,7 @@ async def submit_run(
         run = await _find_by_key(session, workflow_id, idempotency_key)
         if run is None:
             check_not_archived(workflow)
-            plan = await _plan(request, session, workflow_id, wanted.version)
+            plan = await plan_version(request, session, workflow_id, wanted.version)
             created = await create_run(
                 session, plan, run_input=thaw(wanted.input), key=idempotency_key
             )
@@ -504,7 +504,7 @@ def _describe_attempt(attempt: StepAttempt) -> AttemptResponse:
     )
 
 
-async def _plan(
+async def plan_version(
     request: Request, session: AsyncSession, workflow_id: UUID, version: int | None
 ) -> ExecutionPlan:
     query = select(WorkflowVersion.definition).where(WorkflowVersion.workflow_id == workflow_id)

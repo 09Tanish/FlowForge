@@ -10,6 +10,7 @@ COPY packages/core/pyproject.toml packages/core/
 COPY packages/shared/pyproject.toml packages/shared/
 # Not installed, but uv checks that the workspace is complete.
 COPY services/engine/pyproject.toml services/engine/
+COPY services/scheduler/pyproject.toml services/scheduler/
 RUN uv sync --locked --no-dev --package flowforge-api --no-install-workspace
 COPY packages packages
 COPY apps apps

@@ -17,6 +17,7 @@ from flowforge_api import (
     operations,
     recovery,
     runs,
+    schedules,
     timeline,
     workflows,
 )
@@ -103,6 +104,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     v1.include_router(runs.router)
     v1.include_router(timeline.router)
     v1.include_router(recovery.router)
+    v1.include_router(schedules.router)
     v1.include_router(failures.router)
     v1.include_router(operations.router)
     app.include_router(v1)

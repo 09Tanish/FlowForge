@@ -114,7 +114,7 @@ Workers are told apart by the label `instance`, which the collector adds. FlowFo
 | `flowforge_db_oldest_transaction_seconds` | Age of the oldest open transaction, whoever it belongs to | seconds | Gauge | – | O | 15 s | Max | 1 | None | **More than 10** |
 | `flowforge_db_deadlocks_total` | Deadlocks that PostgreSQL resolved, from `pg_stat_database` | deadlocks | Counter | – | O | 15 s | Max | 1 | PostgreSQL's statistics | **Any** |
 | `flowforge_db_rollbacks_total` | Failed transactions, from the same view | transactions | Counter | – | O | 15 s | Max | 1 | PostgreSQL's statistics | Grows |
-| `flowforge_db_size_bytes` | Size of each table with its indexes | bytes | Gauge | `table` | O | 5 min | Max | 10 | None | Days until the disk is full |
+| `flowforge_db_size_bytes` | Size of each table with its indexes | bytes | Gauge | `table` | O | 5 min | Max | 12 | None | Days until the disk is full |
 
 ### Retries and recovery
 
@@ -156,19 +156,19 @@ Not among the categories that were asked for, but the first question of an opera
 
 | Metric | What it is | Unit | Type | Labels | From | Collected | Combine | Series | Reset | Alert |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `flowforge_http_request_seconds` | Requests. `route` is the pattern `/runs/{run_id}`, never the path. Unknown paths are `other`, and so is a method that the path doesn't have. | seconds | Histogram | `route`; `method`: GET, POST, PUT, PATCH, DELETE, other; `status`: 2xx, 4xx, 5xx | A | Event | Sum of buckets, then P95 by route | 1683 | Process | **5xx above 1 %** |
+| `flowforge_http_request_seconds` | Requests. `route` is the pattern `/runs/{run_id}`, never the path. Unknown paths are `other`, and so is a method that the path doesn't have. | seconds | Histogram | `route`; `method`: GET, POST, PUT, PATCH, DELETE, other; `status`: 2xx, 4xx, 5xx | A | Event | Sum of buckets, then P95 by route | 2142 | Process | **5xx above 1 %** |
 | `flowforge_http_requests_in_progress` | Requests at this moment | requests | Gauge | – | A | Scrape | Sum | 1 | None | – |
 
 ## How many series that is
 
 | | Series at most |
 | --- | --- |
-| One API process | 2,778 |
-| The orchestrator | 1,678 |
+| One API process | 3,237 |
+| The orchestrator | 1,680 |
 | One worker | 1,987 |
-| One engine with both roles | 2,093 |
-| Development: API, orchestrator, 4 workers | 12,404 |
-| Two API processes, two orchestrators, 10 workers | 28,782 |
+| One engine with both roles | 2,095 |
+| Development: API, orchestrator, 4 workers | 12,865 |
+| Two API processes, two orchestrators, 10 workers | 29,704 |
 
 - **They don't grow with the number of runs, workflows, users or errors.** Only with processes, node types and routes.
 - Every new node type adds about 101 series to each worker. The connectors of Phase 4 are about to add many types. **Limit: 34 types** with all six of today, then `node_execution_seconds` is grouped by family.

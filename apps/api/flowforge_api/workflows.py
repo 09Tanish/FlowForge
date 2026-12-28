@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, Path, Request, Response
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import ColumnElement, all_, func, insert, literal, select, tuple_, update
+from sqlalchemy import func, insert, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from flowforge_api.database import transaction
@@ -36,7 +36,8 @@ from flowforge_core.serialization import canonical_json, to_document
 from flowforge_core.validation import validate_document, validate_workflow
 from flowforge_shared import metrics
 from flowforge_shared.database import log_when_committed
-from flowforge_shared.tables import Worker, WorkerState, Workflow, WorkflowVersion
+from flowforge_shared.rollout import format_refusal, switch_refusal
+from flowforge_shared.tables import Worker, Workflow, WorkflowVersion
 
 # Enough for a workflow with 10,000 nodes. The core limits the number of nodes and edges.
 MAX_WORKFLOW_BYTES = 10 * 1024 * 1024
@@ -220,7 +221,7 @@ async def publish(
             version=definition.version,
             steps=len(definition.nodes),
         )
-    response.headers["ETag"] = _etag(workflow.revision)
+    response.headers["ETag"] = etag(workflow.revision)
     response.headers["Location"] = (
         f"{request.url.path.removesuffix('/publish')}/versions/{definition.version}"
     )
@@ -295,31 +296,18 @@ async def check_format_allowed(
     request: Request, session: AsyncSession, document: dict[str, Any]
 ) -> None:
     """Refuse to publish or start what uses retries, unless every process can execute it."""
-    if is_format_2(document):
-        unable = literal(document["schema_version"]) != all_(Worker.schema_versions)
-        await _check_enabled(request, session, unable, "Workflows in format 2", "read format 2")
+    enabled = request.app.state.settings.api_retries_enabled
+    if refused := await format_refusal(session, document, enabled=enabled):
+        raise ApiError(409, *refused)
 
 
 async def check_recovery_allowed(request: Request, session: AsyncSession) -> None:
     """Refuse to continue a run, also one of format 1, unless every process can execute it."""
-    await _check_enabled(
-        request, session, ~Worker.recovers_runs, "Recovery runs", "execute recovery runs"
-    )
-
-
-async def _check_enabled(
-    request: Request, session: AsyncSession, unable: ColumnElement[bool], what: str, does: str
-) -> None:
-    if not request.app.state.settings.api_retries_enabled:
-        message = f"{what} are switched off in this installation."
-        raise ApiError(409, "retries_not_enabled", message)
-    # What counts is the last report, as in GET /operations. Without any worker, none is too old.
-    outdated = select(func.count()).where(
-        Worker.state != WorkerState.OFFLINE, Worker.expires_at >= func.now(), unable
-    )
-    if number := await session.scalar(outdated):
-        message = f"{number} of the workers can't {does} yet. Update them first."
-        raise ApiError(409, "workers_outdated", message)
+    enabled = request.app.state.settings.api_retries_enabled
+    what, does = "Recovery runs", "execute recovery runs"
+    unable = ~Worker.recovers_runs
+    if refused := await switch_refusal(session, unable, what, does, enabled=enabled):
+        raise ApiError(409, *refused)
 
 
 def check_not_archived(workflow: Workflow) -> None:
@@ -336,7 +324,7 @@ async def _lock_for_change(
         raise ApiError(428, "revision_required", message)
     workflow = await find_workflow(session, workflow_id, lock="change")
     check_not_archived(workflow)
-    if if_match != _etag(workflow.revision):
+    if if_match != etag(workflow.revision):
         message = "The workflow has changed in the meantime. Read it again."
         raise ApiError(412, "revision_outdated", message)
     return workflow
@@ -384,14 +372,14 @@ async def _validate(definition: AnyDefinition) -> ValidationResult:
     return await asyncio.to_thread(validate_workflow, definition, BUILTIN_TYPES)
 
 
-def _etag(revision: int) -> str:
+def etag(revision: int) -> str:
     return f'"{revision}"'
 
 
 def _describe(
     response: Response, workflow: Workflow, draft: AnyDefinition, latest_version: int | None
 ) -> WorkflowResponse:
-    response.headers["ETag"] = _etag(workflow.revision)
+    response.headers["ETag"] = etag(workflow.revision)
     return WorkflowResponse(
         id=workflow.id,
         name=workflow.name,
