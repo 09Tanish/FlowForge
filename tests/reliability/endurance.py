@@ -128,6 +128,8 @@ class Test:
         self.random = random.Random(options.seed)  # noqa: S311 - not a secret
         self.members: dict[str, Member] = {}
         self.engine = dict(ENGINE)
+        if options.cached_steps:
+            self.engine["CACHED_STEPS"] = str(options.cached_steps)
         self.workflows: dict[str, str] = {}
         self.submitted: list[tuple[str, str]] = []  # Only of runs whose answer arrived.
         self.unclear = 0  # Requests without an answer, during an outage.
@@ -374,10 +376,13 @@ class Test:
             self.workflows[kind] = await published(self.runs.api, body())
         await self.start_all()
         reached = self.options.capacity or await self.capacity()
-        # A process that has never worked has no threads, and only some of its connections.
-        await asyncio.gather(*(self.submit("small-25") for _ in range(20)))
-        await self.drain(60)
         rate = reached * self.options.share
+        # A process opens its threads and connections when it first needs them, some only after
+        # minutes with this load.
+        await self.arrivals(rate, time.monotonic() + self.options.warm_up * 60)
+        await self.drain(60)
+        await asyncio.gather(*self.follow)
+        await self.drain(60)
         idle = await self.settled()
         self.write(
             "begin",
@@ -591,6 +596,12 @@ def parsed() -> argparse.Namespace:
     parser.add_argument("--every", type=float, default=300, help="Seconds between breakdowns")
     parser.add_argument("--faults", default="worker,redis")
     parser.add_argument("--outage", type=float, default=60, help="Seconds that a service is away")
+    parser.add_argument("--warm-up", type=float, default=5, help="Minutes, not part of the test")
+    parser.add_argument(
+        "--cached-steps",
+        type=int,
+        help="A small cache is soon full, so what grows afterwards is something else",
+    )
     parser.add_argument("--seed", type=int, default=20261228)
     parser.add_argument("--output", default="endurance.jsonl")
     return parser.parse_args()
