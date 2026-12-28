@@ -12,6 +12,7 @@ took more rounds. No metric was removed, and the goal stayed the same.
 - **Two kinds of numbers:** the columns "before" and "with metrics" are medians of all rounds. The loss is the median of the differences *within* a round. So the two don't fit exactly: 211.2 and 202.9 are 3.9 % apart, while the loss of the same
   load is 2.4 %. The loss is the better number, because a slow quarter of an hour of the machine hits both variants.
 - **A failed run or request ends the program**, so a finished series has none. That is a condition and not a result.
+- **After the last series** two corrections were made that no step and no request passes through: when a failed rare query is asked again, and what happens at the end of a process.
 - **Raw results**, a line for each measurement: engine [first](phase-2d1-engine-1.jsonl), [second](phase-2d1-engine-2.jsonl) and [third series](phase-2d1-engine-3.jsonl), the last one with the endpoint alone and the first series of the API,
   [several readers](phase-2d1-readers.jsonl), API [second](phase-2d1-api-2.jsonl) and [third series](phase-2d1-api-3.jsonl), [switched off](phase-2d1-off.jsonl).
 

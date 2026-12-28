@@ -3,8 +3,8 @@
 Date: 2026-12-27. Milestone 2D.1 of [decision 0013](../decisions/0013-observability-and-reliability.md): metrics. Reviewed: `8966341..33efc24`, then what was merged up to `7079d17`. The corrections of this
 review are on top of that.
 
-> **Not ready for acceptance yet.** The code holds, and the serious findings are corrected. Still missing: the measured [cost](#not-checked), which is a condition of the milestone (at most 5 %), a decision
-> about M-5 and M-6, and one failure of an existing test that [isn't explained](#one-failure-without-an-explanation).
+> **Every finding is corrected, or documented and accepted.** What was missing at the end of the first round exists now: the [cost](../benchmarks/phase-2d1.md) is below 5 %, and M-5 and M-6 are corrected. One failure of an older test
+> [isn't explained](#one-failure-without-an-explanation). The complete results are in the [acceptance report](phase-2d1-acceptance-report.md).
 
 > **Limit on independence.** The reviewer wrote none of the code, but is the same AI as its authors. No other person has reviewed it.
 
@@ -96,7 +96,7 @@ With `database.py` from before the corrections, both of its new tests fail.
 | Image of Prometheus | Compose file | Pinned to `v3.17.0`, by tag, as all other images |
 | Limits for logs of containers | O-11 | Approved for 2D.1, so no scope beyond it |
 
-## Tests
+## Tests in the first round
 
 | | Result |
 | --- | --- |
@@ -110,9 +110,10 @@ With `database.py` from before the corrections, both of its new tests fail.
 `test_redis_restarts_while_steps_are_sent`, which is older than this milestone and runs without metrics, **failed once**, in a run of four files. Its message wasn't kept. Alone it passed 14 of 14 times with
 this branch and 4 of 4 with `8966341`, and it passed in two other runs of the whole file. Nothing in the changes explains it, and nothing proves that they aren't the reason.
 
-## Not checked
+## Not checked by this review
 
-- **The cost.** No benchmark was run, and no result was in the branch. "At most 5 %" is unproven here.
+- The cost. The reviewer ran no benchmark. In the second round it read the rules, the raw results and the medians of the series that were finished by then, but not the intervals and not the last series of the API.
+- The corrections of C-2 and C-3, which were made after the second round.
 - The complete suite of integration tests, the end-to-end tests, and the start with `docker-compose.monitoring.yml`.
 - Long operation, memory over hours, several machines, clocks that differ.
 - The plans of the snapshot's queries with very many rows.
