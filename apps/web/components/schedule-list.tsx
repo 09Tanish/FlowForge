@@ -1,5 +1,6 @@
 "use client";
 
+import { NeedsRole } from "@/components/needs-role";
 import { CalendarClock, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -56,15 +57,17 @@ export function ScheduleList() {
             onChange={(value) => change("enabled", value)}
           />
         </search>
-        <button
-          type="button"
-          disabled={!workflows.data}
-          onClick={() => setCreating(true)}
-          className={PRIMARY}
-        >
-          <Plus aria-hidden className="size-4" />
-          New schedule
-        </button>
+        <NeedsRole role="editor" what="Creating a schedule">
+          <button
+            type="button"
+            disabled={!workflows.data}
+            onClick={() => setCreating(true)}
+            className={PRIMARY}
+          >
+            <Plus aria-hidden className="size-4" />
+            New schedule
+          </button>
+        </NeedsRole>
       </div>
       <Pages key={String(filter)} filter={String(filter)} workflows={workflows.data ?? []} />
       {creating && (

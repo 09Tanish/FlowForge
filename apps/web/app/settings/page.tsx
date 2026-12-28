@@ -9,8 +9,8 @@ export default function SettingsPage() {
       <header>
         <h1>Settings</h1>
         <p className="text-muted mt-1 max-w-prose">
-          Nothing can be changed here yet. Accounts and access settings are planned for Phase 5.
-          Until then, FlowForge is configured with environment variables.
+          Nothing can be changed here. FlowForge is configured with environment variables, and
+          accounts are managed by administrators under Users.
         </p>
       </header>
       <ConnectionDetails />

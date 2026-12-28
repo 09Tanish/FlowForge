@@ -2,10 +2,8 @@ import { ConnectionError } from "@/components/connection-error";
 import { SystemMap } from "@/components/system-map";
 
 const PLANNED = [
-  { name: "Automatic retries, monitoring and scheduled runs", phase: "Phase 2" },
-  { name: "Visual workflow builder", phase: "Phase 3" },
   { name: "Integrations with other services", phase: "Phase 4" },
-  { name: "Sign-in, roles and usage metrics", phase: "Phase 5" },
+  { name: "Usage metrics", phase: "Phase 5" },
 ];
 
 export default function DashboardPage() {

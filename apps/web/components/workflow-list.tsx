@@ -1,5 +1,8 @@
 "use client";
 
+import { FORBIDDEN } from "@/lib/explain";
+import { useCan } from "@/lib/session";
+import { NeedsRole } from "@/components/needs-role";
 import { Plus, Workflow } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,7 +24,9 @@ export function WorkflowList() {
   const pages = usePages();
   return (
     <>
-      <NewWorkflow />
+      <NeedsRole role="editor" what="Creating and archiving workflows">
+        <NewWorkflow />
+      </NeedsRole>
       <WorkflowPage key={pages.cursor} pages={pages} />
     </>
   );
@@ -34,6 +39,7 @@ function describe(workflow: WorkflowItem): string {
 
 function WorkflowPage({ pages }: { pages: ReturnType<typeof usePages> }) {
   const { cursor } = pages;
+  const canEdit = useCan("editor");
   const polled = usePolling(
     useCallback(() => getWorkflows(cursor), [cursor]),
     everyHalfMinute,
@@ -43,7 +49,9 @@ function WorkflowPage({ pages }: { pages: ReturnType<typeof usePages> }) {
       {({ items, next_cursor }) =>
         items.length === 0 && pages.number === 1 ? (
           <EmptyState icon={Workflow} title="No workflows yet">
-            Give your first one a name above. It opens in the builder.
+            {canEdit
+              ? "Give your first one a name above. It opens in the builder."
+              : "Nobody has created one yet."}
           </EmptyState>
         ) : (
           <>
@@ -70,7 +78,7 @@ function WorkflowPage({ pages }: { pages: ReturnType<typeof usePages> }) {
                   <Cell name="Draft revision">{workflow.revision}</Cell>
                   <Cell name="Last updated">{formatDate(workflow.updated_at)}</Cell>
                   <Cell name="Actions">
-                    {workflow.archived_at ? (
+                    {workflow.archived_at || !canEdit ? (
                       "–"
                     ) : (
                       <Archive workflow={workflow} done={polled.refresh} />
@@ -124,7 +132,9 @@ function NewWorkflow() {
         <p role="alert" className="border-bad border-l-2 pl-3 text-sm">
           {isUncertain(state)
             ? "The API didn't confirm it. Look in the list before trying again."
-            : "The API refused this name."}
+            : state.code === "forbidden"
+              ? FORBIDDEN
+              : "The API refused this name."}
         </p>
       )}
     </form>
@@ -171,7 +181,9 @@ function Archive({ workflow, done }: { workflow: WorkflowItem; done: () => void 
             <p role="alert" className="border-bad border-l-2 pl-3">
               {state.status === 412
                 ? "It has changed in the meantime. The list is loaded again: check, then try again."
-                : "It isn't certain whether it was archived. Check the list."}
+                : state.code === "forbidden"
+                  ? FORBIDDEN
+                  : "It isn't certain whether it was archived. Check the list."}
             </p>
           )}
           <div className="flex gap-3">

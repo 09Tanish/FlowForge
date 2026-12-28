@@ -1,5 +1,7 @@
 "use client";
 
+import { FORBIDDEN } from "@/lib/explain";
+import { NeedsRole } from "@/components/needs-role";
 import { Pause, Pencil, Play, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -104,7 +106,9 @@ function Shown({ schedule, reload }: { schedule: Schedule; reload: () => void })
           ))}
         </dl>
       </section>
-      <Actions schedule={schedule} reload={reload} />
+      <NeedsRole role="editor" what="Changing a schedule">
+        <Actions schedule={schedule} reload={reload} />
+      </NeedsRole>
       {schedule.next_occurrences.length > 0 && (
         <section aria-labelledby="next" className="grid gap-2">
           <h2 id="next">Next times</h2>
@@ -147,7 +151,9 @@ function Actions({ schedule, reload }: { schedule: Schedule; reload: () => void 
     <p role="alert" className="border-bad w-full border-l-2 pl-3 text-sm">
       {isUncertain(state)
         ? "The API didn't confirm it. Check the state above, then try again."
-        : `The API refused it: ${state.code ?? `HTTP ${state.status}`}.`}
+        : state.code === "forbidden"
+          ? FORBIDDEN
+          : `The API refused it: ${state.code ?? `HTTP ${state.status}`}.`}
     </p>
   );
   return (

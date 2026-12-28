@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { SessionGate } from "@/components/session-gate";
 import { Shell } from "@/components/shell";
 import { THEME_SCRIPT } from "@/lib/theme-script";
 import { SystemStatusProvider } from "@/lib/system-status";
@@ -19,7 +20,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <SystemStatusProvider>
-          <Shell>{children}</Shell>
+          <SessionGate>
+            <Shell>{children}</Shell>
+          </SessionGate>
         </SystemStatusProvider>
       </body>
     </html>
