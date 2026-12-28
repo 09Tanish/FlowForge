@@ -1,6 +1,6 @@
 # Reliability tests
 
-**A plan for Phase 2D.** No test in this document that is marked **new** exists, and **no long test was run**. The decision is [0013](../decisions/0013-observability-and-reliability.md).
+**The plan for Phase 2D, and its state.** All 20 scenarios were run on 2026-12-28: [17 passed, R13, R18 and R19 missed their times](../benchmarks/phase-2d4.md). "New" in the table below says what the plan asked for. The decision is [0013](../decisions/0013-observability-and-reliability.md).
 
 Much is there already: the [failure matrix of the delivery](delivery-failure-matrix.md), [distributed recovery](distributed-recovery.md), F-24 and fairness. Those tests mostly break **one thing for a short time with little work**. Missing are
 breakdowns **under load**, **for a long time**, and **again and again**.

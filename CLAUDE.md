@@ -73,9 +73,10 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   other. `leadership.py` keeps one orchestrator active, and `registry.py` reports how a worker is doing. `handlers.py` has what the nodes do.
   `stream.py` has all commands to the stream. Read `docs/architecture/execution-engine.md`, `redis-delivery.md` and `distributed-workers.md`
   before changing it.
-- `infrastructure/monitoring`: the optional Prometheus, used only with `docker-compose.monitoring.yml`. `services/scheduler` and the rest of
-  `infrastructure`: descriptions only until their phase.
-- `tests/demos` and `tests/benchmarks`: scripts that need Docker. `tests/integration` (Docker required) and `tests/e2e` (running stack required).
+- `infrastructure/monitoring`: the optional Prometheus, used only with `docker-compose.monitoring.yml`. `infrastructure/backup`: the backup script.
+  `infrastructure/grafana`: dashboards, made by `build.py`. `infrastructure/proxy` and `docker-compose.production.yml`: HTTPS on one server.
+- `services/scheduler`: creates the runs of schedules, in a process of its own (`docker compose --profile scheduling up`).
+- `tests/demos`, `tests/benchmarks` and `tests/reliability`: scripts that need Docker. `tests/integration` (Docker required) and `tests/e2e` (running stack required).
 
 ## Coding standards
 

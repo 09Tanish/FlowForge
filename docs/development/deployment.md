@@ -65,7 +65,7 @@ docker compose exec api python -m flowforge_api create-admin maria
 | --- | --- |
 | Is everything running? | `docker compose ps`. Every service has a health check. |
 | Is the API ready? | `https://<address>/api/v1/ready` |
-| What are the workers doing? | The page **System** in the web interface |
+| What are the workers doing? | The **Dashboard** in the web interface |
 | Numbers, dashboards, alerts | Add `:docker-compose.monitoring.yml` to `COMPOSE_FILE`: see [monitoring](monitoring.md). Both listen on `127.0.0.1` only, so use an SSH tunnel. |
 | What happened? | `docker compose logs api worker orchestrator`. One JSON line for each event, at most 50 MB for each container. |
 | Who changed what? | The page **Audit log**, for administrators |
@@ -96,7 +96,7 @@ Each worker has 4 places and 7 connections to PostgreSQL, which accepts 100 from
 2. Make a backup, and check it with `backup.py verify`.
 3. Get the new release, and write down the old commit.
 4. `docker compose up -d --build --wait`. The migrations run first. Interrupted steps continue, and those that must not be repeated wait for a [decision](../architecture/recovery-safety.md).
-5. Look at the page **System** and start a workflow.
+5. Look at the **Dashboard** and start a workflow.
 
 The interface can't be reached for a few seconds. [Updating without a pause](../architecture/distributed-workers.md#updating-to-a-new-version) needs several of each process.
 

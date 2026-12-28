@@ -3,7 +3,7 @@ import json
 import re
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx import AsyncClient
 
 from flowforge_api.health import _check
@@ -199,3 +199,15 @@ async def test_a_check_ends_in_time_although_its_connection_does_not() -> None:
     assert await _check("postgres", ping(), 0.1) == "unavailable"
     assert asyncio.get_running_loop().time() - began < 0.4
     await asyncio.wait_for(cleaned.wait(), 2)
+
+
+async def test_an_unusual_status_stays_as_it_is(app: FastAPI, client: AsyncClient) -> None:
+    """F-11: a number without a name in the standard became a 500."""
+
+    @app.get("/unusual")
+    async def unusual() -> None:
+        raise HTTPException(599, "Unusual.")
+
+    response = await client.get("/unusual")
+    assert response.status_code == 599
+    assert response.json()["error"]["message"] == "Unusual."
