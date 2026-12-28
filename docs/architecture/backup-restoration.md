@@ -20,7 +20,7 @@ The decision is [0013](../decisions/0013-observability-and-reliability.md).
 | A database with recovery runs is restored in the same server | PASS, throwaway data | [2C.4, section 9](../reviews/phase-2c4-verification.md#9-backup-and-restoration) |
 | 2B works with its own backup from before the migrations | PASS, throwaway data | The same |
 | Backup **while everything works**, restored in **another** server, with an empty Redis | PASS, 29 of 29 checks, throwaway data, 2026-12-27 | [Below](#the-rehearsal-of-2026-12-27) |
-| Backup of a large database, with its duration | **NOT RUN** | Milestone 2D.5 |
+| Backup of a large database, with its duration | **PASS** on 2026-12-28 | 100,001 runs: [backup 17.9 s, restoration with comparison 67.2 s](../benchmarks/phase-2d5.md#backup) |
 | A damaged backup is noticed: a changed bit, a missing end, no description, an unreadable file | PASS, automated | `test_a_damaged_backup_is_noticed` |
 | Backup during work with the script, restored in another server, then executed on | PASS, automated | `test_a_backup_during_work_is_restored_in_another_server` |
 | Point-in-time recovery | **NOT RUN**, not planned before a deployment | [Decisions](#what-a-backup-cant-do) |
@@ -157,7 +157,7 @@ The switch stays `false`. After the first use of format 2 or of recovery runs, [
 | 1 | Backup and restoration of format 2, waiting steps and recovery runs, every row compared | PASS, 29 of 29 checks, throwaway data, 2026-12-27 |
 | 2 | The same as an automated test in the repository, so that it stays true after later migrations | PASS, `tests/integration/test_backup.py` |
 | 3 | A script that the owner has used, with a file that was restored from another machine | The script exists. **The owner hasn't used it yet.** |
-| 4 | Backup and restoration with 100,000 runs, with both durations | NOT RUN, 2D.5 |
+| 4 | Backup and restoration with 100,000 runs, with both durations | [PASS](../benchmarks/phase-2d5.md#backup) |
 | 5 | A backup from **right before the switch** exists, and the way back with it was rehearsed | NOT RUN, on the day of the switch |
 | 6 | The dashboards or `/metrics` show retries, waiting steps and overdue ones | PASS, [dashboard 6](operational-dashboards.md#6-retries-and-recovery) |
 | 7 | The stability test over 8 hours with many retries has passed | NOT RUN, 2D.5 |

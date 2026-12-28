@@ -91,7 +91,13 @@ services:
     logging: *logging
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?copy .env.example to .env}
-    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDISCLI_AUTH\""]
+    # If it is full, sending fails and is tried again. Removing messages by itself would lose them.
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+        --requirepass "$$REDISCLI_AUTH"
     user: redis
     ports:
       - "127.0.0.1:${REDIS_PORT:-6380}:6379"

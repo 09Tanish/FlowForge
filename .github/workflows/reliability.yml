@@ -1,0 +1,56 @@
+name: Reliability
+
+# Only by hand, because it takes long: decision O-11. Never for a push or a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes of the endurance test
+        default: "30"
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: 0.11.32
+
+jobs:
+  scenarios:
+    name: Scenarios R1 to R19
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - run: >-
+          uv run python tests/reliability/scenarios.py
+          R1 R2 R3 R4 R5 R6 R7 R8 R10 R11 R13 R14 R15 R16 R18 --rate 20 --output scenarios.jsonl
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: scenarios
+          path: scenarios.jsonl
+
+  endurance:
+    name: Endurance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350 # The limit of a hosted runner is 6 hours, so 8 hours need another machine.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - env:
+          MINUTES: ${{ inputs.minutes }}
+        run: >-
+          uv run python tests/reliability/endurance.py --minutes "$MINUTES" --workers 2 --share 0.5
+          --every 300 --faults worker,redis --output endurance.jsonl
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: endurance
+          path: endurance.jsonl

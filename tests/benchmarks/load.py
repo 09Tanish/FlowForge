@@ -322,6 +322,7 @@ async def run(names: list[str]) -> None:
 
         def introduce(connection: Any, _: object) -> None:
             connection.cursor().execute("SET application_name = 'benchmark'")
+            connection.commit()  # It belongs to nobody's transaction.
 
         event.listen(app.state.engine.sync_engine, "connect", introduce)
         for name in names:

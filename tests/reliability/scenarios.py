@@ -429,7 +429,10 @@ async def everything_is_full(test: Broken) -> dict[str, Any]:
             )
         )
         ids += [answer.json()["id"] for answer in answers]
-    assert await test.drain(300), "runs were forgotten"
+    left = await test.open_runs()
+    while not await test.drain(60):  # How long 12,000 steps take depends on the machine.
+        before, left = left, await test.open_runs()
+        assert left < before, "runs were forgotten: none has ended for a minute"
     ((active, late),) = await test.runs.rows(
         # How far a run started after one that was created later, at most.
         "SELECT (SELECT max(n) FROM (SELECT sum(d) OVER (ORDER BY at, d DESC) AS n FROM ("
