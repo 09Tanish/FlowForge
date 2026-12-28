@@ -1,6 +1,33 @@
 # Phase 2D.1: what the metrics cost
 
-Three series of the engine, each of all six loads, and two of the API. **The goal: at most 5 % less throughput, and the whole 95 % interval has to say so.** The first two series of the engine didn't prove it for every load, **the third one did**. After each of them the metrics became cheaper, and everything was measured again. No metric was removed for it.
+**The goal: at most 5 % less throughput with the metrics switched on, and the whole 95 % interval has to say so. It is reached for all six loads of the engine and all six kinds of requests to the API.**
+
+It took three series of the engine and three of the API. The first two of the engine didn't prove it for every load. After each of them the metrics became cheaper, and everything was measured again. In the API nothing was changed: there it
+took more rounds. No metric was removed, and the goal stayed the same.
+
+## How it was measured
+
+- **Machine:** Intel Xeon at 2.10 GHz with 4 cores, 15.7 GiB of memory, Linux, Python 3.13.18, PostgreSQL 17 and Redis 8 in Docker with an own project. Everything is on this one machine, also what sends the requests. Nothing else ran.
+- **A round** has each variant once, directly after one another, and the next round begins with another variant. FlowForge logs with `LOG_LEVEL=ERROR`.
+- **Two kinds of numbers:** the columns "before" and "with metrics" are medians of all rounds. The loss is the median of the differences *within* a round. So the two don't fit exactly: 211.2 and 202.9 are 3.9 % apart, while the loss of the same
+  load is 2.4 %. The loss is the better number, because a slow quarter of an hour of the machine hits both variants.
+- **A failed run or request ends the program**, so a finished series has none. That is a condition and not a result.
+- **Raw results**, a line for each measurement: engine [first](phase-2d1-engine-1.jsonl), [second](phase-2d1-engine-2.jsonl) and [third series](phase-2d1-engine-3.jsonl), the last one with the endpoint alone and the first series of the API,
+  [several readers](phase-2d1-readers.jsonl), API [second](phase-2d1-api-2.jsonl) and [third series](phase-2d1-api-3.jsonl), [switched off](phase-2d1-off.jsonl).
+
+A directory with the release before this milestone is needed once, in `BEFORE`. Then for the engine and the API, and the tables from the results:
+
+```bash
+BEFORE=../flowforge-before uv run python tests/benchmarks/monitoring.py engine engine.jsonl --variants before,15
+```
+
+```bash
+BEFORE=../flowforge-before uv run python tests/benchmarks/monitoring.py api api.jsonl --variants before,15
+```
+
+```bash
+uv run python tests/benchmarks/monitoring_report.py engine.jsonl api.jsonl
+```
 
 ## The rules, written before each series
 
@@ -24,7 +51,7 @@ Three series of the engine, each of all six loads, and two of the API. **The goa
 | 100 chains of 10 | 4 | 2.2 % | 1.2 to 3.4 % | PASS |
 | 40 chains of 10, 100 ms each | 4 | 1.5 % | 1.1 to 2.2 % | PASS |
 
-40 rounds each, 480 measurements. Every run succeeded, and the metrics counted exactly the steps that PostgreSQL has.
+40 rounds each, 480 measurements. The metrics counted exactly the steps that PostgreSQL has.
 
 ## The third series: all six loads
 
@@ -37,7 +64,7 @@ Three series of the engine, each of all six loads, and two of the API. **The goa
 | 100 chains of 10 | 4 | 40 | 211.2 | 202.9 | 2.4 % | 1.9 to 3.8 % | **PASS** |
 | 40 chains of 10, 100 ms each | 4 | 40 | 127.2 | 125.1 | 1.3 % | 0.9 to 2.0 % | **PASS** |
 
-640 measurements on 2026-12-28. Every run succeeded, no attempt was repeated, and the metrics counted exactly the steps of PostgreSQL in 320 of 320. Everything else on the machine used 0.20 cores in the
+640 measurements on 2026-12-28. No attempt was repeated, and the metrics counted exactly the steps of PostgreSQL in 320 of 320. Everything else on the machine used 0.20 cores in the
 middle and 0.46 at most.
 
 ### What else it costs
@@ -73,7 +100,7 @@ FlowForge down. That is one more reason why it is never public.
 
 ## The first series, and what was changed after each
 
-12 rounds with the code of `ca4babe`: three loads passed, three were not provable, with intervals up to 10.1 %.
+12 rounds with the code of `ca4babe`, of the 100 ms chains only 11 complete ones: three loads passed, three were not provable, with intervals up to 10.1 %.
 
 | After | Changed | Commit |
 | --- | --- | --- |
@@ -81,13 +108,16 @@ FlowForge down. That is one more reason why it is never public.
 | Second series | Counters too, and the statements of a transaction together | `a01c845` |
 
 A short profile, with samples every 2 ms, gave the metrics 4.1 % of the processor time of the engine at first, 3.2 % after the first change and an **estimated** 2.2 % after the second. Doing it one at a time is
-expensive because the real work in between pushes the library out of the caches of the processor.
+expensive because the real work in between probably pushes the library out of the caches of the processor.
 
 ## The API, and the rules of its second series
 
 The first series of the API had 12 rounds. Five of six kinds of requests were below 5 % with the whole interval. **`GET /operations` with 10 at once was not provable: 4.0 %, 0.1 to 5.2 %.** With 10 runs started at once, the slowest 1 % of the requests took 124 ms and not 84 ms.
 
 A probe explains both. Each process of the API does a full garbage collection, of about 60 ms, twice in the whole measurement, **with metrics, without them and in the release before.** Each part took only 2 to 6 seconds, so a collection was in it or wasn't. In the samples of the profile, the metrics have about 1.5 % of the processor time.
+
+**This series doesn't even show the price of being read:** the first reader comes after 7.5 seconds, and no part lasted that long. In all 72 measurements with metrics nobody read them. The independent review found that, and it is
+one more reason why this series counts for nothing.
 
 So nothing was changed in the metrics. The second series, whose rules were written before it, measures longer:
 
@@ -98,7 +128,7 @@ So nothing was changed in the metrics. The second series, whose rules were writt
 
 ### Its result: five of six
 
-24 rounds, 288 measurements, on 2026-12-28. No request failed.
+24 rounds, 288 measurements, on 2026-12-28.
 
 | Request | At once | Requests/s before | With metrics | Loss | Interval | At most 5 % |
 | --- | --- | --- | --- | --- | --- | --- |
