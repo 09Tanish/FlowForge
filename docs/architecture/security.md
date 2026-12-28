@@ -58,6 +58,7 @@ If nobody can sign in any more, the same command with another name helps.
 | --- | --- |
 | Rate | `API_REQUESTS_PER_MINUTE` for each person, 1,200 by default. Each API process counts for itself, so two of them allow twice as much. |
 | Size of bodies | Each request has a limit, checked while reading: see the [API](../api/workflows.md#rules-for-every-request). |
+| Large bodies | At most 4 of more than 1 MiB at the same time in each API process. Another one gets `503 too_many_large_requests` with `Retry-After`. |
 | Other websites | Only `CORS_ORIGINS`. Changes need the token, which no other page has. |
 | Headers | `nosniff`, `no-store`, no referrer, and a Content-Security-Policy that allows nothing |
 | Error texts | Never the submitted values, never a stack trace |
@@ -69,6 +70,7 @@ If nobody can sign in any more, the same command with another name helps.
 | --- | --- |
 | `API_AUTH_ENABLED` | `true` by default. `false` is refused in production. |
 | `API_AUTH_SECRET` | 32 characters or more. The example value is refused in production. A new value makes all access tokens invalid, and browsers get a new one with their cookie. |
+| `CORS_ORIGINS` | In production only `https://`. |
 | `API_COOKIE_SECURE` | `true` by default: the cookie only goes over HTTPS. `false` is refused in production. `.env.example` has `false` for `http://localhost`. |
 
 ## What is saved about people
@@ -82,5 +84,6 @@ Name, role, times of sign-in, sessions, and the [audit log](../api/auth.md#the-a
 - **`/metrics`, Prometheus, Grafana, PostgreSQL and Redis** aren't for people outside. They listen on `127.0.0.1`.
 - **Everybody who is signed in sees all runs** with their inputs and outputs.
 - No second factor, no sign-in through another service, no reset of a password by mail. An administrator sets a new one.
-- Behind a proxy, all people may seem to have one address. Then the limit of 100 wrong passwords counts for all of them together.
+- Behind a proxy that the API doesn't trust, all people seem to have one address, and the limit of 100 wrong passwords counts for all of them together. The [production file](../development/deployment.md) sets `FORWARDED_ALLOW_IPS`, and there
+  the API can only be reached through the proxy.
 - **Policy for retention, removal of sensitive data and credentials:** the owner's [condition](../TECHNICAL_DEBT.md#retention-sensitive-data-and-credentials) before several people use FlowForge. It is **open**.

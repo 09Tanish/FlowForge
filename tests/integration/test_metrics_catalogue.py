@@ -37,7 +37,7 @@ from flowforge_api.main import create_app
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.messages import StepMessage
 from flowforge_shared import metrics
-from flowforge_shared.metric_catalogue import CATALOGUE, LIBRARY
+from flowforge_shared.metric_catalogue import CATALOGUE, LIBRARY, TABLES
 
 if TYPE_CHECKING:
     from conftest import Stack
@@ -465,7 +465,7 @@ PLAUSIBLE: Mapping[str, Callable[[Watch], bool]] = {
     "flowforge_db_size_bytes": all_of(
         between(8192, 10**9, "flowforge_db_size_bytes", "runs"),
         between(8192, 10**9, "flowforge_db_size_bytes", "steps"),
-        lambda w: len(w.by("flowforge_db_size_bytes")) == 10,
+        lambda w: len(w.by("flowforge_db_size_bytes")) == len(TABLES),
     ),
     "flowforge_steps_overdue": between(0, 50, "flowforge_steps_overdue"),
     "flowforge_oldest_overdue_step_seconds": between(

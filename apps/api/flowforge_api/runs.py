@@ -5,12 +5,13 @@ The API never executes anything: the engine finds new runs in PostgreSQL.
 
 import asyncio
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Row, Select, Text, cast, func, or_, select, text, tuple_
+from sqlalchemy import Row, Select, Text, case, cast, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -46,7 +47,8 @@ MAX_RUN_BYTES = 1024 * 1024
 PREVIEW_CHARACTERS = 16 * 1024
 MAX_INPUTS_SHOWN = 20
 MAX_ATTEMPTS_SHOWN = 20
-HOOK_KEY_PREFIX = "hook:"  # The keys of runs that webhooks started. Nobody else may use them.
+# The keys of runs that webhooks and schedules started. Nobody else may use them.
+HOOK_KEY_PREFIX, SCHEDULE_KEY_PREFIX = "hook:", "schedule:"
 
 router = APIRouter(tags=["runs"])
 
@@ -75,6 +77,13 @@ class RunRequest(BaseModel):
     )
 
 
+class Trigger(StrEnum):
+    MANUAL = "manual"  # By a request to the API, whoever sent it.
+    SCHEDULE = "schedule"
+    WEBHOOK = "webhook"
+    RECOVERY = "recovery"
+
+
 class RunSummary(BaseModel):
     id: UUID
     workflow_id: UUID
@@ -90,6 +99,7 @@ class RunSummary(BaseModel):
     error_code: RunFailureCode | None = Field(
         description="Why it failed, if that wasn't because of a step"
     )
+    trigger: Trigger = Field(description="What created it")
     recovers_run_id: UUID | None = Field(description="The run that this one continues")
     recovered_by_run_id: UUID | None = Field(description="The run that continues this one")
     origin_run_id: UUID | None = Field(
@@ -190,7 +200,14 @@ RECOVERED_BY = (
     .scalar_subquery()
     .label("recovered_by_run_id")
 )
+TRIGGER = case(
+    (Run.recovers_run_id.is_not(None), Trigger.RECOVERY),
+    (Run.idempotency_key.startswith(SCHEDULE_KEY_PREFIX), Trigger.SCHEDULE),
+    (Run.idempotency_key.startswith(HOOK_KEY_PREFIX), Trigger.WEBHOOK),
+    else_=Trigger.MANUAL,
+).label("trigger")
 _ELSEWHERE: dict[str, Any] = {
+    "trigger": TRIGGER,
     "workflow_name": WorkflowVersion.name.label("workflow_name"),
     "recovered_by_run_id": RECOVERED_BY,
 }
@@ -244,8 +261,8 @@ async def submit_run(
     request: Request, response: Response, workflow_id: UUID, idempotency_key: IdempotencyKey
 ) -> RunResponse:
     """The run is pending until the engine starts it, usually within a second."""
-    if idempotency_key.startswith(HOOK_KEY_PREFIX):
-        message = "Keys that start with 'hook:' belong to webhooks."
+    if idempotency_key.startswith((HOOK_KEY_PREFIX, SCHEDULE_KEY_PREFIX)):
+        message = "Keys that start with 'hook:' or 'schedule:' belong to webhooks and schedules."
         raise ApiError(422, "reserved_idempotency_key", message)
     document = await read_json_object(request, max_bytes=MAX_RUN_BYTES)
     wanted = parse_body(RunRequest, document)

@@ -1,8 +1,8 @@
 # Known issues and limitations
 
 - **Not ready for several people.** Everybody has to [sign in](architecture/security.md), but there is no approved policy for retention, sensitive data
-  and credentials yet, and no HTTPS. Compose publishes all ports on `127.0.0.1` only. Leave it so.
-- **Workflows are created and started through the API only.** The interface shows them. All it can do is [review a failed run](api/failures.md#reviews), and continue it once the switch is open.
+  and credentials yet, and the usual Compose file has no HTTPS and publishes all ports on `127.0.0.1` only. Leave it so. The [production file](development/deployment.md) has HTTPS, but was never deployed.
+- **Nothing deletes old data**: runs, events, occurrences of schedules and the audit log grow for good. See [decision 0018](decisions/0018-retention.md).
 - **One run executes at most about 120 steps per second**, however many workers there are, because its steps wait for each other while they are
   saved. Many runs together get faster with more workers. See the [measurements](benchmarks/phase-2b.md).
 - **PostgreSQL's default of 100 connections is enough for 11 workers** with the default settings: see

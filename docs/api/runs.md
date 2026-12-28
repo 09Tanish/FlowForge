@@ -41,6 +41,7 @@ curl -i -X POST http://localhost:8000/api/v1/workflows/07cc7517-c933-4bb7-bca3-9
   "finished_at": null,
   "deadline_at": null,
   "error_code": null,
+  "trigger": "manual",
   "step_counts": { "pending": 2 },
   "input": { "customer": "Ada" }
 }
@@ -65,6 +66,7 @@ each run you want, and **the same one when you repeat a request** because no ans
 
 `workflow_name` is the name in the version that is executed. `step_counts` has only states that occur. `deadline_at` is when the run is ended, if its workflow has a
 [deadline](../architecture/retry-scheduling.md#deadlines). `error_code` is `deadline_exceeded` if that happened. It is null if a step was the reason of the failure.
+`trigger` says what created the run: `manual` (a request), `schedule`, `webhook` or `recovery`.
 
 `GET /runs/{id}/steps` lists each step with its last attempt:
 
@@ -222,6 +224,7 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
       "phase": "finished",
       "outcome": "succeeded",
       "error_code": null,
+      "trigger": "manual",
       "worker": "5b9f0a5e-6b4b-4d53-9d0f-5f0c7cf0d9b1",
       "ready_at": "2026-12-28T13:00:00.120000Z",
       "dispatched_at": "2026-12-28T13:00:00.130000Z",

@@ -91,7 +91,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
-    app.state.requests_in_progress = 0
+    app.state.requests_in_progress = app.state.large_requests = 0
     per_minute = settings.api_requests_per_minute
     app.state.request_limiter = Limiter(per_minute, 60) if per_minute else None
     # Wrong passwords: for one name from one address, and for all names from it.

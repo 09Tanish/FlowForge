@@ -51,6 +51,7 @@ curl -i -X POST http://localhost:8000/api/v1/runs/e93ce08e-81e9-4ff5-ae1c-066bf2
   "finished_at": null,
   "deadline_at": null,
   "error_code": null,
+  "trigger": "recovery",
   "recovers_run_id": "e93ce08e-81e9-4ff5-ae1c-066bf2ff2fb2",
   "recovered_by_run_id": null,
   "origin_run_id": "e93ce08e-81e9-4ff5-ae1c-066bf2ff2fb2",

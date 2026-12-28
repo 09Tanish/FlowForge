@@ -40,7 +40,7 @@ The answer is `202 {"run_id": "..."}`. The run is executed later.
 - **Repeating a delivery** with the same ID gives the same run, for good, also after a new version was published.
   Sign it again, with the current time. The same ID with another body gives `409 idempotency_key_reused`.
 - A run of a delivery has the idempotency key `hook:<webhook>:<delivery>`. `POST /workflows/{id}/runs` refuses
-  keys that start with `hook:`.
+  keys that start with `hook:` or `schedule:`.
 
 | Status | Code | When |
 | --- | --- | --- |

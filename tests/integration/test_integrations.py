@@ -143,6 +143,7 @@ async def test_a_signed_webhook_leads_to_a_mapped_request_and_a_recorded_outcome
     assert [(one["delivery_id"], one["run_id"], one["state"]) for one in listed] == [
         ("d-1", run_id, "succeeded")
     ]
+    assert (await runs.read(run_id))["trigger"] == "webhook"
     spoofed = await runs.api.post(
         f"/workflows/{workflow_id}/runs",
         json={},

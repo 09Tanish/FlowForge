@@ -3,11 +3,15 @@
 A distributed workflow automation platform with its own orchestration and execution engine. It is
 built in six reviewed phases.
 
-**Current state: Phase 1 is complete, and Phase 2, distributed execution, is in progress.** The API saves, validates and publishes
-workflows. One orchestrator and any number of workers execute them, share the steps through Redis, and continue after a crash of any
-of them. The web interface builds, publishes and runs workflows in a [visual builder](docs/development/builder.md), [schedules](docs/development/web.md) them, and shows executions
-and failures. See the
-[roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
+**Current state: everything up to Phase 5 is built locally.** Phase 1 and most of Phase 2 are accepted. The rest [waits for the owner](docs/MASTER_PROGRESS.md), and nobody has deployed it yet.
+
+- **Build** workflows in a [visual editor](docs/development/builder.md), publish versions, and start them by hand, on a [schedule](docs/architecture/scheduling.md) or through a signed [webhook](docs/api/webhooks.md).
+- **Execute** them with one orchestrator and any number of workers, which share the steps through Redis and continue after a crash of any of them.
+- **Connect** them with [HTTP and data nodes](docs/architecture/connectors.md) and encrypted [credentials](docs/api/credentials.md).
+- **See** what happened: executions, timelines, failures, [dashboards and alerts](docs/development/monitoring.md).
+- **Control** who may do what, with [sign-in, roles and an audit log](docs/architecture/security.md).
+
+See the [roadmap](docs/ROADMAP.md), the [project status](docs/PROJECT_STATUS.md) and what [doesn't work](docs/KNOWN_ISSUES.md).
 
 ## Run it
 
@@ -20,6 +24,18 @@ cp .env.example .env
 
 ```bash
 docker compose up --build
+```
+
+Create the first user. It asks for a password, which you replace at the first sign-in:
+
+```bash
+docker compose exec api python -m flowforge_api create-admin maria
+```
+
+With schedules:
+
+```bash
+docker compose --profile scheduling up --build
 ```
 
 With more workers:
@@ -45,13 +61,14 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 | `apps/api`          | FastAPI application and database migrations                    |
 | `apps/web`          | Next.js interface                                              |
 | `services/engine`   | Executes runs: one program for the orchestrator and the workers |
-| `services/scheduler` | Planned (description only)                                    |
+| `services/scheduler` | Creates the runs of schedules                                  |
 | `packages/core`     | Workflow format and rules, without a database                  |
 | `packages/shared`   | Settings, logging, tables and run storage for every Python process |
-| `infrastructure/`   | Optional monitoring with Prometheus                            |
+| `infrastructure/`   | Backup, monitoring with Prometheus and Grafana, proxy for HTTPS |
 | `tests/integration` | Tests against real PostgreSQL and Redis containers             |
 | `tests/demos`       | Demonstrations against a stack of their own                    |
 | `tests/benchmarks`  | Measures complete runs                                         |
+| `tests/reliability` | Breaks a system under load, and tests of many hours            |
 | `tests/e2e`         | Browser tests against the full stack                           |
 | `docs/`             | Architecture, decisions and development guides                 |
 
@@ -83,6 +100,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 - [Database schema](docs/architecture/database-schema.md), [workflow persistence](docs/architecture/workflow-persistence.md),
   [run persistence](docs/architecture/run-persistence.md), [transactions](docs/architecture/transaction-boundaries.md)
 - [Workflows API](docs/api/workflows.md), [runs API](docs/api/runs.md), [failures API](docs/api/failures.md), [recovery API](docs/api/recovery.md) and [operations API](docs/api/operations.md), [credentials API](docs/api/credentials.md), [webhooks API](docs/api/webhooks.md) and [connectors](docs/architecture/connectors.md)
+- [Deployment and operation](docs/development/deployment.md), [backup](docs/architecture/backup-restoration.md)
 - [Technology decisions](docs/architecture/technology-decisions.md)
 - [Workflow builder](docs/development/builder.md)
 - [Schedules, executions, sign-in and users in the web interface](docs/development/web.md)

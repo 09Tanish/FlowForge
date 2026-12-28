@@ -452,7 +452,11 @@ async def everything_is_full(test: Broken) -> dict[str, Any]:
         "SELECT started_at, min(started_at) OVER (ORDER BY created_at DESC, id DESC) AS soonest "
         "FROM runs WHERE started_at IS NOT NULL) z)"
     )
-    found = {"runs": len(ids), "most_active": int(active), "out_of_order_seconds": round(late, 3)}
+    found = {
+        "created": len(ids),
+        "most_active": int(active),
+        "out_of_order_seconds": round(late, 3),
+    }
     if active > 1000 or late > 1:
         found["problems"] = ["too many at once, or not in the order of their creation"]
     return found
@@ -515,7 +519,7 @@ async def everything_is_cancelled(test: Broken) -> dict[str, Any]:
     async def all_run() -> bool:
         return bool(await test.one("SELECT count(*) = 0 FROM runs WHERE state = 'pending'"))
 
-    await test.runs.wait(all_run, 60)
+    await test.runs.wait(all_run, 300)  # Only the preparation: how long depends on the machine.
     began = time.monotonic()
     gate = asyncio.Semaphore(20)
 

@@ -1,0 +1,15 @@
+# HTTPS for one address, with certificates that Caddy gets and renews by itself.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	# A bit more than the largest workflow, which the API checks itself.
+	request_body {
+		max_size 11MB
+	}
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

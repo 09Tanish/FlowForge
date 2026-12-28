@@ -59,6 +59,8 @@ class ApiSettings(VaultSettings):
                 raise ValueError("API_AUTH_ENABLED=false is refused in production")
             if not self.api_cookie_secure:
                 raise ValueError("API_COOKIE_SECURE=false is refused in production")
+            if any(not origin.startswith("https://") for origin in self.cors_origins):
+                raise ValueError("CORS_ORIGINS needs https:// in production")
         return self
 
     @model_validator(mode="after")

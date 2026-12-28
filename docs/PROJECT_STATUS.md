@@ -11,7 +11,7 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
 | 2 | Milestones 2A, 2B, 2C and 2D.1 accepted. The rest is [in progress](MASTER_PROGRESS.md). | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
-| 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
+| 3 to 5 | Built locally, not accepted | [Progress](MASTER_PROGRESS.md) |
 
 ## Works today
 
@@ -45,18 +45,25 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 - **[Recovery runs](architecture/linked-recovery.md)**, which continue a failed or cancelled run without repeating what succeeded. See the [demonstrations](demonstrations/phase-2c4.md). The
   interface shows what would happen, and says that it is switched off.
 
-## Built in Phase 4, not accepted
+## Built since then, not accepted
 
-[HTTP and data nodes](architecture/connectors.md), [credentials](api/credentials.md) and [webhooks](api/webhooks.md), in the backend only:
-[decision 0016](decisions/0016-connectors.md).
+| Part | Where |
+| --- | --- |
+| Timeline of each run, structured events in the log | [Slow runs](development/slow-runs.md) |
+| Dashboards and alert rules | [Monitoring](development/monitoring.md) |
+| Backup with restoration and comparison | [Backup](architecture/backup-restoration.md) |
+| Schedules | [Scheduling](architecture/scheduling.md), [decision 0014](decisions/0014-scheduling.md) |
+| Visual editor, versions, starting and watching runs | [Builder](development/builder.md) |
+| HTTP and data nodes, credentials, webhooks | [Connectors](architecture/connectors.md), [decision 0016](decisions/0016-connectors.md) |
+| Sign-in, roles, users, audit log, limits | [Security](architecture/security.md), [decision 0017](decisions/0017-sign-in-and-roles.md) |
+| Files for one server with HTTPS | [Deployment](development/deployment.md) |
 
-## Doesn't exist yet
+## Doesn't exist
 
-- The scheduler.
-- An editor. Creating, starting and cancelling happen through the API.
-- Nodes that execute code.
-- Sign-in and access control.
-- Dashboards, alerts and deployment. Dashboards and alerts are [planned](architecture/operational-dashboards.md) for 2D.4.
+- Deleting old data. [Decision 0018](decisions/0018-retention.md) waits for the owner.
+- Nodes that execute code, and connectors for single products.
+- Rights for single workflows, teams, a second factor.
+- A deployment. The files were only tried locally.
 
 ## Phase 2
 
@@ -243,4 +250,4 @@ The architecture is recorded in [decisions](decisions/README.md) 0002 to 0008.
 
 ## Open findings
 
-5 findings are open: F-10 to F-12, F-14 and F-16. F-17 was corrected in milestone 2A, and F-24 before 2C.1. See [technical debt](TECHNICAL_DEBT.md).
+3 findings are open: F-14, F-16 (only what the base images bring) and F-25. F-17 was corrected in milestone 2A, and F-24 before 2C.1. See [technical debt](TECHNICAL_DEBT.md).

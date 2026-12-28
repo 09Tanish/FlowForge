@@ -39,6 +39,7 @@ async def test_a_new_run_waits_with_all_of_its_steps(api: AsyncClient) -> None:
         "finished_at": None,
         "deadline_at": None,
         "error_code": None,
+        "trigger": "manual",
         "recovers_run_id": None,
         "recovered_by_run_id": None,
         "origin_run_id": None,

@@ -33,6 +33,21 @@ Moment = Annotated[AwareDatetime, AfterValidator(_to_utc)]
 Number = Annotated[int, Field(ge=1, le=2**31 - 1)]
 
 
+LARGE_BYTES = 1024 * 1024  # A body beyond it counts as a large request until it was answered.
+MAX_LARGE_REQUESTS = 4
+
+
+def _count_large(request: Request) -> None:
+    """Several large workflows at once would need a lot of memory. The middleware counts back."""
+    state = request.app.state
+    if state.large_requests >= MAX_LARGE_REQUESTS:
+        error = ApiError(503, "too_many_large_requests", "Too many large requests. Try it again.")
+        error.headers = {"Retry-After": "2"}
+        raise error
+    state.large_requests += 1
+    request.state.is_large = True
+
+
 async def read_json_object(request: Request, *, max_bytes: int) -> dict[str, Any]:
     """Read a body as strictly as the core reads workflows, and never more than the limit.
 
@@ -47,6 +62,8 @@ async def read_json_object(request: Request, *, max_bytes: int) -> dict[str, Any
         if len(body) > max_bytes:
             message = f"The body is larger than {max_bytes // 1024} KiB."
             raise ApiError(413, "content_too_large", message)
+        if len(body) > LARGE_BYTES and not getattr(request.state, "is_large", False):
+            _count_large(request)
     try:
         # In a thread, because a large workflow takes long enough to delay other requests.
         document = await asyncio.to_thread(parse_json, bytes(body))

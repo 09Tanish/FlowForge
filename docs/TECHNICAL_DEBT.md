@@ -17,16 +17,10 @@ Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-rel
 | --- | --- | --- |
 | **2D is accepted** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. **Four trial corrections failed**, so milestone 2D.3 begins with a design. |
 | **2D is accepted** | Throughput of one large run | A **decision with numbers**, not surely a correction: P2-9 asks for it. Milestone 2D.3. |
-| **2D is accepted** | The limit of connections isn't checked | Limits are the subject of 2D.4 |
-| **2D is accepted** | Redis has no limit for its memory. Found on 2026-12-27 in `docker-compose.yml`. The output of the containers has one since 2D.1. | Tests of 8 hours can fill a disk |
-| **The switch for retries is opened** | Backup isn't automated and was only rehearsed | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
-| **2E** | A run that can't be read is tried every minute, visible only in the log | Schedules would create many of them unnoticed. The new timeline can show it. |
-| **Several people use it** | Policy for retention, sensitive data and credentials | The owner's condition since decision 0007. **Credentials are needed even earlier, with the first connector of Phase 4.** |
-| **Several people use it** | No sign-in, `/docs` is public, large requests aren't limited, weak passwords are accepted, nobody knows who confirmed something | All need Phase 5. Until then every port stays on `127.0.0.1`. |
-| **Several people use it** | F-11, unusual status becomes 500 | Harmless, but misleads others who use the API |
+| **The switch for retries is opened** | Nobody starts backups regularly. The [script](architecture/backup-restoration.md#the-script) exists since 2D.5. | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
+| **Several people use it** | Policy for retention, sensitive data and credentials | The owner's condition since decision 0007. [Proposal 0018](decisions/0018-retention.md) waits. |
 | **Several people use it** | `main` isn't protected | A setting for the owner, possible at any time |
-| **Production** | **F-16, vulnerabilities in the images**, one of them critical | None in our dependencies, and nothing is reachable from outside. The list is from 2026-12-22 and has to be made again. |
-| **Production** | F-12, second half: dependencies aren't audited. Actions are pinned by tag. | Supply chain |
+| **Production** | F-16, what is left of it | Nothing with a correction in our own code. The base images have to be renewed. |
 | **Production** | Handlers can't be stopped, foreign code isn't isolated | Connectors [end by themselves](development/connectors.md). Before the first client library that can't, or code of users |
 | **Production** | Windows never tried, no review by another person | The review is worth more the earlier it comes |
 
@@ -48,7 +42,7 @@ Deferred, each with its reason:
 
 | ID | Severity | Finding | Correct before |
 | --- | --- | --- | --- |
-| – | Owner's requirement | No approved policy for retention, sensitive data and credentials | **Several people use FlowForge** |
+| – | Owner's requirement | No approved policy for retention, sensitive data and credentials. [Proposed](decisions/0018-retention.md). | **Several people use FlowForge** |
 
 ### Retention, sensitive data and credentials
 
@@ -61,33 +55,47 @@ fine for local development, but a policy has to be approved **before a deploymen
   inputs and outputs. Today an administrator has to disable the trigger by hand. Backups are part of the question.
 - **Credentials:** workflows must refer to a credential instead of containing it. FlowForge [has a store](api/credentials.md)
   for them, but can't recognise a secret that somebody writes into another setting.
-- **Who may see the data:** anyone who can reach the API can read inputs and outputs.
+- **Who may see the data:** everybody who is signed in can read all inputs and outputs.
 
 ## Correct when the area is next changed
 
 | ID | Severity | Finding | Where |
 | --- | --- | --- | --- |
-| F-11 | P3 | An `HTTPException` with a non-standard status becomes a 500 | `errors.py` |
-| F-12 | P3 | CI doesn't audit dependencies. `tests/e2e` is linted since 2E. Logs of failed integration runs are saved since Phase 1C.2. | `ci.yml` |
 | F-14 | P3 | `npm run dev` creates an untracked `AGENTS.md` | `next.config.ts` |
-| F-16 | P3 | The container images contain packages with known vulnerabilities | Dockerfiles, `docker-compose.yml` |
+| F-16 | P3 | The base images contain packages with known vulnerabilities | Dockerfiles, `docker-compose.yml` |
+| F-26 | P3 | Cancelling 1,000 large runs takes up to 23 seconds | `runs.py` |
+| F-25 | P3 | If all workers stand still at once, a lost attempt is noticed up to 10 seconds late | `database.py`, proposal 0015 |
 
 ### F-16 Known vulnerabilities in the container images
 
-Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilities.
+Scanned again on 2026-12-28 with Trivy 0.77.0, only high and critical ones, each counted once.
 
-| Image | Critical | High | Where they are |
+| Image | 2026-12-22 | 2026-12-28, after the correction | What is left |
 | --- | --- | --- | --- |
-| API | 0 | 21 | 16 in Debian packages, none with a fix yet. 5 in libraries bundled with `pip`. |
-| Web | 0 | 24 | 1 in Alpine. 23 in packages bundled with `npm`. |
-| PostgreSQL 17.12 | 1 | 30 | 1 high in Alpine, the rest in `gosu`, a start-up helper: CVE-2025-68121 is the critical one |
-| Redis 8.12.2 | 0 | 3 | Alpine |
+| API, engine, scheduler | 21 high in the API, the others not scanned | **16 high** in each | Packages of Debian. None has a correction. |
+| Web | 24 high | **1 high** | `busybox` of Alpine: CVE-2026-124747 |
+| PostgreSQL 17.12 | 1 critical, 30 high | The same files, **but `gosu` isn't used any more**, because the container starts as `postgres` | `busybox`. The rest is in `gosu`, which still lies there. |
+| Redis 8.12.2 | 3 high | The same | `busybox` |
 
-- **None is in a FlowForge dependency.** The running API and web server use neither `pip` nor `npm`.
-- **Not checked:** whether each one can be exploited here. The ports are bound to `127.0.0.1`.
-- The engine image uses the same Python image as the API. It hasn't been scanned separately.
-- **Correction:** Remove `pip` and `npm` from the final images, update the base images, and add a scan to
-  CI. Required before any deployment.
+- **Corrected:** `pip` and `npm` aren't in the final images any more. CI stops if a library in our lock files or images has a serious vulnerability with a correction. Not run on GitHub yet.
+- **None is in a dependency of FlowForge**, as before: `trivy fs` finds nothing from medium upwards.
+- **Left:** the tags of all base images are the newest ones. For `busybox` a corrected package exists, but not yet an image with it. Installing it during the build needs `dl-cdn.alpinelinux.org`, which couldn't be reached here.
+  Update the base images before any deployment, and scan again.
+- **Not checked:** whether each one can be exploited here.
+
+### F-25 (P3) If all workers stand still at once, a lost attempt is noticed late
+
+Found on 2026-12-28 with [scenario R13](benchmarks/phase-2d4.md#r13-all-workers-stand-still). **Nothing is lost or executed twice.** The goal is 2 seconds after the end of the lease. It was missed in 4 of 4 rounds, by up to 10.3 seconds.
+
+- **What was seen:** the delays are either below 1.6 seconds, or 5.2, or 10.2 to 10.3. In each round PostgreSQL ended 3 to 6 transactions of frozen workers after its limit of 10 seconds.
+- **Explanation:** a worker that is frozen while it holds the lock of a run keeps it until PostgreSQL ends its transaction (F-23). If another frozen worker waited for the same run, it gets the lock next and keeps it for another 10 seconds. The times fit, but the order of the locks wasn't recorded.
+- **When it matters:** if a whole machine with all workers pauses while PostgreSQL goes on elsewhere. A single frozen worker is covered by F-23.
+- **Correction:** a shorter limit for waiting on the side of PostgreSQL changes how long workers wait for a run, which is [proposal 0015](decisions/0015-locked-runs.md). So nothing was changed.
+
+### F-26 (P3) Cancelling 1,000 large runs takes longer than 10 seconds
+
+Found on 2026-12-28 with [scenario R18](benchmarks/phase-2d4.md#r18-1000-runs-are-cancelled): 10.3 to 23.2 seconds for 1,000 runs of 200 steps, against a proposed limit of 10. Each one is cancelled correctly and at once when its request is handled. Only all of them together take long, because 200,000 steps are written one run at a time.
+There is no request that cancels many runs, so this needs a program. **Correction if it matters:** end the steps with one statement for each run. Not planned.
 
 ## Not verified
 
@@ -129,18 +137,27 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   continuing is refused, which is safe. One missing output of several wouldn't be noticed: see [linked recovery](architecture/linked-recovery.md#when-a-result-may-be-reused).
 - **Saving a recovery of 10,000 steps is one transaction of about 0.8 seconds**, longer than the 100 ms that other transactions keep to. It locks nothing that others wait for, except archiving
   the workflow and another request for the same run: [measured](benchmarks/phase-2c4.md#size-of-the-run).
-- **Neither who confirmed a step in doubt nor what was confirmed is saved.** It needs the sign-in of Phase 5.
 - **Deleting old runs has to treat a chain as one unit.** The foreign keys refuse anything else: see [lineage](architecture/recovery-lineage.md#deleting-old-runs).
 - **`GET /operations` takes about 50 ms beside 100,000 waiting steps**, 4 ms without any, because it counts them. Enough for a person who looks. The
   metrics ask with a [query of their own](architecture/metrics.md).
 - **`"schema_version": true` counts as 1**, since Phase 1. It is saved as 1 and does no harm: see [versions](architecture/workflow-versioning.md#migration).
-- **Nothing limits simultaneous large requests.** Several bodies of 10 MiB at once need a lot of memory.
   Phase 5, before anyone else can reach the API.
 - **API types are copied by hand** into the frontend. Generate them once there are more endpoints.
-- **`main` isn't protected.** Requiring the eight CI jobs is a repository setting for the owner.
-- **Production accepts one-character passwords** and `localhost` origins. Phase 5.
-- **`/docs` is public** and loads scripts from a CDN. Phase 5.
-- **GitHub Actions are pinned by tag**, not by commit. Phase 5.
+- **`main` isn't protected.** Requiring the CI jobs is a repository setting for the owner.
+
+## Corrected since 2D.2
+
+| Finding | Correction | Proof |
+| --- | --- | --- |
+| F-10: the first readiness check could take 4 seconds against a limit of 2 | A check ends in time, whatever its connection does | `test_a_check_ends_in_time_although_its_connection_does_not` |
+| F-11: a status without a name in the standard became a 500 | It keeps its status | `test_an_unusual_status_stays_as_it_is` |
+| F-12: CI didn't lint `tests/e2e`, didn't audit dependencies, and named actions by tag | All three since 2E and Phase 5 | `ci.yml`. Its commands ran locally. **Not run on GitHub**, because nothing is pushed. |
+| Nobody was warned about the limit of connections | An alert, and the numbers since 2D.1 | `alerts.test.yml` |
+| Redis had no limit for its memory | 256 MB with `noeviction`: sending fails and is repeated, nothing is removed | `test_redis_is_full_for_a_while`, 5 of 5 |
+| Transient `503` after PostgreSQL had ended a connection | The transaction begins when the connection is taken from the pool | `test_everything_at_once` with metrics forced on, 18 of 18 |
+| `test_redis_restarts_while_steps_are_sent` sometimes failed | Not seen again in 8 rounds. **The reason of the earlier failure isn't known.** | – |
+| Backup was a list of commands | [Script](architecture/backup-restoration.md#the-script) | `test_backup.py`, [100,000 runs](benchmarks/phase-2d5.md#backup) |
+| No sign-in, weak passwords, public `/docs`, unlimited large requests, nobody knew who confirmed something | [Security](architecture/security.md) | `test_sign_in.py`, `test_auth.py`, `test_requests.py` |
 
 ## Corrected before milestone 2C.1
 
