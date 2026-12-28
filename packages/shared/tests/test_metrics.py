@@ -12,11 +12,10 @@ from contextlib import suppress
 
 import pytest
 from prometheus_client.parser import text_string_to_metric_families
-from sqlalchemy import AsyncAdaptedQueuePool
 
 from flowforge_shared import metrics
 from flowforge_shared.config import Settings
-from flowforge_shared.database import OwnConnection, create_engine
+from flowforge_shared.database import OwnConnection, _Pool, create_engine
 from flowforge_shared.logging import JsonFormatter
 from flowforge_shared.metrics import Metrics
 
@@ -353,5 +352,5 @@ async def test_a_task_has_the_unit_of_its_own_transaction(worker: str) -> None:
 
 async def test_an_engine_without_metrics_is_the_usual_one() -> None:
     engine = create_engine(settings(None))
-    assert type(engine.pool) is AsyncAdaptedQueuePool
+    assert type(engine.pool) is _Pool  # It only translates one error, and measures nothing.
     assert not engine.sync_engine.dialect.dispatch.do_execute

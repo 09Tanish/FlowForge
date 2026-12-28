@@ -54,7 +54,7 @@ The counts of rounds 3 and 4 are the differences to the round before, because th
 
 ### R18: 1,000 runs are cancelled
 
-Finding [F-26](../TECHNICAL_DEBT.md#f-26-p3-cancelling-1000-large-runs-takes-longer-than-10-seconds). The proposed limit was 10 seconds. With 20 requests at the same time it took **10.3, 19.4, 23.2 and 17.2 s** beside other development, and **8.7 and 8.5 s** when nothing else ran, with the code after 2D.3. All 1,000 were cancelled each time, and no step began afterwards.
+Finding [F-26](../TECHNICAL_DEBT.md#f-26-p3-cancelling-1000-large-runs-is-close-to-its-limit). The proposed limit was 10 seconds. With 20 requests at the same time it took **10.3, 19.4, 23.2 and 17.2 s** beside other development, and **8.7 and 8.5 s** when nothing else ran, with the code after 2D.3. All 1,000 were cancelled each time, and no step began afterwards.
 Each cancellation writes the end of about 200 steps, so 200,000 rows change.
 
 ### R19: somebody locks one run
