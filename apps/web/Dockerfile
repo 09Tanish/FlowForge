@@ -9,6 +9,9 @@ ARG NEXT_PUBLIC_API_URL
 RUN NEXT_PUBLIC_API_URL="$NEXT_PUBLIC_API_URL" npm run build
 
 FROM node:24.24.0-alpine
+# npm and the others aren't needed any more, and bring packages with known vulnerabilities.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+  /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn*
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 WORKDIR /app
 COPY --from=build /app/.next/standalone ./

@@ -68,6 +68,7 @@ x-engine: &engine
 services:
   postgres:
     image: postgres:17.12-alpine
+    user: postgres # So gosu, a start-up helper with known vulnerabilities, is never used.
     restart: unless-stopped
     logging: *logging
     environment:

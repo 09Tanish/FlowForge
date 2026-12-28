@@ -368,6 +368,16 @@ async def workers_stand_still(test: Broken) -> dict[str, Any]:
             worker.thaw()
 
     found = await test.under_load(freeze)
+    # A frozen worker may hold the lock of a run. PostgreSQL ends its transaction after 10 s.
+    log = await asyncio.to_thread(test.stack.compose, "logs", "postgres")
+    found["transactions_ended"] = log.count("due to idle-in-transaction timeout")
+    found["each_loss_noticed_after"] = [
+        round(seconds, 2)
+        for (seconds,) in await test.runs.rows(
+            "SELECT CAST(extract(epoch FROM finished_at - lease_expires_at) AS float) "
+            "FROM step_attempts WHERE outcome = 'lost' ORDER BY 1"
+        )
+    ]
     if found["loss_noticed_after_lease"] > 2:
         found["problems"] = ["losses were noticed more than 2 s after the lease"]
     return found
@@ -459,14 +469,17 @@ async def handlers_hang(test: Broken) -> dict[str, Any]:
 
     async def hang() -> dict[str, Any]:
         restarts = 0
-        for _ in range(8):
-            await test.runs.api.post(f"/workflows/{hanging}/runs", json={}, headers=key())
         until = time.monotonic() + 40
         while time.monotonic() < until:  # What Docker does in an installation.
+            # A worker only ends when all of its places are taken. So there must be enough of them.
+            await test.runs.api.post(f"/workflows/{hanging}/runs", json={}, headers=key())
             for place in test.alive():
                 await test.start_worker(place)
                 restarts += 1
             await asyncio.sleep(0.5)
+        while test.alive():  # The last ones may end now.
+            await test.start_worker(test.alive()[0])
+            restarts += 1
         return {"restarts": restarts}
 
     test.engine["ENGINE_STEP_TIMEOUT_SECONDS"] = "3"
