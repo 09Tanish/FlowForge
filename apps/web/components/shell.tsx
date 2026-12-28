@@ -3,6 +3,8 @@
 import {
   Anvil,
   CalendarClock,
+  KeyRound,
+  Webhook,
   ScrollText,
   Users,
   LayoutDashboard,
@@ -29,7 +31,9 @@ const ROUTES = [
   { href: "/workflows", label: "Workflows", Icon: Workflow },
   { href: "/executions", label: "Executions", Icon: ListChecks },
   { href: "/schedules", label: "Schedules", Icon: CalendarClock },
+  { href: "/webhooks", label: "Webhooks", Icon: Webhook },
   { href: "/failures", label: "Failures", Icon: TriangleAlert },
+  { href: "/credentials", label: "Credentials", Icon: KeyRound },
   { href: "/settings", label: "Settings", Icon: Settings },
 ];
 

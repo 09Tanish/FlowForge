@@ -154,7 +154,10 @@ export function addNode(
     type: type.name,
     type_version: type.version,
     name: type.title,
-    settings: {},
+    // An empty path means everything, so it is a choice that is already made.
+    settings: (type.settings_schema.required as string[] | undefined)?.includes("path")
+      ? { path: "" }
+      : {},
     metadata: { editor: position },
   };
   return { doc: { ...doc, nodes: [...doc.nodes, node] }, id };

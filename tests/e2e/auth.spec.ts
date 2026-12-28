@@ -1,41 +1,26 @@
 import { randomUUID } from "node:crypto";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { admin, anonymous, expect, signIn, test } from "./session";
+import { createUser, PASSWORD, post, unique } from "./users";
 import { API } from "./workflows";
-
-const PASSWORD = "a long enough e2e passphrase";
-const unique = (role: string) => `e2e-${role}-${randomUUID().slice(0, 8)}`;
-
-/** A user who has chosen their own password already, unless `temporary`. */
-async function createUser(api: APIRequestContext, role: string, temporary = false) {
-  const name = unique(role);
-  const first = `${PASSWORD} first`;
-  const created = await api.post(`${API}/users`, { data: { name, role, password: first } });
-  expect(created.status()).toBe(201);
-  const { id } = await created.json();
-  if (temporary) return { id: String(id), name, password: first };
-  const other = await (await fetch(`${API}/auth/sign-in`, post({ name, password: first }))).json();
-  const changed = await fetch(`${API}/auth/password`, {
-    ...post({ current: first, new: PASSWORD }),
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${other.access_token}`,
-    },
-  });
-  expect(changed.status).toBe(204);
-  return { id: String(id), name, password: PASSWORD };
-}
-const post = (body: object) => ({
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
-});
 
 async function fillSignIn(page: Page, { name, password }: { name: string; password: string }) {
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+/** Users are listed by name, 20 a page. */
+async function userRow(page: Page, name: string) {
+  const row = page.getByRole("row").filter({ hasText: name });
+  await expect(page.getByRole("table", { name: "Users" })).toBeVisible();
+  // Each page has to be there before it is searched, or it is skipped.
+  for (let number = 1; !(await row.isVisible()); number += 1) {
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByText(`Page ${number + 1}`, { exact: true })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Users" })).toBeVisible();
+  }
+  return row;
 }
 
 const account = (page: Page) => page.getByRole("button", { name: /^Account:/ });
@@ -128,11 +113,7 @@ test("creates and disables a user, and notes it in the audit log", async ({ page
   await expect(dialog.getByRole("alert")).toHaveText("A user has this name already.");
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
-  // Users are listed by name, 20 a page.
-  const row = page.getByRole("row").filter({ hasText: name });
-  while (!(await row.isVisible())) {
-    await page.getByRole("button", { name: "Next" }).click();
-  }
+  const row = await userRow(page, name);
   await page.getByRole("button", { name: `Disable of ${name}` }).click();
   await page.getByRole("button", { name: "Disable the user" }).click();
   await expect(row).toContainText("Disabled");
@@ -154,6 +135,52 @@ test("creates and disables a user, and notes it in the audit log", async ({ page
   await entry.getByRole("button", { name: /^Only this/ }).click();
   await expect(page).toHaveURL(/target_id=/);
   await expect(page.getByText("Created a user")).toBeVisible();
+});
+
+test("changes a role, enables a user and sets a password", async ({ page, request }) => {
+  const user = await createUser(request, "viewer");
+  expect(
+    (await request.patch(`${API}/users/${user.id}`, { data: { disabled: true } })).status(),
+  ).toBe(200);
+  await page.goto("/users");
+  const row = await userRow(page, user.name);
+
+  await page.getByRole("button", { name: `Enable of ${user.name}` }).click();
+  await page.getByRole("button", { name: "Enable the user" }).click();
+  await expect(row).toContainText("Active");
+
+  await page.getByRole("button", { name: `Change role of ${user.name}` }).click();
+  await page.getByRole("dialog").getByLabel("Role").selectOption("editor");
+  await page.getByRole("button", { name: "Change the role" }).click();
+  await expect(row).toContainText("editor");
+
+  const temporary = "another temporary e2e passphrase";
+  await page.getByRole("button", { name: `Set password of ${user.name}` }).click();
+  await page.getByLabel("Temporary password").fill(temporary);
+  await page.getByRole("button", { name: "Set the password" }).click();
+  await expect(row).toContainText("has to choose a new password");
+  const signedIn = await fetch(`${API}/auth/sign-in`, post({ ...user, password: temporary }));
+  expect(await signedIn.json()).toMatchObject({ role: "editor", must_change_password: true });
+});
+
+test("lets people change their own password", async ({ page, request }) => {
+  const user = await createUser(request, "editor");
+  await signIn(page.request, user);
+  await page.goto("/");
+  await account(page).click();
+  await page.getByRole("button", { name: "Change password" }).click();
+  const dialog = page.getByRole("dialog", { name: "Change password" });
+  await dialog.getByLabel("Current password").fill("not the current password");
+  const next = `${PASSWORD} second`;
+  await dialog.getByLabel("New password", { exact: true }).fill(next);
+  await dialog.getByLabel("New password again").fill(next);
+  await dialog.getByRole("button", { name: "Change password" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("The current password is wrong.");
+  await dialog.getByLabel("Current password").fill(user.password);
+  await dialog.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByText("Your password is changed.")).toBeVisible();
+  const answer = await fetch(`${API}/auth/sign-in`, post({ name: user.name, password: next }));
+  expect(answer.status).toBe(200);
 });
 
 test("returns to the page that was wanted, also after the session ended", async ({
@@ -196,7 +223,9 @@ test("fits a phone, and breaks no Content-Security-Policy on any page", async ({
     "/workflows",
     "/executions",
     "/schedules",
+    "/webhooks",
     "/failures",
+    "/credentials",
     "/settings",
     "/users",
     "/audit",

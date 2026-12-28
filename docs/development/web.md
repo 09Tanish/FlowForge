@@ -3,6 +3,20 @@
 **Built, not yet accepted.** The builder has its [own page](builder.md). Screenshots with synthetic data are in
 [demonstrations/phase-2e](../demonstrations/phase-2e/).
 
+## Dashboard
+
+The API, PostgreSQL and Redis from `/health` and `/ready`, and the workers and the queue from
+[`GET /operations`](../api/operations.md), every 5 seconds. A warning appears for what one look can tell from the column "When to worry";
+whether a number grows is left to the reader. There is no history and no chart.
+
+## Credentials and webhooks
+
+- **Credentials**: an admin stores, replaces and disables them; everybody else sees the list. A secret is only in the state of its
+  dialog, which is gone when it closes. Without `CREDENTIALS_KEY` the dialog says what to set.
+- **Webhooks**: listed like schedules, and linked from the builder. A new or replaced secret is shown once, with a copy button. A
+  webhook's page has its address (`NEXT_PUBLIC_API_URL` and the path), how to sign, and the deliveries with their executions. Editors
+  change them. Renaming one and changing its size limit are only in the API.
+
 ## Schedules
 
 **Schedules** lists them, filtered by workflow and state. The builder of a workflow links to its own. **New schedule** takes a published
@@ -23,7 +37,7 @@ that this release doesn't know, the page says that the engine can't continue it.
 
 ## Limits
 
-- The API doesn't say what started a run, so a run of a schedule looks like one started by a person. A continued run says what it continues.
+- The list and the page of an execution say what started it, if the API sends `trigger`. A continued run also says what it continues.
 - Other reasons why the engine sets a run aside are only in its log.
 - The list asks for the last result of each schedule separately, 20 requests for a full page.
 - The choices of workflows have the first 200.

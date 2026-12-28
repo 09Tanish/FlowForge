@@ -3,11 +3,10 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { BUTTON, INPUT } from "@/components/styles";
-import type { ApiError } from "@/lib/api";
 import { stable, type NodeType, type Settings, type WorkflowNode } from "@/lib/definition";
 import { usePolling } from "@/lib/polling";
 import { fieldProblem, fieldsOf, type Field } from "@/lib/schema";
-import { getCredentials } from "@/lib/workflows";
+import { getAllCredentials } from "@/lib/connectors";
 
 type Props = {
   node: WorkflowNode;
@@ -20,7 +19,7 @@ type Props = {
 
 export function SettingsForm({ node, type, disabled, onChange, onUnreadable }: Props) {
   const settings = node.settings ?? {};
-  const condition = node.type === "core.condition";
+  const condition = node.type === "core.condition" || node.type === "data.filter";
   const exists = condition && settings.operator === "exists";
   const fields = fieldsOf(type.settings_schema)
     .filter((field) => !(exists && field.name === "value"))
@@ -131,17 +130,42 @@ function Control(props: ControlProps) {
       break;
     case "string":
       control = (
-        <input
-          {...common}
-          value={typeof value === "string" ? value : ""}
-          onChange={(event) =>
-            onChange(event.target.value === "" && !field.required ? undefined : event.target.value)
-          }
-        />
+        <>
+          <input
+            {...common}
+            value={typeof value === "string" ? value : ""}
+            onChange={(event) =>
+              onChange(
+                event.target.value === "" && !field.required ? undefined : event.target.value,
+              )
+            }
+          />
+          {field.name === "body_path" && (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                disabled={disabled}
+                checked={value === ""}
+                onChange={(event) => onChange(event.target.checked ? "" : undefined)}
+                className="size-4"
+              />
+              Send the whole input as the body
+            </label>
+          )}
+          {field.name === "path" && (
+            <p className="text-muted text-xs">
+              Names and positions with dots, such as order.lines.0. Empty means everything.
+            </p>
+          )}
+        </>
       );
       break;
     case "map":
+    case "values":
       return <MapControl {...props} label={label} problem={problem} report={report} />;
+    case "numbers":
+      control = <Numbers {...common} value={value} onChange={onChange} report={report} />;
+      break;
     default:
       control = (
         <TextValue
@@ -239,7 +263,53 @@ function TextValue({
 
 type Row = [string, string];
 
+/** What the two columns of a map are, by the name of the setting. */
+const COLUMNS: Record<string, [second: string, hint: string]> = {
+  query: ["Value", "Parameter name and value."],
+  headers: ["Value", "Header name and value. Secrets belong in a credential."],
+  body_fields: ["Path", "Field of the body, and the path of the input that it comes from."],
+  values: ["Value", 'Field name and a JSON value, such as 1, true or "text".'],
+  paths: ["Path", "Field name, and the path of the input that it comes from."],
+};
+
+/** A list of HTTP status numbers, separated by commas. */
+function Numbers({
+  value,
+  onChange,
+  report,
+  ...common
+}: Common & {
+  value: unknown;
+  onChange: (value: unknown) => void;
+  report: (reason: string | null) => void;
+}) {
+  const draft = useDraft<string>(value);
+  const shown = draft.typed ?? (Array.isArray(value) ? value.join(", ") : "");
+  const read = (text: string) => {
+    const parts = text.split(/[\s,]+/).filter(Boolean);
+    const numbers = parts.map(Number);
+    if (parts.length > 20 || numbers.some((n) => !Number.isInteger(n) || n < 100 || n > 599)) {
+      draft.keep(text, value);
+      return report("Not saved yet: status numbers from 100 to 599, at most 20.");
+    }
+    const next = numbers.length ? numbers : undefined;
+    draft.keep(text, next);
+    report(null);
+    onChange(next);
+  };
+  return (
+    <input
+      {...common}
+      inputMode="numeric"
+      placeholder="Empty: every 2xx"
+      value={shown}
+      onChange={(event) => read(event.target.value)}
+    />
+  );
+}
+
 function MapControl({
+  field,
   value,
   disabled,
   onChange,
@@ -253,19 +323,30 @@ function MapControl({
 }) {
   const id = useId();
   const draft = useDraft<Row[]>(value);
+  const json = field.kind === "values";
+  const [second, hint] = COLUMNS[field.name] ?? [
+    "Field",
+    "New name, and the field that it comes from.",
+  ];
   const rows: Row[] =
     draft.typed ??
-    Object.entries((value ?? {}) as Record<string, unknown>).map(([k, v]) => [k, String(v)]);
+    Object.entries((value ?? {}) as Record<string, unknown>).map(([k, v]) => [
+      k,
+      json ? JSON.stringify(v) : String(v),
+    ]);
   const edit = (next: Row[]) => {
     const names = next.map(([name]) => name);
     const reason = names.includes("")
       ? "Not saved yet: every entry needs a name."
       : new Set(names).size < names.length
         ? "Not saved yet: two entries have the same name."
-        : null;
+        : json && next.some(([, text]) => !isJson(text))
+          ? 'Not saved yet: every value has to be JSON. Text needs quotes, such as "Hello".'
+          : null;
     report(reason);
     if (reason) return draft.keep(next, value);
-    const map = next.length ? Object.fromEntries(next) : undefined;
+    const entries = next.map(([name, text]) => [name, json ? (JSON.parse(text) as unknown) : text]);
+    const map = next.length ? Object.fromEntries(entries) : undefined;
     draft.keep(next, map);
     onChange(map);
   };
@@ -278,7 +359,7 @@ function MapControl({
   return (
     <fieldset className="grid gap-2">
       <legend className="mb-1 font-medium">{label}</legend>
-      <p className="text-muted text-xs">New name, and the field that it comes from.</p>
+      <p className="text-muted text-xs">{hint}</p>
       {rows.map(([name, from], index) => (
         <div key={index} className="flex items-center gap-1.5">
           <input
@@ -289,7 +370,7 @@ function MapControl({
             className={INPUT}
           />
           <input
-            aria-label={`Field ${index + 1}`}
+            aria-label={`${second} ${index + 1}`}
             disabled={disabled}
             value={from}
             onChange={(event) => set(index, 1, event.target.value)}
@@ -320,6 +401,15 @@ function MapControl({
   );
 }
 
+const isJson = (text: string) => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const never = () => null;
 
 function CredentialSelect({
@@ -331,8 +421,9 @@ function CredentialSelect({
   value: unknown;
   onChange: (value: unknown) => void;
 }) {
-  const { data, error } = usePolling(getCredentials, never);
+  const { data, error } = usePolling(getAllCredentials, never);
   const current = typeof value === "string" ? value : "";
+  const chosen = data?.find((credential) => credential.id === current);
   return (
     <>
       <select
@@ -341,22 +432,31 @@ function CredentialSelect({
         onChange={(event) => onChange(event.target.value || undefined)}
       >
         <option value="">None</option>
-        {data?.items.map((credential) => (
-          <option key={credential.id} value={credential.id}>
-            {credential.name} ({credential.kind})
+        {data?.map((credential) => (
+          <option
+            key={credential.id}
+            value={credential.id}
+            disabled={Boolean(credential.disabled_at) && credential.id !== current}
+          >
+            {credential.name} ({credential.kind}){credential.disabled_at && " - disabled"}
           </option>
         ))}
-        {current && !data?.items.some((c) => c.id === current) && (
-          <option value={current}>{current}</option>
-        )}
+        {current && !chosen && <option value={current}>{current}</option>}
       </select>
-      {error && <p className="text-muted text-xs">{credentialProblem(error)}</p>}
-      {data?.items.length === 0 && <p className="text-muted text-xs">There are no credentials.</p>}
+      {current && data && (!chosen || chosen.disabled_at) && (
+        <p className="text-bad text-xs font-medium">
+          This credential doesn&apos;t exist or is disabled. Choose another one.
+        </p>
+      )}
+      {chosen && !chosen.disabled_at && (
+        <p className="text-muted text-xs">Sent only to: {chosen.allowed_hosts.join(", ")}</p>
+      )}
+      {error && (
+        <p className="text-muted text-xs">
+          The credentials can&apos;t be loaded. The saved one is kept.
+        </p>
+      )}
+      {data?.length === 0 && <p className="text-muted text-xs">There are no credentials.</p>}
     </>
   );
 }
-
-const credentialProblem = (error: ApiError) =>
-  error.status === 404
-    ? "This API can't list credentials yet. The saved one is kept."
-    : "The credentials can't be loaded. The saved one is kept.";

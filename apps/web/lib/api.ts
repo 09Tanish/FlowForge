@@ -324,6 +324,8 @@ export type Run = {
   recovers_run_id: string | null;
   recovered_by_run_id: string | null;
   step_counts: Partial<Record<StepState, number>>;
+  /** What started it. Missing from releases that don't say. */
+  trigger?: string;
 };
 export type RunWithInput = Run & { input: Record<string, unknown> };
 export type Attempt = {
@@ -442,6 +444,7 @@ const RUN = {
   recovers_run_id: orNull(isString),
   recovered_by_run_id: orNull(isString),
   step_counts: isCounts,
+  trigger: (value: unknown): value is string | undefined => value === undefined || isString(value),
 };
 export const isError = shape<NonNullable<Attempt["error"]>>({
   code: isString,

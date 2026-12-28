@@ -135,6 +135,265 @@
         "type": "object"
       },
       "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "data.combine",
+      "version": 1,
+      "title": "Combine objects",
+      "description": "Makes one object of several. For a field that two have, the later wins.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "object", "required": true, "multiple": true }],
+      "outputs": [{ "name": "main", "data_type": "object" }],
+      "settings_schema": {
+        "additionalProperties": false,
+        "description": "Base for the settings of a node type. Without fields, it allows no settings.",
+        "properties": {},
+        "title": "NodeSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "data.filter",
+      "version": 1,
+      "title": "Filter a list",
+      "description": "Keeps the items of a list that match a condition.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "array", "required": true, "multiple": false }],
+      "outputs": [{ "name": "main", "data_type": "array" }],
+      "settings_schema": {
+        "$defs": { "JsonValue": {} },
+        "additionalProperties": false,
+        "properties": {
+          "path": { "maxLength": 500, "title": "Path", "type": "string" },
+          "operator": {
+            "enum": ["exists", "equals", "not_equals", "greater_than", "less_than"],
+            "title": "Operator",
+            "type": "string"
+          },
+          "value": { "$ref": "#/$defs/JsonValue", "default": null }
+        },
+        "required": ["path", "operator"],
+        "title": "FilterSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "data.get",
+      "version": 1,
+      "title": "Get a value",
+      "description": "Sends on the value at a path of the input.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "any", "required": true, "multiple": false }],
+      "outputs": [{ "name": "main", "data_type": "any" }],
+      "settings_schema": {
+        "$defs": { "JsonValue": {} },
+        "additionalProperties": false,
+        "properties": {
+          "path": { "maxLength": 500, "title": "Path", "type": "string" },
+          "default": { "$ref": "#/$defs/JsonValue", "default": null }
+        },
+        "required": ["path"],
+        "title": "GetSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "data.set_fields",
+      "version": 1,
+      "title": "Set fields",
+      "description": "Adds fixed values, or values from deeper in the input, to an object.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "object", "required": true, "multiple": false }],
+      "outputs": [{ "name": "main", "data_type": "object" }],
+      "settings_schema": {
+        "$defs": { "JsonValue": {} },
+        "additionalProperties": false,
+        "properties": {
+          "values": {
+            "additionalProperties": { "$ref": "#/$defs/JsonValue" },
+            "maxProperties": 200,
+            "propertyNames": { "maxLength": 200, "minLength": 1 },
+            "title": "Values",
+            "type": "object"
+          },
+          "paths": {
+            "additionalProperties": { "maxLength": 500, "type": "string" },
+            "maxProperties": 200,
+            "propertyNames": { "maxLength": 200, "minLength": 1 },
+            "title": "Paths",
+            "type": "object"
+          }
+        },
+        "title": "SetFieldsSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["node_failed", "timeout"]
+    },
+    {
+      "name": "http.fetch",
+      "version": 1,
+      "title": "HTTP request: read",
+      "description": "Reads from a service with GET or HEAD.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": true,
+      "inputs": [{ "name": "main", "data_type": "any", "required": true, "multiple": false }],
+      "outputs": [{ "name": "main", "data_type": "object" }],
+      "settings_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "url": { "maxLength": 2000, "title": "Url", "type": "string" },
+          "query": {
+            "additionalProperties": { "maxLength": 2000, "type": "string" },
+            "maxProperties": 50,
+            "propertyNames": { "maxLength": 200, "minLength": 1 },
+            "title": "Query",
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": { "maxLength": 2000, "type": "string" },
+            "maxProperties": 50,
+            "propertyNames": { "maxLength": 200, "minLength": 1 },
+            "title": "Headers",
+            "type": "object"
+          },
+          "timeout_seconds": {
+            "default": 10,
+            "maximum": 300,
+            "minimum": 1,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          },
+          "expected_status": {
+            "items": { "maximum": 599, "minimum": 100, "type": "integer" },
+            "maxItems": 20,
+            "title": "Expected Status",
+            "type": "array"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              { "type": "null" }
+            ],
+            "default": null,
+            "title": "Credential"
+          },
+          "method": {
+            "default": "GET",
+            "enum": ["GET", "HEAD"],
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": ["url"],
+        "title": "HttpFetchSettings",
+        "type": "object"
+      },
+      "retryable_failures": [
+        "dependency_unavailable",
+        "node_failed",
+        "rate_limited",
+        "service_failed",
+        "timeout"
+      ]
+    },
+    {
+      "name": "http.send",
+      "version": 1,
+      "title": "HTTP request: send",
+      "description": "Changes something in a service. Never repeated if it may have arrived.",
+      "is_start": false,
+      "is_latest": true,
+      "repeatable": false,
+      "inputs": [{ "name": "main", "data_type": "any", "required": true, "multiple": false }],
+      "outputs": [{ "name": "main", "data_type": "object" }],
+      "settings_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "url": { "maxLength": 2000, "title": "Url", "type": "string" },
+          "query": {
+            "additionalProperties": { "maxLength": 2000, "type": "string" },
+            "maxProperties": 50,
+            "propertyNames": { "maxLength": 200, "minLength": 1 },
+            "title": "Query",
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": { "maxLength": 2000, "type": "string" },
+            "maxProperties": 50,
+            "propertyNames": { "maxLength": 200, "minLength": 1 },
+            "title": "Headers",
+            "type": "object"
+          },
+          "timeout_seconds": {
+            "default": 10,
+            "maximum": 300,
+            "minimum": 1,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          },
+          "expected_status": {
+            "items": { "maximum": 599, "minimum": 100, "type": "integer" },
+            "maxItems": 20,
+            "title": "Expected Status",
+            "type": "array"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              { "type": "null" }
+            ],
+            "default": null,
+            "title": "Credential"
+          },
+          "method": {
+            "default": "POST",
+            "enum": ["POST", "PUT", "PATCH", "DELETE"],
+            "title": "Method",
+            "type": "string"
+          },
+          "body_path": {
+            "anyOf": [{ "maxLength": 500, "type": "string" }, { "type": "null" }],
+            "default": null,
+            "title": "Body Path"
+          },
+          "body_fields": {
+            "anyOf": [
+              {
+                "additionalProperties": { "maxLength": 500, "type": "string" },
+                "maxProperties": 200,
+                "minProperties": 1,
+                "propertyNames": { "maxLength": 200, "minLength": 1 },
+                "type": "object"
+              },
+              { "type": "null" }
+            ],
+            "default": null,
+            "title": "Body Fields"
+          }
+        },
+        "required": ["url"],
+        "title": "HttpSendSettings",
+        "type": "object"
+      },
+      "retryable_failures": ["dependency_unavailable", "rate_limited"]
     }
   ]
 }

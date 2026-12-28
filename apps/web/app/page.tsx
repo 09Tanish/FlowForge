@@ -1,33 +1,22 @@
 import { ConnectionError } from "@/components/connection-error";
+import { OperationsPanel } from "@/components/operations";
 import { SystemMap } from "@/components/system-map";
-
-const PLANNED = [
-  { name: "Integrations with other services", phase: "Phase 4" },
-  { name: "Usage metrics", phase: "Phase 5" },
-];
 
 export default function DashboardPage() {
   return (
     <div className="grid gap-10">
       <header>
         <h1>Dashboard</h1>
-        <p className="text-muted mt-1">The parts of FlowForge that exist today, checked live.</p>
+        <p className="text-muted mt-1">How the system is doing right now.</p>
       </header>
       <section aria-labelledby="system" className="grid gap-4">
         <h2 id="system">System status</h2>
         <ConnectionError />
         <SystemMap />
       </section>
-      <section aria-labelledby="planned">
-        <h2 id="planned">Not built yet</h2>
-        <ul className="border-line divide-line mt-3 max-w-2xl divide-y border-y">
-          {PLANNED.map(({ name, phase }) => (
-            <li key={name} className="flex justify-between gap-4 py-2.5 text-sm">
-              <span>{name}</span>
-              <span className="text-muted shrink-0">{phase}</span>
-            </li>
-          ))}
-        </ul>
+      <section aria-labelledby="work" className="grid gap-4">
+        <h2 id="work">Workers and queue</h2>
+        <OperationsPanel />
       </section>
     </div>
   );

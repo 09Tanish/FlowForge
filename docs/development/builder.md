@@ -36,9 +36,22 @@ release, stay as they are. It adds `metadata.editor.x` and `.y` to nodes. Nodes 
 | `apps/web/lib/workflows.ts` | The requests, all through `request` of `lib/api.ts` |
 | `apps/web/components/builder/` | The graph ([React Flow](https://reactflow.dev)), library, panel and dialogues |
 
-The settings form comes from the JSON Schema of `GET /node-types`: strings, numbers, booleans, choices, maps of strings, and a JSON editor
-for everything else. A string with `"format": "credential-id"` is a choice of `GET /credentials`. The only rule for one node type: a
-condition with `exists` has no value.
+## Data, HTTP and credentials
+
+The nodes are described in [connectors](../architecture/connectors.md). Screenshots with synthetic data are in
+[demonstrations/phase-4](../demonstrations/phase-4/).
+
+- **Maps** (query parameters, headers, body fields, values, paths) are rows with **Add entry**. A value of **Fixed values** is JSON, so
+  text needs quotes. An empty path means the whole input.
+- **Expected status** is a list such as `200, 204`. Empty accepts every 2xx.
+- **Credential** is a choice of [`GET /credentials`](../api/credentials.md). A disabled or deleted one is marked, and **Check** and
+  **Publish** name the node (`unknown_credential`).
+- **Body from one path of the input**: tick **Send the whole input as the body** to send all of it.
+- An HTTP node reaches private addresses only if the host is in `CONNECTOR_ALLOWED_PRIVATE_HOSTS` of the workers.
+
+The settings form comes from the JSON Schema of `GET /node-types`: strings, numbers, booleans, choices, lists of whole numbers, maps of
+strings or JSON values, and a JSON editor for everything else. A property named `credential` is a choice of credentials. Rules for single
+node types: a condition or filter with `exists` has no value, and a new node with a required `path` starts with an empty one.
 
 `apps/web/tests/node-types.json` is a saved answer of `GET /node-types`, for the tests.
 

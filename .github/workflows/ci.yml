@@ -222,6 +222,9 @@ jobs:
       - name: Start the stack the documented way
         run: |
           cp .env.example .env
+          # For the tests of credentials and HTTP nodes: a key for this run only, and the fixture.
+          echo "CREDENTIALS_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> .env
+          echo "CONNECTOR_ALLOWED_PRIVATE_HOSTS=api" >> .env
           docker compose --profile scheduling up --build --wait
       # Libraries with a known serious vulnerability that has a correction stop the build. Packages of
       # the base images are only listed, because their correction comes from somebody else.

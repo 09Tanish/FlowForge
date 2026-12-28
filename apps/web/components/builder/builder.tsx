@@ -14,6 +14,7 @@ import {
   Save,
   Undo2,
   Upload,
+  Webhook as WebhookIcon,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -366,6 +367,10 @@ function Editor({ initial, types }: { initial: Workflow; types: NodeType[] }) {
           <Link href={`/schedules?workflow_id=${saved.id}`} className={BUTTON}>
             <CalendarClock aria-hidden className="size-4" />
             Schedules
+          </Link>
+          <Link href={`/webhooks?workflow_id=${saved.id}`} className={BUTTON}>
+            <WebhookIcon aria-hidden className="size-4" />
+            Webhooks
           </Link>
           <button type="button" className={BUTTON} disabled={cannot} onClick={() => void check()}>
             <CircleCheck aria-hidden className="size-4" />

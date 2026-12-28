@@ -13,7 +13,7 @@ import { Pager, usePages } from "@/components/pager";
 import { Chain, Recovery } from "@/components/recovery";
 import { RunButton } from "@/components/run-dialog";
 import { RunGraph } from "@/components/run-graph";
-import { describeCounts, RunStateLabel } from "@/components/run-state";
+import { describeCounts, RunStateLabel, startedBy } from "@/components/run-state";
 import { RunTiming } from "@/components/run-timing";
 import { Code, StepRow } from "@/components/step-row";
 import { BUTTON, PRIMARY } from "@/components/styles";
@@ -101,6 +101,7 @@ function Summary({ run }: { run: Run }) {
   const facts = [
     ["Execution ID", run.id],
     ["Version", String(run.workflow_version)],
+    ...(startedBy(run.trigger) ? [["Started by", startedBy(run.trigger)!]] : []),
     ["Created", formatDate(run.created_at)],
     ["Started", run.started_at ? formatDate(run.started_at) : "Not started"],
     ["Finished", run.finished_at ? formatDate(run.finished_at) : "Not finished"],
