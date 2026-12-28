@@ -20,7 +20,6 @@ Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-rel
 | **2D is accepted** | The limit of connections isn't checked | Limits are the subject of 2D.4 |
 | **2D is accepted** | Redis has no limit for its memory. Found on 2026-12-27 in `docker-compose.yml`. The output of the containers has one since 2D.1. | Tests of 8 hours can fill a disk |
 | **The switch for retries is opened** | Backup isn't automated and was only rehearsed | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
-| **2E** | F-12, first half: `tests/e2e` isn't linted | Cheap, and 2E adds such tests |
 | **2E** | A run that can't be read is tried every minute, visible only in the log | Schedules would create many of them unnoticed. The new timeline can show it. |
 | **Several people use it** | Policy for retention, sensitive data and credentials | The owner's condition since decision 0007. **Credentials are needed even earlier, with the first connector of Phase 4.** |
 | **Several people use it** | No sign-in, `/docs` is public, large requests aren't limited, weak passwords are accepted, nobody knows who confirmed something | All need Phase 5. Until then every port stays on `127.0.0.1`. |
@@ -69,7 +68,7 @@ fine for local development, but a policy has to be approved **before a deploymen
 | ID | Severity | Finding | Where |
 | --- | --- | --- | --- |
 | F-11 | P3 | An `HTTPException` with a non-standard status becomes a 500 | `errors.py` |
-| F-12 | P3 | CI doesn't lint `tests/e2e` or audit dependencies. Logs of failed integration runs are saved since Phase 1C.2. | `ci.yml` |
+| F-12 | P3 | CI doesn't audit dependencies. `tests/e2e` is linted since 2E. Logs of failed integration runs are saved since Phase 1C.2. | `ci.yml` |
 | F-14 | P3 | `npm run dev` creates an untracked `AGENTS.md` | `next.config.ts` |
 | F-16 | P3 | The container images contain packages with known vulnerabilities | Dockerfiles, `docker-compose.yml` |
 
@@ -107,6 +106,7 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   that is proposed.
 - **A run that can't be read is tried again every minute**, until it is cancelled. Only the log shows it. The interface
   could say so.
+  Since 2E the page of an execution does, for one cause: a node type that the release doesn't know. The API doesn't say for the others.
 - **A late result of the last allowed attempt is logged as an error**, although it is ignored correctly.
 - **One worker executes at most about 120 steps per second**, because Python uses one processor for each process. More workers help.
 - **A worker waits for a locked run with everything it has received.** If somebody keeps a run locked, the claim of one of its steps waits up to 10 seconds, and up to three
