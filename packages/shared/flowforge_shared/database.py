@@ -129,8 +129,7 @@ def _measured(execute: Callable[..., None]) -> Callable[..., bool]:
     def measured(cursor: object, statement: str, parameters: object, context: Any) -> bool:
         if not context.root_connection.in_transaction():
             return False  # SQLAlchemy gets to know the server, once and before any transaction.
-        with metrics.statement():
-            execute(cursor, statement, parameters, context)
+        metrics.execute_measured(execute, cursor, statement, parameters, context)
         return True
 
     return measured

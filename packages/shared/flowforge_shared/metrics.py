@@ -50,9 +50,9 @@ MAX_READERS = 50
 REQUEST_SECONDS = 5  # A reader that stops in the middle of its request is cut off.
 # So many combinations of labels start at 0, so that their first event is an increase too.
 MAX_STARTING_AT_ZERO = 12
-# So many durations are entered together. One at a time, each costs several times as much, because
-# the real work in between has pushed the library out of the caches of the processor.
-DURATIONS_AT_ONCE = 250
+# So many notes are entered together. One at a time, each costs several times as much, because the
+# real work in between has pushed the library out of the caches of the processor.
+NOTES_AT_ONCE = 100
 
 Value = float | Mapping[str, float]  # One number, or one for each value of the only label.
 Source = Callable[[], Value]
@@ -85,7 +85,7 @@ class Metrics:
             for name, metric in self.metrics.items()
         }
         self.registry: CollectorRegistry = CollectorRegistry()
-        self.registry.register(_Durations(self))  # The first one, so before all histograms.
+        self.registry.register(_Notes(self))  # The first one, so before all events.
         self._families: dict[str, Any] = {}
         self._children: dict[tuple[object, ...], Any] = {}
         for name, metric in self.metrics.items():
@@ -98,7 +98,8 @@ class Metrics:
             self._families[name] = kinds[metric.kind](name, metric.help, **about)
             self._start_at_zero(metric)
         self.sources: dict[str, list[Source]] = {}
-        self.durations: deque[tuple[str, float, dict[str, str]]] = deque()
+        # What was counted or lasted, until it is entered. Several numbers have the same labels.
+        self.notes: deque[tuple[str, float | list[float], dict[str, str]]] = deque()
         self.snapshot: dict[str, Value] = {}
         self.leading_since: float | None = None
         self.is_leading: Callable[[], bool] = lambda: False
@@ -151,9 +152,11 @@ class Metrics:
             self._reported.add(what)
             logger.error("Something could not be measured", exc_info=error, extra={"metric": what})
 
+    def knows(self, name: str, *, works: bool) -> bool:
+        """As after nearly every transaction."""
+        return self._works.get(name) is works
+
     def dependency(self, name: str, *, works: bool) -> None:
-        if self._works.get(name) is works:  # As after nearly every transaction.
-            return
         self._works[name] = works
         up = self.child("flowforge_dependency_up", {"dependency": name})
         if not works:
@@ -163,18 +166,28 @@ class Metrics:
             lasted.observe(monotonic() - since)
         up.set(works)
 
-    def enter_durations(self) -> None:
+    def note(self, name: str, value: float | list[float], labels: dict[str, str]) -> None:
+        self.notes.append((name, value, labels))
+        if len(self.notes) >= NOTES_AT_ONCE:
+            self.enter_notes()
+
+    def enter_notes(self) -> None:
         """From any thread. Nothing is lost or entered twice, because a deque allows that."""
-        while self.durations:
+        while self.notes:
             try:
-                name, value, labels = self.durations.popleft()
+                name, value, labels = self.notes.popleft()
             except IndexError:  # Another thread was faster.
                 return
             try:
-                if child := self.child(name, labels):
-                    child.observe(max(0.0, value))
+                if (child := self.child(name, labels)) is None:
+                    continue
+                if self.metrics[name].kind == "counter":
+                    child.inc(value)
+                else:
+                    for one in value if isinstance(value, list) else (value,):
+                        child.observe(max(0.0, one))
             except Exception as error:
-                self.complain(name if name in _NAMES else "observe", error)
+                self.complain(name if name in _NAMES else "note", error)
 
     def text(self) -> bytes:
         from prometheus_client import generate_latest  # noqa: PLC0415
@@ -186,7 +199,7 @@ _NAMES = {metric.name for metric in CATALOGUE}
 _active: Metrics | None = None
 
 
-class _Durations:
+class _Notes:
     """Has nothing to show. It enters what is still waiting whenever somebody reads the numbers."""
 
     def __init__(self, metrics: Metrics) -> None:
@@ -196,7 +209,7 @@ class _Durations:
         return []
 
     def collect(self) -> list[Family]:
-        self._metrics.enter_durations()
+        self._metrics.enter_notes()
         return []
 
 
@@ -310,22 +323,16 @@ def is_on() -> bool:
     return _active is not None
 
 
-@_harmless
 def count(name: str, number: float = 1, **labels: str) -> None:
-    if _active and (child := _active.child(name, labels)):
-        child.inc(number)
+    """Only noted here, like a duration, and entered with others or when somebody reads."""
+    if (active := _active) is not None:
+        active.note(name, number, labels)
 
 
 def observe(name: str, value: float, **labels: str) -> None:
-    """Add a duration in seconds. Clocks of two machines may differ, so nothing is below 0.
-
-    Every statement does this, so it is only noted here, and entered later with others.
-    """
-    if (active := _active) is None:
-        return
-    active.durations.append((name, value, labels))
-    if len(active.durations) >= DURATIONS_AT_ONCE:
-        active.enter_durations()
+    """Add a duration in seconds. Clocks of two machines may differ, so nothing is below 0."""
+    if (active := _active) is not None:
+        active.note(name, value, labels)
 
 
 @_harmless
@@ -335,11 +342,11 @@ def show(name: str, value: float, **labels: str) -> None:
         child.set(value)
 
 
-@_harmless
 def dependency(name: Literal["postgres", "redis"], *, works: bool) -> None:
     """Say after each use whether it answered. A refused statement is an answer too."""
-    if _active:
-        _active.dependency(name, works=works)
+    if (active := _active) is not None and not active.knows(name, works=works):
+        with _guarded("flowforge_dependency_up"):
+            active.dependency(name, works=works)
 
 
 def read(name: str, source: Source) -> Callable[[], None]:
@@ -399,6 +406,7 @@ class Unit:
         self.committed = False
         self.waiting: list[Callable[[], None]] = []
         self.began_at: float | None = None  # The first statement, not the wait for a connection.
+        self.statements: list[float] = []  # Entered together at the end, which is much cheaper.
         self.is_locking = False
         self.locked_at: float | None = None
 
@@ -432,6 +440,9 @@ class Unit:
     def _end(self, result: str) -> None:
         if self.began_at is not None:
             lasted = perf_counter() - self.began_at
+            if _active is not None:
+                labels = {"operation": self.operation}
+                _active.note("flowforge_db_statement_seconds", self.statements, labels)
             name = "flowforge_db_transaction_seconds"
             observe(name, lasted, operation=self.operation, result=result)
 
@@ -457,43 +468,48 @@ def unit_of(operation: str) -> AbstractContextManager[Unit | None]:
     return nullcontext() if _active is None else Unit(operation)
 
 
-class statement:  # noqa: N801 - used like a function, and cheaper than a generator
-    """Around one statement, whether it works or not."""
-
-    def __enter__(self) -> None:
-        self._began_at = perf_counter()
-        self._unit = _unit.get()
-        if self._unit and self._unit.began_at is None:
-            self._unit.began_at = self._began_at
-
-    def __exit__(self, kind: object, *_: object) -> None:
+def execute_measured(execute: Callable[..., None], *arguments: object) -> None:
+    """Execute one statement, and measure it whether it works or not."""
+    unit = _unit.get()
+    began_at = perf_counter()
+    if unit is None:
+        try:
+            execute(*arguments)
+        finally:
+            lasted = perf_counter() - began_at
+            observe("flowforge_db_statement_seconds", lasted, operation="request")
+        return
+    if unit.began_at is None:
+        unit.began_at = began_at
+    works = False
+    try:
+        execute(*arguments)
+        works = True
+    finally:
         now = perf_counter()
-        lasted = now - self._began_at
-        unit = self._unit
-        operation = unit.operation if unit else "request"
-        observe("flowforge_db_statement_seconds", lasted, operation=operation)
-        if unit and unit.is_locking:
-            observe("flowforge_db_run_lock_wait_seconds", lasted, operation=unit.locks_for)
-            if kind is None and unit.locked_at is None:
+        unit.statements.append(now - began_at)
+        if unit.is_locking:
+            waited = now - began_at
+            observe("flowforge_db_run_lock_wait_seconds", waited, operation=unit.locks_for)
+            if works and unit.locked_at is None:
                 unit.locked_at = now
 
 
-@contextmanager
-def locking() -> Iterator[None]:
+class locking:  # noqa: N801 - used like a function, and cheaper than a generator
     """Around the one statement that locks a run and may have to wait for that.
 
     The operation is that of the transaction. The time is that of the statement, without the wait
     for a connection. From its success the run is ours, until the commit.
     """
-    unit = _unit.get()
-    if unit is None:
-        yield
-        return
-    unit.is_locking = True
-    try:
-        yield
-    finally:
-        unit.is_locking = False
+
+    def __enter__(self) -> None:
+        self._unit = _unit.get()
+        if self._unit:
+            self._unit.is_locking = True
+
+    def __exit__(self, *_: object) -> None:
+        if self._unit:
+            self._unit.is_locking = False
 
 
 @asynccontextmanager

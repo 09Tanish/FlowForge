@@ -237,7 +237,7 @@ async def test_what_is_rolled_back_is_not_counted(worker: str) -> None:
     assert (await scrape(worker))[f"{CLAIMS}[accepted]"] == 1
 
 
-async def test_durations_are_entered_together_and_none_is_lost(worker: str) -> None:
+async def test_notes_are_entered_together_and_none_is_lost(worker: str) -> None:
     """From several threads, while others read. Few of them wait at any time."""
     active = metrics._active
     assert active
@@ -247,18 +247,20 @@ async def test_durations_are_entered_together_and_none_is_lost(worker: str) -> N
         nonlocal most
         for _ in range(5_000):
             metrics.observe(name, 0.25, operation="claim")
-            most = max(most, len(active.durations))
+            metrics.count(CLAIMS, result="accepted")
+            most = max(most, len(active.notes))
 
     threads = [asyncio.create_task(asyncio.to_thread(work)) for _ in range(4)]
     while not all(thread.done() for thread in threads):
         await scrape(worker)
     metrics.observe(name, 0.25, operation="claim")
-    assert len(active.durations) > 0
+    assert len(active.notes) > 0
     found = await scrape(worker)
     assert found[f"{name}_count[claim]"] == 20_001
     assert found[f"{name}_sum[claim]"] == 5_000.25
-    assert not active.durations
-    assert most <= metrics.DURATIONS_AT_ONCE + 4
+    assert found[f"{CLAIMS}[accepted]"] == 20_000
+    assert not active.notes
+    assert most <= metrics.NOTES_AT_ONCE + 4
 
 
 async def test_a_collection_is_measured_later(worker: str) -> None:
@@ -292,17 +294,22 @@ async def test_every_metric_can_exist(role: str) -> None:
     assert Metrics(role, "1").text()  # type: ignore[arg-type]
 
 
+def answer() -> None:
+    """A statement that works."""
+
+
+def refuse() -> None:
+    raise LookupError
+
+
 async def test_whoever_locks_a_run_waits_and_holds(worker: str) -> None:
     def lock(operation: str, *, works: bool, commits: bool) -> None:
         with metrics.unit_of(operation) as unit, suppress(LookupError):
             assert unit
-            with metrics.statement():
-                """An earlier statement is no wait."""
-            with metrics.locking(), metrics.statement():
-                if not works:
-                    raise LookupError
-            with metrics.statement():
-                """Neither is a later one."""
+            metrics.execute_measured(answer)  # An earlier statement is no wait.
+            with metrics.locking():
+                metrics.execute_measured(answer if works else refuse)
+            metrics.execute_measured(answer)  # Neither is a later one.
             if commits:
                 unit.commit(None)
 
@@ -310,14 +317,15 @@ async def test_whoever_locks_a_run_waits_and_holds(worker: str) -> None:
     lock("save", works=True, commits=False)
     lock("save", works=False, commits=False)
     lock("request", works=True, commits=True)
-    with metrics.statement():
-        assert metrics.current_unit() is None
+    metrics.execute_measured(answer)
+    with suppress(LookupError):
+        metrics.execute_measured(refuse)
     found = await scrape(worker)
     assert found["flowforge_db_run_lock_wait_seconds_count[save]"] == 3
     assert found["flowforge_db_run_lock_held_seconds_count[save]"] == 1
     assert found["flowforge_db_run_lock_held_seconds_count[cancel]"] == 1
     assert found["flowforge_db_statement_seconds_count[save]"] == 8
-    assert found["flowforge_db_statement_seconds_count[request]"] == 4
+    assert found["flowforge_db_statement_seconds_count[request]"] == 5
     assert found["flowforge_db_transaction_seconds_count[save][committed]"] == 1
     assert found["flowforge_db_transaction_seconds_count[save][failed]"] == 2
 
@@ -329,8 +337,7 @@ async def test_a_task_has_the_unit_of_its_own_transaction(worker: str) -> None:
             await asyncio.to_thread(use)
 
     def use() -> None:
-        with metrics.statement():
-            pass
+        metrics.execute_measured(answer)
 
     with metrics.unit_of("claim"):
         task = asyncio.create_task(other())
