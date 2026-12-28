@@ -70,8 +70,8 @@ CELLS = (
     Cell("100 chains of 10", 4, 40, 3, (20, 10)),
     Cell("40 chains of 10, 100 ms each", 4, 40, 3, (16, 5)),
 )
-# Name, requests at once, and how many are measured. So many that every part has several full garbage
-# collections, of 60 ms each. Starting runs is last, because every run makes the operations slower.
+# Name, requests at once, and how many are measured. Every part needs several full garbage
+# collections, of 60 ms each. Runs are started last, because they make the operations slower.
 REQUESTS = (
     ("GET run", 1, 4000),
     ("GET run", 10, 8000),
