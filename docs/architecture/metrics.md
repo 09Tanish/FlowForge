@@ -35,7 +35,7 @@ flowchart LR
 4. **A label has a list.** A value that isn't in it becomes `other` where the catalogue has that, and otherwise isn't counted. So an ID, a name or a message can't become a label, even by mistake.
 5. **Only the active orchestrator has a state.** The state metrics appear when it becomes active and disappear at the end of its term. A standby shows `flowforge_leader 0` and none of them.
 6. **An old number says that it is old.** If the snapshot fails, the last numbers stay, and `flowforge_snapshot_age_seconds` grows. Without any success the age counts from the start of the term.
-   Table sizes and open failures are asked only every 5 minutes. If that fails, they disappear until it works again.
+   Table sizes and open failures are asked only every 5 minutes. If that fails, they disappear, and are asked again after a minute.
 
 ## What to know about the numbers
 
@@ -45,9 +45,9 @@ flowchart LR
   long lock and a dead server look the same.
 - **The lock on a run is measured where somebody queues for it.** Whoever skips runs in use doesn't wait, and isn't in these numbers.
 - **`failed` transactions aren't an alarm.** They include claims that were refused on purpose, such as those of a second message for the same step.
-- **Cancelled steps are counted a moment later.** Cancelling works without the definition, so the types are asked afterwards, for one run after another. If that fails, they count as `other`. If the process ends just
-  then, they are missing.
-- **Events are entered in groups.** Each number and duration is only noted at first, and up to 100 are entered together, always before an answer. One at a time cost several times as much in the real processes. An answer always has all of them. A transaction hands over the times of its statements when it ends, so the statements of a transaction that is still open are missing until then.
+- **Cancelled steps are counted a moment later.** Cancelling works without the definition, so the types are asked afterwards, for one run after another. If that fails, they count as `other`. If the process ends
+  before, all runs that still wait for it are missing. After very many cancellations at once these can be many.
+- **Events are entered in groups.** Each number and duration is only noted at first, and up to 100 are entered together, always before an answer. One at a time cost several times as much in the real processes. An answer has all of them, except one that is being entered at that moment. A transaction hands over the times of its statements when it ends, so the statements of a transaction that is still open are missing until then.
 - **Delivery compares two clocks**, that of Redis and that of the worker. If they differ, so does the number.
 
 ## The port

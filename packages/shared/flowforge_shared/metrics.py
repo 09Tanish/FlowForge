@@ -50,8 +50,8 @@ MAX_READERS = 50
 REQUEST_SECONDS = 5  # A reader that stops in the middle of its request is cut off.
 # So many combinations of labels start at 0, so that their first event is an increase too.
 MAX_STARTING_AT_ZERO = 12
-# So many notes are entered together. One at a time, each costs several times as much, because the
-# real work in between has pushed the library out of the caches of the processor.
+# So many notes are entered together. One at a time, each costs several times as much, probably
+# because the real work in between has pushed the library out of the caches of the processor.
 NOTES_AT_ONCE = 100
 
 Value = float | Mapping[str, float]  # One number, or one for each value of the only label.

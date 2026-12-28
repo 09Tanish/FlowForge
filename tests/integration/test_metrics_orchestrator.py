@@ -330,6 +330,7 @@ async def test_what_is_asked_rarely_is_never_shown_when_it_is_old(
     settings = engine_settings.model_copy(update={"metrics_port": ports[0]})
     monkeypatch.setattr(snapshot, "INTERVAL_SECONDS", 0.05)
     monkeypatch.setattr(snapshot, "RARE_SECONDS", 0.05)
+    monkeypatch.setattr(snapshot, "RARE_AGAIN_SECONDS", 0.05)
     works = snapshot.FAILURES
     async with running(settings):
         await until(ports[0], name, 0)

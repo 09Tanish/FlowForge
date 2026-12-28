@@ -4,12 +4,16 @@ import asyncio
 import socket
 from collections.abc import AsyncIterator
 from time import monotonic, time
+from typing import cast
 
 import pytest
 
+from flowforge_engine import snapshot
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.leadership import Term
+from flowforge_engine.snapshot import Snapshot
 from flowforge_engine.storage import Loop, Storage
+from flowforge_engine.stream import TaskStream
 from flowforge_shared import metrics
 from flowforge_shared.database import create_engine
 
@@ -95,3 +99,32 @@ async def test_a_loop_that_only_listens_has_no_numbers(
     await Loop("listener", storage, stopping).run(work)
     assert not lines('flowforge_loop_pass_seconds_count{loop="listener"}')
     assert "could not be measured" not in caplog.text
+
+
+async def test_what_is_rare_stays_rare_when_it_fails(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A query that is always too slow would otherwise load PostgreSQL with every snapshot."""
+    asked = []
+
+    async def ask(_: Snapshot, query: object) -> snapshot.Values:
+        asked.append(query)
+        if query is snapshot.FAILURES:
+            raise TimeoutError
+        return {}
+
+    async def nothing(_: Snapshot) -> snapshot.Values:
+        return {}
+
+    monkeypatch.setattr(Snapshot, "_ask", ask)
+    monkeypatch.setattr(Snapshot, "_ask_redis", nothing)
+    term = Term(monotonic(), 100)
+    storage.monitor.lead(term.is_running)
+    state = Snapshot(storage, cast(TaskStream, None), term)
+    await state.collect()
+    await state.collect()
+    assert asked.count(snapshot.STATE) == 2
+    assert asked.count(snapshot.FAILURES) == 1
+    monkeypatch.setattr(snapshot, "monotonic", lambda: monotonic() + 61)
+    await state.collect()
+    assert asked.count(snapshot.FAILURES) == 2

@@ -47,6 +47,24 @@ waited in this process and says nothing. Those who have the connections know whe
 What remains can't be told apart: a **statement** that reaches the limit may wait for a long lock or for a server that is gone. It counts as an outage until the next transaction. The check of `/ready` also
 still says so with a full pool, as its answer does. An alert has to wait, as the catalogue plans it.
 
+## Second round: the corrections and the grouping
+
+Date: 2026-12-28. The same reviewer read `7079d17..a01c845`, without running anything, because a benchmark was running. **Nothing found that harms the work, loses or doubles a number for good, or can
+deadlock.** M-5, M-6 and M-11 are corrected, and so is the code of M-13. New, all of low severity unless it says something else:
+
+| | Finding | Status |
+| --- | --- | --- |
+| **C-1** | The queue of cancelled runs whose steps still have to be counted has no limit, and the end of the process loses all of it. | Documented in [metrics](../architecture/metrics.md#what-to-know-about-the-numbers) |
+| **C-2** | This counting can still open a connection to PostgreSQL after the pool was closed. | Accepted: the process ends within a second, and its connection with it |
+| **C-3** | After the correction of M-6, a rare query that always fails was asked every 15 seconds and not every 5 minutes. With very many failed runs that is up to a second of work each time. | Corrected: every 60 seconds. Test: `test_what_is_rare_stays_rare_when_it_fails`. |
+| **C-4** | "An answer always has all of them" wasn't quite true: one number may be on its way at that moment. | Corrected in the document |
+| **C-5** | A wrong label is logged when the numbers are entered, so the log doesn't show the caller any more. It still names the metric. | Accepted |
+| **B-1** | Medium. In the first series of the API nobody ever read the metrics, because each part was shorter than the 7.5 seconds until the first reader comes. The document didn't say so. | Corrected in the [benchmark](../benchmarks/phase-2d1.md). The series never counted. |
+| **B-2** | Medium. The cost of the new code with metrics switched off, which is the default, wasn't reported. | Measured and reported |
+| **B-3** | Which variant goes first may matter for `POST`, one at a time. | Reported beside the result. The rule wasn't changed for it. |
+| **B-4** | "Every run succeeded" is always true, because a failed one ends the benchmark. | Corrected in the document |
+| **B-5** | The description of the machine, the raw results and some explanations were missing. | Corrected |
+
 ## How to reproduce
 
 | | How |

@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 INTERVAL_SECONDS = 15.0
 RARE_SECONDS = 300.0  # For what costs more and changes slowly.
+RARE_AGAIN_SECONDS = 60.0  # After a failure. A query that is always too slow stays rare too.
 QUERY_SECONDS = 1.0
 
 # With old statistics, PostgreSQL sometimes read all runs instead of using an index. Without that
@@ -161,8 +162,8 @@ class Snapshot:
             self._storage.monitor.publish({})  # Only now everything is new.
         if monotonic() >= self._rare_at:
             rare: dict[str, TextClause] = {"db_size_bytes": SIZES, "failures_open": FAILURES}
-            if all([await self._publish_rare(*part) for part in rare.items()]):
-                self._rare_at = monotonic() + RARE_SECONDS
+            works = all([await self._publish_rare(*part) for part in rare.items()])
+            self._rare_at = monotonic() + (RARE_SECONDS if works else RARE_AGAIN_SECONDS)
 
     async def _publish_rare(self, metric: str, query: TextClause) -> bool:
         """The age is that of the other numbers. So nothing is shown instead of an old one."""
