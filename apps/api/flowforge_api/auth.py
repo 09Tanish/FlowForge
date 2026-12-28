@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 # Anything unknown is for administrators only.
 PUBLIC = frozenset(
     {"GET /health", "GET /ready", "GET /auth", "POST /auth/sign-in", "POST /auth/refresh"}
-    | {"POST /auth/sign-out", "POST /hooks/{hook_id}"}
+    | {"POST /auth/sign-out", "POST /hooks/{webhook_id}"}
 )
 # Also allowed while a new password is still missing.
 OWN = frozenset({"GET /auth/me", "PUT /auth/password"})
@@ -54,6 +54,9 @@ RULES: dict[Role, frozenset[str]] = {
             "DELETE /schedules/{schedule_id}",
             "POST /schedules/{schedule_id}/pause",
             "POST /schedules/{schedule_id}/resume",
+            "POST /workflows/{workflow_id}/webhooks",
+            "PATCH /webhooks/{webhook_id}",
+            "POST /webhooks/{webhook_id}/rotate",
         }
     ),
 }

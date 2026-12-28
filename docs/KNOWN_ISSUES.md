@@ -31,6 +31,10 @@
   names it. This needs a missing node type or damaged rows, not a crash.
 - **Workflows and inputs are stored as readable text.** FlowForge can't recognise a password in them. A
   published version can't be changed or deleted, so a secret in it stays there.
+- **[Connectors](architecture/connectors.md) were only tried against servers of the tests**, never a real provider. They use no proxy, have no
+  OAuth, and their URL can't be built from the input. A secret that somebody writes into another setting than a credential isn't recognised.
+- **A step with an outcome that is unknown can't be given its result by hand.** If the effect happened, finish the run by hand.
+- **Nothing limits how often a [webhook](api/webhooks.md) is delivered**, apart from the signature.
 - **Nothing deletes runs**, and an archived workflow can't be reactivated through the API.
 - **Automatic retries and deadlines are built, but switched off.** `API_RETRIES_ENABLED` stays `false` until the owner opens it. **Don't open it for
   data that you need**: from the first draft in format 2 on, there is no way back to an older release except a backup. See [the

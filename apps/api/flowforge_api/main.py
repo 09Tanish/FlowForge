@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute, iter_route_contexts
 
 from flowforge_api import (
+    credentials,
     failures,
     health,
     node_types,
@@ -21,6 +22,7 @@ from flowforge_api import (
     sessions,
     timeline,
     users,
+    webhooks,
     workflows,
 )
 from flowforge_api.auth import Limiter, authorize
@@ -127,6 +129,8 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     v1.include_router(timeline.router)
     v1.include_router(recovery.router)
     v1.include_router(schedules.router)
+    v1.include_router(credentials.router)
+    v1.include_router(webhooks.router)
     v1.include_router(failures.router)
     v1.include_router(operations.router)
     app.include_router(v1)

@@ -47,7 +47,7 @@ async def test_every_request_needs_a_sign_in_unless_it_is_public(
 
 
 async def test_the_rules_name_only_requests_that_exist(app: FastAPI) -> None:
-    named = PUBLIC.union(*RULES.values()) - {"POST /hooks/{hook_id}"}
+    named = PUBLIC.union(*RULES.values())
     assert named <= set(_operations(app))
 
 
@@ -58,6 +58,9 @@ async def test_changes_are_for_administrators_until_a_rule_says_otherwise(app: F
         "POST /users",
         "PATCH /users/{user_id}",
         "GET /audit",
+        "POST /credentials",
+        "PUT /credentials/{credential_id}/secret",
+        "DELETE /credentials/{credential_id}",
     }
     assert required_role("DELETE /something/new") is Role.ADMIN
 

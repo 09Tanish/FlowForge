@@ -147,7 +147,8 @@ def test_handlers_report_exactly_the_failures_of_their_contract() -> None:
     }
     arrived: list[Any] = [None, 1, "x" * 30, [], {}, {"x": 2}, {"x": "2"}, {"x": "x" * 30}]
     assert {name for name, _ in BUILTIN_HANDLERS} == set(BUILTIN_TYPES.names)
-    for name in BUILTIN_TYPES.names:
+    # The others are checked in test_connectors.py.
+    for name in (name for name in BUILTIN_TYPES.names if name.startswith("core.")):
         kind = name.removeprefix("core.")
         contract = BUILTIN_TYPES.latest(name)
         assert contract is not None

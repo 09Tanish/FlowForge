@@ -14,8 +14,12 @@ x-redis-environment: &redis-environment
   REDIS_PORT: 6379
   REDIS_PASSWORD: ${REDIS_PASSWORD:?copy .env.example to .env}
 
+x-vault-environment: &vault-environment
+  CREDENTIALS_KEY: ${CREDENTIALS_KEY:-}
+  CREDENTIALS_OLD_KEY: ${CREDENTIALS_OLD_KEY:-}
+
 x-api-environment: &api-environment
-  <<: [*common-environment, *redis-environment]
+  <<: [*common-environment, *redis-environment, *vault-environment]
   CORS_ORIGINS: ${CORS_ORIGINS:-}
   API_RETRIES_ENABLED: ${API_RETRIES_ENABLED:-false}
   API_AUTH_ENABLED: ${API_AUTH_ENABLED:-true}
@@ -24,7 +28,8 @@ x-api-environment: &api-environment
   API_REQUESTS_PER_MINUTE: ${API_REQUESTS_PER_MINUTE:-1200}
 
 x-engine-environment: &engine-environment
-  <<: [*common-environment, *redis-environment]
+  <<: [*common-environment, *redis-environment, *vault-environment]
+  CONNECTOR_ALLOWED_PRIVATE_HOSTS: ${CONNECTOR_ALLOWED_PRIVATE_HOSTS:-}
   DATABASE_POOL_SIZE: ${ENGINE_DATABASE_POOL_SIZE:-7}
   ENGINE_CONCURRENCY: ${ENGINE_CONCURRENCY:-4}
   ENGINE_MAX_ACTIVE_RUNS: ${ENGINE_MAX_ACTIVE_RUNS:-1000}

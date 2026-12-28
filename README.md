@@ -82,7 +82,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
   [engine](docs/benchmarks/phase-1c-engine.md), [core](docs/benchmarks/phase-1b.md)
 - [Database schema](docs/architecture/database-schema.md), [workflow persistence](docs/architecture/workflow-persistence.md),
   [run persistence](docs/architecture/run-persistence.md), [transactions](docs/architecture/transaction-boundaries.md)
-- [Workflows API](docs/api/workflows.md), [runs API](docs/api/runs.md), [failures API](docs/api/failures.md), [recovery API](docs/api/recovery.md) and [operations API](docs/api/operations.md)
+- [Workflows API](docs/api/workflows.md), [runs API](docs/api/runs.md), [failures API](docs/api/failures.md), [recovery API](docs/api/recovery.md) and [operations API](docs/api/operations.md), [credentials API](docs/api/credentials.md), [webhooks API](docs/api/webhooks.md) and [connectors](docs/architecture/connectors.md)
 - [Technology decisions](docs/architecture/technology-decisions.md)
 - [Workflow builder](docs/development/builder.md)
 - [Schedules and executions in the web interface](docs/development/web.md)

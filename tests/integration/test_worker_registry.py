@@ -82,6 +82,12 @@ async def test_a_worker_from_its_start_to_its_end(cluster: Cluster, runs: Runs) 
         "core.map_fields@1",
         "core.merge@1",
         "core.pass_through@1",
+        "data.combine@1",
+        "data.filter@1",
+        "data.get@1",
+        "data.set_fields@1",
+        "http.fetch@1",
+        "http.send@1",
     ]
     assert (entry["capacity"], entry["busy"], entry["active_leases"]) == (3, 3, 3)
     assert await runs.finish(run_id) == "succeeded"

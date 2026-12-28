@@ -2,14 +2,15 @@
 
 import socket
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import NoDecode
 
-from flowforge_shared.redis import RedisSettings
+from flowforge_shared.vault import VaultSettings
 
 
-class EngineSettings(RedisSettings):
+class EngineSettings(VaultSettings):
     # What this process does. Any number of workers may run, and one orchestrator is active at a
     # time. "all" is one of each in the same process, for development.
     engine_role: Literal["all", "orchestrator", "worker"] = "all"
@@ -50,6 +51,15 @@ class EngineSettings(RedisSettings):
     engine_health_directory: Path | None = None
     # A worker with four places needs one for each step, and one each to claim, renew and report.
     database_pool_size: int = Field(default=7, ge=1, le=100)
+    # Hosts in private or local networks that the HTTP nodes may reach, by name as in the URL.
+    connector_allowed_private_hosts: Annotated[frozenset[str], NoDecode] = frozenset()
+
+    @field_validator("connector_allowed_private_hosts", mode="before")
+    @classmethod
+    def split_hosts(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(host.strip().lower() for host in value.split(",") if host.strip())
+        return value
 
     @model_validator(mode="after")
     def check_leadership(self) -> Self:

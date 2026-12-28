@@ -57,6 +57,7 @@ LOOPS = ("orchestrator", "recovery", "dispatcher", "worker")
 TABLES = (
     "alembic_version",
     "audit_log",
+    "credentials",
     "run_events",
     "run_reviews",
     "runs",
@@ -67,6 +68,7 @@ TABLES = (
     "steps",
     "user_sessions",
     "users",
+    "webhooks",
     "workers",
     "workflow_versions",
     "workflows",

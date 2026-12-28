@@ -426,6 +426,25 @@ def test_undoing_the_schedules_is_refused_while_there_are_any(stack: Stack) -> N
 
 
 @pytest.mark.usefixtures("empty_database")
+def test_undoing_the_connectors_is_refused_while_there_are_any(stack: Stack) -> None:
+    alembic(stack, "upgrade", "head")
+    stack.query(
+        "INSERT INTO credentials (id, name, kind, secret, allowed_hosts) "
+        "VALUES (gen_random_uuid(), 'x', 'bearer', 'sealed', '[]')",
+        DATABASE,
+    )
+    process = start_alembic(stack, "downgrade", "0008")
+    output, _ = process.communicate(timeout=60)
+    assert process.returncode != 0
+    assert "Migration 0009 can't be undone, because 1 credentials and webhooks" in output
+    assert "0010 (head)" in alembic(stack, "current")
+    stack.query("DELETE FROM credentials", DATABASE)
+    alembic(stack, "downgrade", "0008")
+    assert "0008\n" in alembic(stack, "current")
+    alembic(stack, "upgrade", "head")
+
+
+@pytest.mark.usefixtures("empty_database")
 def test_undoing_the_users_is_refused_while_there_are_any(stack: Stack) -> None:
     alembic(stack, "upgrade", "head")
     stack.query(

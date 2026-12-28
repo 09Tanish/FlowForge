@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "webhook-order",
+  "version": 1,
+  "name": "Send large orders to billing",
+  "description": "A signed webhook gives the input. The credential ID and the host are placeholders.",
+  "nodes": [
+    { "id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start" },
+    {
+      "id": "order",
+      "type": "data.get",
+      "type_version": 1,
+      "name": "The order",
+      "settings": { "path": "order" }
+    },
+    {
+      "id": "is_large",
+      "type": "core.condition",
+      "type_version": 1,
+      "name": "Above 1000?",
+      "settings": { "field": "total", "operator": "greater_than", "value": 1000 }
+    },
+    {
+      "id": "send",
+      "type": "http.send",
+      "type_version": 1,
+      "name": "Create the invoice",
+      "settings": {
+        "url": "https://billing.example.com/invoices",
+        "body_fields": { "customer": "customer", "amount": "total" },
+        "expected_status": [201],
+        "credential": "00000000-0000-0000-0000-000000000000"
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start", "source_port": "main", "target": "order", "target_port": "main" },
+    { "id": "e2", "source": "order", "source_port": "main", "target": "is_large", "target_port": "main" },
+    { "id": "e3", "source": "is_large", "source_port": "true", "target": "send", "target_port": "main" }
+  ]
+}

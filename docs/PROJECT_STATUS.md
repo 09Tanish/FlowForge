@@ -45,11 +45,16 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 - **[Recovery runs](architecture/linked-recovery.md)**, which continue a failed or cancelled run without repeating what succeeded. See the [demonstrations](demonstrations/phase-2c4.md). The
   interface shows what would happen, and says that it is switched off.
 
+## Built in Phase 4, not accepted
+
+[HTTP and data nodes](architecture/connectors.md), [credentials](api/credentials.md) and [webhooks](api/webhooks.md), in the backend only:
+[decision 0016](decisions/0016-connectors.md).
+
 ## Doesn't exist yet
 
 - The scheduler.
 - An editor. Creating, starting and cancelling happen through the API.
-- Nodes that reach other services or execute code.
+- Nodes that execute code.
 - Sign-in and access control.
 - Dashboards, alerts and deployment. Dashboards and alerts are [planned](architecture/operational-dashboards.md) for 2D.4.
 
