@@ -38,8 +38,8 @@ Each role may also do what those before it may.
 | --- | --- |
 | `viewer` | Read everything except users and the audit log. **Also inputs and outputs of runs.** Check drafts. |
 | `operator` | Start, cancel and continue runs, review failures |
-| `editor` | Create, change, publish and archive workflows, and their schedules |
-| `admin` | Users and the audit log |
+| `editor` | Create, change, publish and archive workflows, with their schedules and webhooks |
+| `admin` | Users, credentials and the audit log |
 
 The rules are one table in [`auth.py`](../../apps/api/flowforge_api/auth.py). **A request that isn't in it is for administrators only**, unless it only reads. A test calls every
 request of the API without a token, so none can be forgotten. Roles count for all workflows: there are no teams, and no rights for one workflow.
