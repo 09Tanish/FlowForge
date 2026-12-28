@@ -62,8 +62,6 @@ const isNodeType = shape<NodeType>({
   settings_schema: isObject,
 });
 
-export type Credential = { id: string; name: string; kind: string };
-
 const workflowPath = (id: string) => `/workflows/${encodeURIComponent(id)}`;
 const json = (method: string, body: unknown, headers: Record<string, string> = {}) => ({
   method,
@@ -74,13 +72,6 @@ const ifMatch = (revision: number) => ({ "If-Match": `"${revision}"` });
 
 export const getNodeTypes = () =>
   request("/node-types", shape<{ items: NodeType[] }>({ items: listOf(isNodeType) }));
-export const getCredentials = () =>
-  request(
-    "/credentials",
-    shape<{ items: Credential[] }>({
-      items: listOf(shape<Credential>({ id: isString, name: isString, kind: isString })),
-    }),
-  );
 export const getWorkflow = (id: string) => request(workflowPath(id), isWorkflow);
 export const createWorkflow = (name: string) =>
   request("/workflows", isWorkflow, { ...json("POST", { name }), acceptedStatuses: [201] });

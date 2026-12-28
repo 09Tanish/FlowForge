@@ -195,7 +195,7 @@ describe("settings from a schema", () => {
   it("knows credentials, numbers, choices of null, and falls back to JSON", () => {
     const fields = fieldsOf({
       properties: {
-        key: { anyOf: [{ type: "string", format: "credential-id" }, { type: "null" }] },
+        credential: { anyOf: [{ type: "string", pattern: "^[0-9a-f-]{36}$" }, { type: "null" }] },
         count: { type: "integer", minimum: 1 },
         flag: { type: "boolean" },
         nested: { type: "object", properties: { a: { type: "string" } } },

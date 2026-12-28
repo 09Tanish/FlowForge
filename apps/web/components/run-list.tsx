@@ -8,7 +8,7 @@ import { Choice } from "@/components/choice";
 import { EmptyState } from "@/components/empty-state";
 import { LoadState } from "@/components/load-state";
 import { Pager, usePages } from "@/components/pager";
-import { describeCounts, RunStateLabel } from "@/components/run-state";
+import { describeCounts, RunStateLabel, startedBy } from "@/components/run-state";
 import { Cell, Table } from "@/components/table";
 import { getAllWorkflows, getRuns, type Page, type Run } from "@/lib/api";
 import { formatDate, formatDuration } from "@/lib/format";
@@ -101,6 +101,11 @@ function RunPage({ filter, pages }: { filter: string; pages: ReturnType<typeof u
                     >
                       {run.id.slice(0, 8)}
                     </Link>
+                    {startedBy(run.trigger) && (
+                      <span className="text-muted block text-xs">
+                        Started by: {startedBy(run.trigger)}
+                      </span>
+                    )}
                   </Cell>
                   <Cell name="Workflow">
                     <span className="font-semibold">{run.workflow_name}</span>, version{" "}

@@ -1,19 +1,17 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useCallback, useId, useState, type FormEvent, type ReactNode } from "react";
-import { Dialog } from "@/components/dialog";
+import { useCallback, useId, useState } from "react";
 import { LoadState } from "@/components/load-state";
 import { Pager, usePages } from "@/components/pager";
-import { Field, Problem, RULES } from "@/components/password-form";
+import { SendDialog } from "@/components/send-dialog";
+import { Field, RULES } from "@/components/password-form";
 import { BUTTON, INPUT, PRIMARY } from "@/components/styles";
 import { Cell, Table } from "@/components/table";
 import { ROLES, type Role } from "@/lib/api";
-import { explain } from "@/lib/explain";
 import { formatDate } from "@/lib/format";
 import { usePolling } from "@/lib/polling";
 import { changeUser, createUser, getUsers, type User } from "@/lib/users";
-import { asApiError } from "@/lib/workflows";
 
 const everyHalfMinute = () => 30_000;
 
@@ -102,51 +100,6 @@ function UserPage({ pages }: { pages: ReturnType<typeof usePages> }) {
   );
 }
 
-/** A dialog whose button sends one change and shows why it was refused. */
-function Send({
-  title,
-  submit,
-  what,
-  send,
-  close,
-  children,
-}: {
-  title: string;
-  submit: string;
-  what: string;
-  send: () => Promise<void>;
-  close: () => void;
-  children: ReactNode;
-}) {
-  const [state, setState] = useState<"idle" | "sending" | string>("idle");
-  const sending = state === "sending";
-  const start = async (event: FormEvent) => {
-    event.preventDefault();
-    setState("sending");
-    try {
-      await send();
-    } catch (error) {
-      setState(explain(asApiError(error), what));
-    }
-  };
-  return (
-    <Dialog title={title} onClose={close} locked={sending}>
-      <form onSubmit={(event) => void start(event)} className="grid gap-3">
-        {children}
-        {state !== "idle" && !sending && <Problem>{state}</Problem>}
-        <div className="flex flex-wrap gap-3">
-          <button type="submit" disabled={sending} className={PRIMARY}>
-            {sending ? "Sending" : submit}
-          </button>
-          <button type="button" disabled={sending} onClick={close} className={BUTTON}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
 function RoleChoice({ value, onChange }: { value: Role; onChange: (role: Role) => void }) {
   const id = useId();
   return (
@@ -193,7 +146,7 @@ function NewUser({ close, done }: Closing) {
   const [role, setRole] = useState<Role>("viewer");
   const [password, setPassword] = useState("");
   return (
-    <Send
+    <SendDialog
       title="New user"
       submit="Create the user"
       what="the user was created"
@@ -215,7 +168,7 @@ function NewUser({ close, done }: Closing) {
       />
       <RoleChoice value={role} onChange={setRole} />
       <NewPassword value={password} onChange={setPassword} />
-    </Send>
+    </SendDialog>
   );
 }
 
@@ -249,7 +202,7 @@ function Change({ kind, user, close, done }: Closing & { kind: ChangeKind; user:
     },
   }[kind];
   return (
-    <Send
+    <SendDialog
       title={title}
       submit={submit}
       what="it was changed"
@@ -265,6 +218,6 @@ function Change({ kind, user, close, done }: Closing & { kind: ChangeKind; user:
       )}
       {kind === "enable" && <p>They can sign in again with their password.</p>}
       {kind === "password" && <NewPassword value={password} onChange={setPassword} />}
-    </Send>
+    </SendDialog>
   );
 }

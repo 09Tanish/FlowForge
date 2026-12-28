@@ -36,6 +36,12 @@ const ACTIONS: Record<string, [words: string, at?: string]> = {
   pause: ["Paused a schedule", "/schedules"],
   resume: ["Resumed a schedule", "/schedules"],
   delete_schedule: ["Deleted a schedule"],
+  create_credential: ["Stored a credential"],
+  replace_secret: ["Replaced the secret of a credential"],
+  disable_credential: ["Disabled a credential"],
+  create_webhook: ["Created a webhook", "/webhooks"],
+  update_webhook: ["Changed a webhook", "/webhooks"],
+  rotate_secret: ["Made a new webhook secret", "/webhooks"],
 };
 
 /** The filters are in the address, so a filtered log can be linked to and reloaded. */
