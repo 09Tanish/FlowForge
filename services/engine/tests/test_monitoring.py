@@ -25,6 +25,7 @@ ELSEWHERE = {
     Happened.REDIS_RECOVERED,
     Happened.STEP_FINISHED,  # Its phases are measured one by one.
     Happened.PLACES_EXHAUSTED,
+    Happened.CONNECTIONS_SHORT,
 }
 # All reasons that the engine gives, except for errors.
 REASONS = {

@@ -12,7 +12,7 @@ from importlib.metadata import version
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import delete, extract, func, literal, or_, select, update
+from sqlalchemy import delete, extract, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -62,8 +62,8 @@ class Registration:
                 await self.report()
             except Exception as error:
                 if not failed:  # Not again for every report while PostgreSQL is down.
-                    text = "did not answer" if is_unavailable(error) else "refused it"
-                    logger.warning(f"Worker could not report: PostgreSQL {text}", exc_info=error)
+                    why = "did not answer" if is_unavailable(error) else "refused it"
+                    logger.warning(f"Worker could not report: PostgreSQL {why}", exc_info=error)
                 failed = True
             else:
                 failed = False
@@ -134,6 +134,27 @@ async def is_known(session: AsyncSession, kind: tuple[str, int]) -> bool:
     """Whether some worker had a handler for this type of node lately, even if it is gone now."""
     can = select(Worker.id).where(literal(_name(kind)) == func.any(Worker.node_types))
     return await session.scalar(can.limit(1)) is not None
+
+
+# Every process may open all of its connections at once: docs/architecture/capacity-planning.md
+# Counted are the workers that are here, one API and one orchestrator with their usual settings.
+NEEDED = text("""
+    SELECT count(*) AS workers, coalesce(sum(capacity + 3), 0) + 15 + 4 AS needed,
+        current_setting('max_connections')::integer
+            - current_setting('superuser_reserved_connections')::integer AS available
+    FROM workers WHERE state <> 'offline'
+""")
+
+
+async def check_connections(storage: Storage, *, was_short: bool) -> bool:
+    """Whether PostgreSQL allows fewer connections than all may need. It only warns, and once."""
+    async with storage.transaction("report") as session:
+        found = (await session.execute(NEEDED)).one()
+    is_short = bool(found.needed > found.available)
+    if is_short and not was_short:
+        about = {"workers": found.workers, "needed": found.needed, "limit": found.available}
+        storage.monitor.report(Happened.CONNECTIONS_SHORT, about=about)
+    return is_short
 
 
 async def tidy(storage: Storage) -> None:

@@ -6,7 +6,7 @@ What is required and not verified yet. A line is removed only when its evidence 
 | --- | --- | --- | --- |
 | 2D.2 | `GET /runs/{id}/timeline`, 1,000 steps P95 ≤ 200 ms, 10,000 steps work | [Design](architecture/distributed-tracing.md) | IMPLEMENTED |
 | 2D.2 | Events with fixed names in the log, request ID with the run, no secret | The same | IMPLEMENTED |
-| 2D.3 | Design for a locked run (O-6), **to the owner before it is built** | [Plan](architecture/phase-2d-readiness.md#d-and-e-one-locked-run-holds-up-other-work) | PENDING |
+| 2D.3 | Design for a locked run (O-6), **to the owner before it is built** | [Proposal 0015](decisions/0015-locked-runs.md) | IMPLEMENTED, waits for the owner |
 | 2D.3 | Trials for one large run (O-7), large results (K) | The same | PENDING |
 | 2D.4 | Warning about the limit of connections, F-10, memory of Redis, 503 after a lost connection, `test_redis_restarts_while_steps_are_sent` | [Debt](TECHNICAL_DEBT.md) | PENDING |
 | 2D.4 | R1 to R20, dashboards, alerts | [Plan](architecture/reliability-testing.md) | PENDING |

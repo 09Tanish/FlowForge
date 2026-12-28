@@ -106,6 +106,7 @@ class Orchestrator:
         self._checked_until: UUID | None = UUID(int=0)
         self._parked_checked = False
         self._tidy_at = 0.0
+        self._is_short = False  # Of connections to PostgreSQL.
         # Runs that had their turn without success, and since when there are any.
         self._had_turn: set[UUID] = set()
         self._first_turn_at = datetime.min.replace(tzinfo=UTC)
@@ -140,6 +141,9 @@ class Orchestrator:
         """Only people need it, so a problem with it must not keep the runs waiting."""
         try:
             await registry.tidy(self.storage)
+            self._is_short = await registry.check_connections(
+                self.storage, was_short=self._is_short
+            )
         except Exception as error:
             if is_unavailable(error):
                 raise

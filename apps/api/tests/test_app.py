@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 
@@ -5,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
+from flowforge_api.health import _check
 from flowforge_shared.logging import configure_logging
 
 from .conftest import ORIGIN, PASSWORD
@@ -149,3 +151,20 @@ async def test_openapi_documents_every_endpoint(client: AsyncClient) -> None:
     assert "requestBody" in schema["paths"]["/api/v1/failures/{run_id}/review"]["put"]
     assert "503" in schema["paths"]["/api/v1/ready"]["get"]["responses"]
     assert (await client.get("/docs")).status_code == 200
+
+
+async def test_a_check_ends_in_time_although_its_connection_does_not() -> None:
+    """The driver waits once more for a connection that hangs. An answer mustn't."""
+    cleaned = asyncio.Event()
+
+    async def ping() -> None:
+        try:
+            await asyncio.sleep(60)
+        finally:
+            await asyncio.sleep(0.5)
+            cleaned.set()
+
+    began = asyncio.get_running_loop().time()
+    assert await _check("postgres", ping(), 0.1) == "unavailable"
+    assert asyncio.get_running_loop().time() - began < 0.4
+    await asyncio.wait_for(cleaned.wait(), 2)

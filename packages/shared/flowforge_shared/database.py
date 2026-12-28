@@ -14,6 +14,7 @@ from sqlalchemy.exc import DBAPIError, DisconnectionError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Session
 from sqlalchemy.pool import PoolProxiedConnection
+from sqlalchemy.util import await_only
 
 from flowforge_core.serialization import canonical_json
 from flowforge_shared import metrics
@@ -84,6 +85,13 @@ def _check_connection(connection: Any, _record: object, _proxy: object) -> None:
     """
     if connection.driver_connection.is_closed():
         raise DisconnectionError
+    # For a few milliseconds, the driver knows that PostgreSQL has ended the connection and still
+    # calls it open. Nothing works on it any more. So begin the transaction here, where another
+    # connection can take over. SQLAlchemy would send the same BEGIN before the first statement.
+    try:
+        await_only(connection._start_transaction())
+    except Exception as error:
+        raise DisconnectionError from error
 
 
 class _MeasuredPool(AsyncAdaptedQueuePool):
@@ -266,7 +274,11 @@ def _noticed() -> Iterator[None]:
 def _as_os_error() -> Iterator[None]:
     try:
         yield
-    except (asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+    except (
+        asyncpg.PostgresError,
+        asyncpg.InterfaceError,
+        asyncpg.InternalClientError,  # PostgreSQL has ended it, and the driver has just heard so.
+    ) as error:
         raise ConnectionError(type(error).__name__) from error
 
 

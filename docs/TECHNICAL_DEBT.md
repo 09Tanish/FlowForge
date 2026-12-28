@@ -18,7 +18,6 @@ Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-rel
 | **2D is accepted** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. **Four trial corrections failed**, so milestone 2D.3 begins with a design. |
 | **2D is accepted** | Throughput of one large run | A **decision with numbers**, not surely a correction: P2-9 asks for it. Milestone 2D.3. |
 | **2D is accepted** | The limit of connections isn't checked | Limits are the subject of 2D.4 |
-| **2D is accepted** | F-10, first readiness check takes 4 seconds | Monitoring relies on this check. Small. |
 | **2D is accepted** | Redis has no limit for its memory. Found on 2026-12-27 in `docker-compose.yml`. The output of the containers has one since 2D.1. | Tests of 8 hours can fill a disk |
 | **The switch for retries is opened** | Backup isn't automated and was only rehearsed | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
 | **2E** | F-12, first half: `tests/e2e` isn't linted | Cheap, and 2E adds such tests |
@@ -69,7 +68,6 @@ fine for local development, but a policy has to be approved **before a deploymen
 
 | ID | Severity | Finding | Where |
 | --- | --- | --- | --- |
-| F-10 | P3 | The first readiness check can take 4 seconds against a limit of 2 | `health.py` |
 | F-11 | P3 | An `HTTPException` with a non-standard status becomes a 500 | `errors.py` |
 | F-12 | P3 | CI doesn't lint `tests/e2e` or audit dependencies. Logs of failed integration runs are saved since Phase 1C.2. | `ci.yml` |
 | F-14 | P3 | `npm run dev` creates an untracked `AGENTS.md` | `next.config.ts` |
@@ -118,11 +116,6 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   ([measured](benchmarks/phase-2c3.md#names-of-steps)). If such workflows become usual, save name and type with the step.
 - **All types of nodes share one stream.** A worker that doesn't know a type leaves the step to others, which takes 10 seconds each time. Enough for updates,
   not for groups of workers that differ for good. See [decision 0010](decisions/0010-distributed-workers.md#alternatives).
-- **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A
-  shared pool in front of PostgreSQL would need a direct connection for the leadership.
-- **A request can fail with 503 in the few milliseconds after PostgreSQL has ended its connection**, such as at a restart, although a new connection would work. The driver has the message then but not yet the end, so
-  `_check_connection` still calls the connection open. 66 of 300 requests in a test made for it, already in the release before 2D.1: [report](reviews/phase-2d1-acceptance-report.md#one-failure-and-its-reason). Nothing is lost, and the next request works.
-  Found in 2D.1, proposed for 2D.4.
 - **How a worker ended is almost never seen in the metrics.** `flowforge_worker_ends_total` for `stopped` and `stuck` is counted by the worker itself, whose port closes a moment later. No alert may rely
   on it. A new `process_start_time_seconds` shows a restart, and the log and the registry say why. Found in 2D.1.
 - **`flowforge_dependency_up{dependency="postgres"}` can be 0 for a moment without an outage**, if a transaction reaches its time limit during a statement, such as one that waits for a long lock. Waiting for a full pool alone doesn't count. Alerts have to wait a few minutes. Found in 2D.1.

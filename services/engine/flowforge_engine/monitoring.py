@@ -36,6 +36,7 @@ class Happened(StrEnum):
     # Somebody else used the run for too long.
     RECOVERY_POSTPONED = "recovery_postponed"
     DUE_POSTPONED = "due_postponed"  # The same with a retry or a deadline.
+    CONNECTIONS_SHORT = "connections_short"  # PostgreSQL allows too few for these workers.
     WORKER_SILENT = "worker_silent"  # It stopped reporting without having said goodbye.
     SIGNAL_FAILED = "signal_failed"
     STREAM_CREATED = "stream_created"
@@ -56,6 +57,7 @@ LEVELS = {
     Happened.RUN_EXPIRED: logging.WARNING,
     Happened.RECOVERY_POSTPONED: logging.WARNING,
     Happened.DUE_POSTPONED: logging.WARNING,
+    Happened.CONNECTIONS_SHORT: logging.WARNING,
     Happened.WORKER_SILENT: logging.WARNING,
     Happened.STREAM_CREATED: logging.WARNING,
     Happened.REDIS_RECOVERED: logging.INFO,

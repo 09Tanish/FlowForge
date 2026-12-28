@@ -16,3 +16,4 @@ rewrite an accepted record. Add a new one that replaces it.
 - [0011: Retries, lost attempts and failures for good](0011-retries-and-terminal-failures.md)
 - [0012: Fairness between new runs and very many due retries](0012-fairness-after-an-outage.md)
 - [0013: Seeing what happens, measuring it, and proving that it lasts](0013-observability-and-reliability.md)
+- [0015: Going on beside a run that stays locked](0015-locked-runs.md) (proposed)
