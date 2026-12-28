@@ -47,7 +47,7 @@ the process, so nothing was harmed. The review had found the same (C-2), and it 
 
 ### One failure, and its reason
 
-`test_everything_at_once[2]` ends all connections to PostgreSQL at random moments. With metrics forced on, a request got the answer 503 and the test failed. Repeated: 0 of 8 failed in the release before, 0 of 8 with this code without metrics, 3 of 8 with metrics.
+`test_everything_at_once[2]` ends all connections to PostgreSQL at random moments. With metrics forced on, a request got the answer 503 and the test failed. Repeated: 0 of 8 failed in the release before, 0 of 8 with this code without metrics, 6 of 12 with metrics.
 
 **The weakness is older.** When PostgreSQL ends a connection, the driver first receives the message and a few milliseconds later the end of the connection. A request that takes the connection from the pool in between fails with 503, and the next
 one works. That needs a pool with several connections. Measured with 300 requests right after such an end, while two engines worked:
