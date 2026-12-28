@@ -12,7 +12,7 @@ from importlib.metadata import version
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import delete, func, literal, or_, select, update
+from sqlalchemy import delete, extract, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +50,7 @@ class Registration:
         self._started = monotonic()
         self._state = WorkerState.STARTING
         self._changed = asyncio.Event()
+        self._is_known = False
 
     async def report_regularly(self) -> None:
         failed = False
@@ -66,6 +67,12 @@ class Registration:
                 failed = True
             else:
                 failed = False
+                if self._state is WorkerState.HEALTHY and not self._is_known:
+                    self._is_known = True
+                    settings = self._storage.settings
+                    about = {"worker": self._owner, "worker_name": settings.engine_worker_name}
+                    about |= {"event": "worker_registered", "places": settings.engine_concurrency}
+                    logger.info("Worker registered", extra=about)
             await self._pause()
 
     async def _pause(self) -> None:
@@ -138,7 +145,7 @@ async def tidy(storage: Storage) -> None:
                 update(Worker)
                 .where(Worker.state != WorkerState.OFFLINE, Worker.expires_at < now)
                 .values(state=WorkerState.OFFLINE, ended=WorkerEnd.SILENT)
-                .returning(Worker.id, Worker.name)
+                .returning(Worker.id, Worker.name, extract("epoch", now - Worker.heartbeat_at))
                 .execution_options(synchronize_session=False)
             )
         ).all()
@@ -147,8 +154,8 @@ async def tidy(storage: Storage) -> None:
             .where(Worker.state == WorkerState.OFFLINE, Worker.heartbeat_at < now - KEEP)
             .execution_options(synchronize_session=False)
         )
-    for worker in silent:
-        about = {"worker": worker.id, "worker_name": worker.name}
+    for worker, name, seconds in silent:
+        about = {"worker": worker, "worker_name": name, "silent_ms": round(seconds * 1000)}
         storage.monitor.report(Happened.WORKER_SILENT, about=about)
         storage.monitor.count("flowforge_worker_ends_total", end="silent")
 

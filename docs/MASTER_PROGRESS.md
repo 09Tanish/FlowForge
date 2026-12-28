@@ -7,8 +7,8 @@ PENDING, IN PROGRESS, IMPLEMENTED (built), VERIFIED (its checks passed), BLOCKED
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | 2D.1 Metrics | VERIFIED, **accepted by the owner on 2026-12-28** with documented limitations | [Report](reviews/phase-2d1-acceptance-report.md) |
-| 2D.2 Timeline and logs | IN PROGRESS | |
-| 2D.3 Performance | PENDING | |
+| 2D.2 Timeline and logs | IMPLEMENTED | [Guide](development/slow-runs.md), [benchmark](benchmarks/phase-2d2.md), `test_run_timeline.py`, `test_events_in_logs.py` |
+| 2D.3 Performance | IN PROGRESS | |
 | 2D.4 Limits and failures | PENDING | |
 | 2D.5 Endurance and backup | PENDING | |
 | 2E Scheduling | IN PROGRESS | |

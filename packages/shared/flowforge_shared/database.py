@@ -1,9 +1,11 @@
 """PostgreSQL connectivity and the declarative base of the tables."""
 
 import asyncio
+import logging
+import math
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from time import perf_counter
+from time import monotonic, perf_counter
 from typing import Any, Self
 
 import asyncpg  # type: ignore[import-untyped]
@@ -16,6 +18,8 @@ from sqlalchemy.pool import PoolProxiedConnection
 from flowforge_core.serialization import canonical_json
 from flowforge_shared import metrics
 from flowforge_shared.config import Settings
+
+logger = logging.getLogger(__name__)
 
 # The active orchestrator holds the advisory lock with this number. Any number that nothing else
 # uses would do. Locks count for one database, so other installations on a server don't interfere.
@@ -168,9 +172,36 @@ async def transaction(
             # have them know whether PostgreSQL answers.
             if unit and (unit.began_at is not None or not limit.expired()):
                 _notice(unit, error)
+            if limit.expired():
+                _report_exhaustion(engine)
             raise
         if unit:
             _notice(unit)
+
+
+def log_when_committed(session: AsyncSession, message: str, **about: object) -> None:
+    """Never for something that was rolled back, and never with the contents of a run."""
+    event.listen(
+        session.sync_session,
+        "after_commit",
+        lambda _: logger.info(message, extra=about),
+        once=True,
+    )
+
+
+_exhaustion_reported: dict[str, float] = {}
+
+
+def _report_exhaustion(engine: AsyncEngine) -> None:
+    """A transaction took too long, and others have all the connections. Say it once a minute."""
+    pool = engine.pool
+    if not isinstance(pool, AsyncAdaptedQueuePool) or pool.checkedout() < pool.size():
+        return
+    name = str(id(engine))
+    if monotonic() - _exhaustion_reported.get(name, -math.inf) >= 60:  # noqa: PLR2004 - seconds
+        _exhaustion_reported[name] = monotonic()
+        about = {"event": "pool_exhausted", "used": pool.checkedout(), "limit": pool.size()}
+        logger.warning("All connections to PostgreSQL are in use", extra=about)
 
 
 def _notice(unit: metrics.Unit, error: Exception | None = None) -> None:

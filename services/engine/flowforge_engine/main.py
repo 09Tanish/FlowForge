@@ -97,7 +97,7 @@ async def run_orchestrator(
 
     loop = Loop("leadership", Storage(database, settings, monitor), stopping)
     about = {"role": "orchestrator", "version": version("flowforge-engine")}
-    logger.info("Engine started", extra=about)
+    logger.info("Engine started", extra=about | {"event": "process_started"})
     waking = asyncio.create_task(_wake_at_the_end(stopping, [loop]))
     try:
         await loop.run(lead_or_wait)
@@ -108,7 +108,8 @@ async def run_orchestrator(
             _close("redis", stream.close(), limit),
             _close("postgres", close_database(database), limit),
         )
-        logger.info("Engine stopped", extra=about | {"counts": monitor.summary()})
+        extra = about | {"event": "process_stopped", "counts": monitor.summary()}
+        logger.info("Engine stopped", extra=extra)
 
 
 async def _run_while_active(
@@ -145,7 +146,8 @@ async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers
     worker = Worker(storage, handlers, loop, stream, owner)
     registration = Registration(storage, owner, handlers, lambda: worker.busy, stream.is_open)
     about = {"role": "worker", "owner": owner, "worker_name": settings.engine_worker_name}
-    logger.info("Engine started", extra=about | {"version": version("flowforge-engine")})
+    extra = about | {"event": "process_started", "version": version("flowforge-engine")}
+    logger.info("Engine started", extra=extra)
     background = [
         asyncio.create_task(work)
         for work in (
@@ -181,6 +183,7 @@ async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers
             _close("postgres", close_database(database), limit),
         )
         extra = about | {"shutdown": outcome, "counts": storage.monitor.summary()}
+        extra |= {"event": "process_stopped"}
         logger.info("Engine stopped", extra=extra)
 
 

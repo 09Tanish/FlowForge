@@ -156,19 +156,19 @@ Not among the categories that were asked for, but the first question of an opera
 
 | Metric | What it is | Unit | Type | Labels | From | Collected | Combine | Series | Reset | Alert |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `flowforge_http_request_seconds` | Requests. `route` is the pattern `/runs/{run_id}`, never the path. Unknown paths are `other`, and so is a method that the path doesn't have. | seconds | Histogram | `route`; `method`: GET, POST, PUT, PATCH, DELETE, other; `status`: 2xx, 4xx, 5xx | A | Event | Sum of buckets, then P95 by route | 1632 | Process | **5xx above 1 %** |
+| `flowforge_http_request_seconds` | Requests. `route` is the pattern `/runs/{run_id}`, never the path. Unknown paths are `other`, and so is a method that the path doesn't have. | seconds | Histogram | `route`; `method`: GET, POST, PUT, PATCH, DELETE, other; `status`: 2xx, 4xx, 5xx | A | Event | Sum of buckets, then P95 by route | 1683 | Process | **5xx above 1 %** |
 | `flowforge_http_requests_in_progress` | Requests at this moment | requests | Gauge | – | A | Scrape | Sum | 1 | None | – |
 
 ## How many series that is
 
 | | Series at most |
 | --- | --- |
-| One API process | 2,727 |
+| One API process | 2,778 |
 | The orchestrator | 1,678 |
 | One worker | 1,987 |
 | One engine with both roles | 2,093 |
-| Development: API, orchestrator, 4 workers | 12,353 |
-| Two API processes, two orchestrators, 10 workers | 28,680 |
+| Development: API, orchestrator, 4 workers | 12,404 |
+| Two API processes, two orchestrators, 10 workers | 28,782 |
 
 - **They don't grow with the number of runs, workflows, users or errors.** Only with processes, node types and routes.
 - Every new node type adds about 101 series to each worker. The connectors of Phase 4 are about to add many types. **Limit: 34 types** with all six of today, then `node_execution_seconds` is grouped by family.

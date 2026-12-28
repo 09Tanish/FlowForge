@@ -63,7 +63,7 @@ from flowforge_core.recovery import RunRecord, continue_run, steps_in_doubt
 from flowforge_core.retries import FinalReason, Retry
 from flowforge_core.states import ExecutionError, ExecutionErrorCode, RunState, StepState
 from flowforge_shared import metrics
-from flowforge_shared.database import transaction
+from flowforge_shared.database import log_when_committed, transaction
 from flowforge_shared.metric_catalogue import OTHER
 from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput
 
@@ -235,6 +235,7 @@ async def create_run(
     await session.execute(insert(Step).from_select(["run_id", "node_id", "state"], rows))
     await session.execute(_new_event(run_id, 1, "run_created"))
     metrics.when_committed(partial(metrics.count, "flowforge_runs_created_total", kind="new"))
+    log_when_committed(session, "Run created", event="run_created", run_id=run_id)
     return run_id
 
 
@@ -339,6 +340,8 @@ async def create_recovery_run(
     metrics.when_committed(
         lambda: _count_ended_steps(plan, ((n, step.state) for n, step in execution.steps.items()))
     )
+    about = {"event": "run_created", "run_id": new, "recovers_run_id": ended.id}
+    log_when_committed(session, "Run created", **about)
     return True
 
 
@@ -705,7 +708,7 @@ async def _save_together(  # noqa: PLR0913, PLR0917 - what happened, and what fo
     sequence = saved.sequence + 1
     others = (change.cte(f"change_{number}") for number, change in enumerate(changes))
     event = _new_event(saved.id, sequence, kind, step).add_cte(*others)
-    if state is not saved.execution.run and metrics.is_on():
+    if state is not saved.execution.run:
         # A statement still sees the run as it was before it. So nothing else changes for this.
         since = Run.created_at if state is RunState.RUNNING else Run.started_at
         lasted = func.extract("epoch", func.clock_timestamp() - since)
@@ -714,6 +717,7 @@ async def _save_together(  # noqa: PLR0913, PLR0917 - what happened, and what fo
         seconds, recovers = found.one()
         code = of_run.get("error_code")
         metrics.when_committed(partial(_count_run, state, code, seconds, recovers))
+        _log_run(session, saved.id, decision, code, seconds)
     else:
         await session.execute(event)
     return SavedRun(saved.id, sequence, decision.execution)
@@ -762,6 +766,19 @@ def node_type(plan: ExecutionPlan, node: str) -> str:
     """The type of a step as the metrics name it."""
     contract = plan.contracts[node]
     return f"{contract.name}@{contract.version}"
+
+
+def _log_run(
+    session: AsyncSession, run_id: UUID, decision: Decision, code: str | None, seconds: float | None
+) -> None:
+    lasted = None if seconds is None else round(float(seconds) * 1000)
+    about: dict[str, object] = {"run_id": run_id, "steps": len(decision.execution.steps)}
+    state = decision.execution.run
+    if state is RunState.RUNNING:
+        log_when_committed(session, "Run started", event="run_started", queue_ms=lasted, **about)
+        return
+    about |= {"state": state, "code": code, "duration_ms": lasted}  # Null: it never started.
+    log_when_committed(session, "Run finished", event="run_finished", **about)
 
 
 # What follows is only called after a commit, by metrics.when_committed.

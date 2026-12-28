@@ -26,6 +26,8 @@ class Happened(StrEnum):
     CLAIM_ACCEPTED = "claim_accepted"
     CLAIM_REFUSED = "claim_refused"
     ACKNOWLEDGEMENT_FAILED = "acknowledgement_failed"
+    STEP_FINISHED = "step_finished"
+    PLACES_EXHAUSTED = "places_exhausted"  # At most once a minute.
     CLAIM_DECLINED = "claim_declined"  # Left for another worker, which knows the type of node.
     ATTEMPT_LOST = "attempt_lost"
     RETRY_SCHEDULED = "retry_scheduled"
@@ -47,6 +49,7 @@ LEVELS = {
     Happened.MESSAGES_EXPIRED: logging.INFO,
     Happened.CLAIM_REFUSED: logging.INFO,
     Happened.ACKNOWLEDGEMENT_FAILED: logging.WARNING,
+    Happened.PLACES_EXHAUSTED: logging.INFO,
     Happened.CLAIM_DECLINED: logging.INFO,
     Happened.ATTEMPT_LOST: logging.WARNING,
     Happened.RETRY_SCHEDULED: logging.INFO,
@@ -109,7 +112,7 @@ class Monitor:
     def __init__(self) -> None:
         self.counts: Counter[tuple[Happened, str]] = Counter()
 
-    def report(
+    def report(  # noqa: PLR0913 - what happened, and for whom
         self,
         what: Happened,
         reason: str | Exception = "",
@@ -117,6 +120,7 @@ class Monitor:
         *,
         number: int = 1,
         cause: Cause | Literal[""] = "",
+        level: int | None = None,
     ) -> None:
         """Never pass the contents of a message or of a step.
 
@@ -128,7 +132,7 @@ class Monitor:
         self.counts[what, reason] += number
         extra = dict(about) | {"event": what.value} | ({"reason": reason} if reason else {})
         text = what.value.replace("_", " ").capitalize()
-        logger.log(LEVELS.get(what, logging.DEBUG), text, extra=extra)
+        logger.log(level or LEVELS.get(what, logging.DEBUG), text, extra=extra)
         if metrics.is_on() and (measured := MEASURED.get(what)):
             name, labels = measured
             metrics.count(name, number, **labels(reason, cause))

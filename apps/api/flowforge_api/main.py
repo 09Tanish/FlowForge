@@ -10,7 +10,16 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute, iter_route_contexts
 
-from flowforge_api import failures, health, node_types, operations, recovery, runs, workflows
+from flowforge_api import (
+    failures,
+    health,
+    node_types,
+    operations,
+    recovery,
+    runs,
+    timeline,
+    workflows,
+)
 from flowforge_api.config import ApiSettings
 from flowforge_api.errors import ErrorResponse, register_error_handlers
 from flowforge_api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
@@ -43,7 +52,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = create_engine(settings, "flowforge-api")
         app.state.redis = create_redis(settings)
         about = {"environment": settings.environment, "version": app.version}
-        logger.info("API started", extra=about)
+        logger.info("API started", extra=about | {"event": "process_started"})
         try:
             yield
         finally:
@@ -52,7 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 _close("redis", app.state.redis.aclose(), limit),
                 _close("postgres", close_database(app.state.engine), limit),
             )
-            logger.info("API stopped")
+            logger.info("API stopped", extra={"event": "process_stopped"})
 
 
 def _route_patterns(app: FastAPI) -> set[str]:
@@ -92,6 +101,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     v1.include_router(workflows.router)
     v1.include_router(node_types.router)
     v1.include_router(runs.router)
+    v1.include_router(timeline.router)
     v1.include_router(recovery.router)
     v1.include_router(failures.router)
     v1.include_router(operations.router)

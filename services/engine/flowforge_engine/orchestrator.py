@@ -342,7 +342,6 @@ class Orchestrator:
             self.storage.keep_when_committed(session, saved)
         self._parked_ahead -= 1
         self.storage.dispatch.set()
-        logger.info("Run started", extra={"run_id": run.id})
         return True
 
     async def end_next_lost_attempt(self) -> bool:
@@ -387,10 +386,9 @@ class Orchestrator:
                 # Only what is seen now counts. During the wait, an attempt may have ended or been
                 # renewed. The run is locked first, as everywhere, so that nothing can deadlock.
                 late = func.clock_timestamp() - StepAttempt.lease_expires_at
-                measured = [extract("epoch", late)] if self.storage.monitor.is_measuring() else []
                 attempts = (
                     await session.execute(
-                        select(StepAttempt.node_id, StepAttempt.attempt, *measured)
+                        select(StepAttempt.node_id, StepAttempt.attempt, extract("epoch", late))
                         .where(StepAttempt.run_id == run.id, *is_lost)
                         .order_by(StepAttempt.node_id)
                         .limit(MAX_ENDED_TOGETHER)
@@ -427,17 +425,21 @@ class Orchestrator:
             return True
         self.storage.dispatch.set()
         until_saved = monotonic() - seen_at
-        for _, _, *seconds in attempts:
-            for late_by in seconds:  # There are none if nobody measures.
-                total = float(late_by) + until_saved
-                self.storage.monitor.observe("flowforge_loss_detection_seconds", total)
+        overdue = {node: float(late_by) + until_saved for node, _, late_by in attempts}
+        for seconds in overdue.values():
+            self.storage.monitor.observe("flowforge_loss_detection_seconds", seconds)
         for node, attempt, given_up in ended:
             kind = node_type(plan, node)
             self.storage.monitor.count("flowforge_attempts_lost_total", node_type=kind)
             self.storage.monitor.report(
                 Happened.ATTEMPT_LOST,
                 given_up[0].code if given_up else "repeated",
-                {"run_id": run.id, "node_id": node, "attempt": attempt},
+                {
+                    "run_id": run.id,
+                    "node_id": node,
+                    "attempt": attempt,
+                    "overdue_ms": round(overdue[node] * 1000),
+                },
             )
         return True
 

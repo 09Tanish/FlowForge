@@ -352,7 +352,7 @@ async def list_steps(
     async with transaction(request) as session:
         await _check_run_exists(session, run_id)
         rows = (await session.execute(query.order_by(Step.node_id).limit(limit + 1))).all()
-        nodes = await _find_nodes(session, run_id, [row.Step.node_id for row in rows[:limit]])
+        nodes = await find_nodes(session, run_id, [row.Step.node_id for row in rows[:limit]])
     items = [StepResponse(**_describe_step(row, nodes)) for row in rows[:limit]]
     more = len(rows) > limit
     return StepPage(items=items, next_cursor=encode_cursor(items[-1].node_id) if more else None)
@@ -377,7 +377,7 @@ async def read_step(request: Request, run_id: UUID, node_id: NodeId) -> StepDeta
         step = (await session.execute(_steps(run_id).where(Step.node_id == node_id))).one_or_none()
         if step is None:
             raise await _step_not_found(session, run_id)
-        nodes = await _find_nodes(session, run_id, [node_id])
+        nodes = await find_nodes(session, run_id, [node_id])
         described = _describe_step(step, nodes)
         history = [_describe_attempt(a) for a in await session.scalars(attempts)]
         sent = [DataPreview(**row._mapping) for row in await session.execute(outputs)]
@@ -461,7 +461,7 @@ def _steps(run_id: UUID) -> Select[Step, StepAttempt]:
     return select(Step, StepAttempt).outerjoin(StepAttempt, is_latest).where(Step.run_id == run_id)
 
 
-async def _find_nodes(
+async def find_nodes(
     session: AsyncSession, run_id: UUID, node_ids: list[str]
 ) -> dict[str, dict[str, str]]:
     """Read names and types from the version, without sending all of it to the API."""

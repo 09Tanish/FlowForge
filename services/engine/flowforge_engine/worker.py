@@ -7,11 +7,12 @@ claim. docs/architecture/task-claiming.md and execution-leases.md explain the ru
 
 import asyncio
 import logging
+import math
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from concurrent.futures import Future
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from random import random
 from threading import Thread
@@ -55,6 +56,7 @@ from flowforge_shared.tables import Run, Step, StepAttempt, StepOutput
 logger = logging.getLogger(__name__)
 
 RETRY_SECONDS = 0.5
+SLOW_MS = 1000  # From here on, a step is worth a line in the log of every installation.
 
 
 @dataclass(frozen=True, eq=False)
@@ -65,6 +67,7 @@ class Claim:
     attempt: int
     sources: Mapping[str, tuple[Edge, ...]]  # The active connections to each input port.
     origin: UUID  # The first run of the chain, or this run itself.
+    took: dict[str, int] = field(default_factory=dict)  # Milliseconds for each phase, for the log.
 
     @property
     def key(self) -> tuple[UUID, str, int]:
@@ -116,6 +119,7 @@ class Worker:
         # Until when each claim is surely ours, by the local clock. Shorter than in PostgreSQL.
         self._ours_until: dict[Claim, float] = {}
         self._looked_at: Delivery | None = None  # The last one, which may have to wait here.
+        self._full_since_report = -math.inf
         monitor = storage.monitor
         self._forget_sources = (
             monitor.read("flowforge_worker_places", lambda: self._places),
@@ -129,6 +133,10 @@ class Worker:
         if free <= 0:
             if self.is_stuck:
                 self._loop.stopping.set()
+            if monotonic() - self._full_since_report >= 60:  # noqa: PLR2004 - seconds
+                self._full_since_report = monotonic()
+                about = {"used": self.busy, "limit": self._places}
+                self.storage.monitor.report(Happened.PLACES_EXHAUSTED, about=about)
             return False  # The end of a step wakes the loop.
         if not self._received:
             self._received.extend(await self._loop.unless_stopping(self.stream.read(free)) or ())
@@ -207,10 +215,11 @@ class Worker:
         abandoned = [since for since in list(self._threads.values()) if since is not None]
         return {"step": len(self._tasks), "abandoned": len(abandoned)}
 
-    def _took(self, phase: str, since: float) -> None:
-        self.storage.monitor.observe(
-            "flowforge_step_phase_seconds", monotonic() - since, phase=phase
-        )
+    def _took(self, phase: str, since: float, claim: Claim | None = None) -> None:
+        seconds = monotonic() - since
+        self.storage.monitor.observe("flowforge_step_phase_seconds", seconds, phase=phase)
+        if claim:
+            claim.took[f"{phase}_ms"] = round(seconds * 1000)
 
     @property
     def is_stuck(self) -> bool:
@@ -251,7 +260,7 @@ class Worker:
             reason = str(refusal)
             self.storage.monitor.report(Happened.CLAIM_REFUSED, reason, message.about)
             return None
-        self._took("claim", began)
+        self._took("claim", began, claim)
         self.storage.monitor.report(Happened.CLAIM_ACCEPTED, about=message.about)
         return claim
 
@@ -391,33 +400,40 @@ class Worker:
         try:
             outputs, failure = await self._execute(claim)
             began = monotonic()
-            await self._save(claim, outputs, failure)
-            self._took("save", began)
+            outcome = await self._save(claim, outputs, failure)
+            self._took("save", began, claim)
+            if outcome:
+                self._report_finished(claim, outcome)
         except LeaseOverError:
             logger.warning("Result given up, because the lease is over", extra=claim.about)
         except Exception:
             # Nothing was saved. When the lease ends, the step is tried again or fails.
             logger.exception("Result could not be saved", extra=claim.about)
 
+    def _report_finished(self, claim: Claim, outcome: str) -> None:
+        about = claim.about | {"node_type": claim.node_type, "outcome": outcome} | claim.took
+        level = logging.INFO if sum(claim.took.values()) >= SLOW_MS else None
+        self.storage.monitor.report(Happened.STEP_FINISHED, about=about, level=level)
+
     async def _save(
         self, claim: Claim, outputs: Mapping[str, Any], failure: Failure | None
-    ) -> None:
+    ) -> str | None:
         try:
-            await self._insist(claim, lambda: self.record(claim, outputs, failure))
+            return await self._insist(claim, lambda: self.record(claim, outputs, failure))
         except LeaseOverError:
             raise
         except Exception:
             # Repeating the step would end the same way, so it fails with a reason instead.
             message = "The result could not be saved. The log has the details."
             internal = self._fail(claim, FailureCode.INTERNAL_ERROR, message, unexpected=True)
-            await self._insist(claim, lambda: self.record(claim, {}, internal))
+            return await self._insist(claim, lambda: self.record(claim, {}, internal))
 
     async def _execute(self, claim: Claim) -> tuple[Mapping[str, Any], Failure | None]:
         settings = self.storage.settings
         began = monotonic()
         try:
             received, run_input = await self._insist(claim, lambda: self.load_inputs(claim))
-            self._took("load", began)
+            self._took("load", began, claim)
         except LeaseOverError:
             raise
         except NodeError as error:
@@ -463,7 +479,7 @@ class Worker:
     ) -> None:
         if not outcome:
             return
-        self._took("execute", began)
+        self._took("execute", began, claim)
         if outcome == "timeout" and not handler_took:
             handler_took = [monotonic() - began]
         for seconds in handler_took:  # None if the step failed before its handler began.
@@ -519,8 +535,11 @@ class Worker:
 
     async def record(
         self, claim: Claim, outputs: Mapping[str, Any], failure: Failure | None
-    ) -> None:
-        """Save the result, the end of the attempt and everything that follows, all together."""
+    ) -> str | None:
+        """Save the result, the end of the attempt and everything that follows, all together.
+
+        Return how the attempt ended, or None if that was decided before.
+        """
         follows: Retry | FinalReason | None = None
         async with self.storage.transaction("save") as session:
             saved = await lock_run(session, claim.run_id, self.storage.states.get, claim.plan)
@@ -544,9 +563,10 @@ class Worker:
             self.storage.dispatch.set()
         if decision.ignored:
             logger.info("Result ignored", extra=claim.about | {"reason": decision.ignored})
-        elif saved.execution.run.is_terminal:
-            extra = {"run_id": claim.run_id, "state": saved.execution.run}
-            logger.info("Run finished", extra=extra)
+            return None
+        if failure is None:
+            return "succeeded"
+        return "retry_scheduled" if isinstance(follows, Retry) else "failed"
 
     async def _insist[T](self, claim: Claim, action: Callable[[], Awaitable[T]]) -> T:
         """Repeat something while PostgreSQL is unavailable, as long as the step is ours."""

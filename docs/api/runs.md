@@ -206,8 +206,8 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
   "started_at": "2026-12-28T13:00:00.120000Z",
   "finished_at": "2026-12-28T13:00:04.300000Z",
   "elapsed_ms": 4300,
-  "phases": { "place": 120, "dispatch": 20, "worker": 160, "executing": 4000, "retry": 0, "other": 0 },
-  "work": { "dispatch": 30, "worker": 240, "executing": 7800, "retry": 0 },
+  "phases": { "place": 120, "queue": 180, "executing": 4000, "lost": 0, "retry": 0, "other": 0 },
+  "work": { "queue": 270, "executing": 7800, "lost": 0, "retry": 0 },
   "main_phase": "executing",
   "attempts": 6,
   "lost_attempts": 0,
@@ -228,8 +228,7 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
       "started_at": "2026-12-28T13:00:00.150000Z",
       "finished_at": "2026-12-28T13:00:04.150000Z",
       "retry_at": null,
-      "dispatch_ms": 10,
-      "worker_ms": 20,
+      "queue_ms": 30,
       "executing_ms": 4000,
       "retry_ms": null
     }
@@ -238,12 +237,22 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
 }
 ```
 
-- **`phases` adds up to `elapsed_ms`.** Each moment of the run counts once, for the most advanced thing that happened: executing before waiting for a worker, before waiting to be sent, before waiting for a retry. `place` is the time before the run was started, because of the
-  limit of active runs or because no orchestrator works. `other` is the rest, such as saving results.
+- **`phases` adds up to `elapsed_ms`**, except for rounding. Each moment of the run counts once, for the most advanced thing that happened at that time, in this order:
+
+  | Phase | Meaning |
+  | --- | --- |
+  | `executing` | A worker executed a step. Includes loading its inputs, saving its result and waiting for the lock on the run. |
+  | `lost` | Only attempts were open whose worker disappeared. The time until their leases ended. |
+  | `queue` | Steps were ready, and no worker had taken one yet |
+  | `retry` | Only waiting for the time of the next attempt |
+  | `place` | Before the run was started: too many active runs, or no orchestrator |
+  | `other` | The rest, such as the moments between two steps, and waits that nobody saved |
+
 - **`work` adds up all steps**, so with parallel steps it is more than the elapsed time.
 - `main_phase` is the largest of `phases`, or null if nothing has taken any time.
-- **`null` means not known, and never zero.** `ready_at` and `dispatched_at` are saved only for the latest attempt of a step, so `dispatch_ms` and `worker_ms` of earlier ones are null.
-- An entry whose `phase` isn't `finished` is still going on, and its last duration counts until `as_of`: `waiting_for_dispatch`, `waiting_for_worker`, `executing` or `waiting_for_retry`.
+- **`null` means not known, and never zero.** When a step became ready is saved only for its latest attempt. For an earlier one it follows from the loss or the retry before it. For the first of several attempts nobody knows it.
+- `dispatched_at` is when the step was **last** sent to the workers, only for the latest attempt. Null: not sent yet, or not known. It is saved just after sending, so it can be slightly later than `started_at`, and stays null if a worker was quicker. If it is null while the step waits, the queue is full, or the orchestrator or Redis is away.
+- An entry whose `phase` isn't `finished` is still going on, and its last duration counts until `as_of`: `waiting_for_worker`, `executing` or `waiting_for_retry`.
 - Steps that wait for others, were skipped or reused have no entry. `GET /runs/{id}/steps` has them.
 - `items` comes in pages, in the order in which the attempts started. What hasn't started yet comes last. The sums are always about the whole run.
 - No inputs, outputs or messages are shown.

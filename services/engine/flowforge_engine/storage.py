@@ -171,6 +171,7 @@ class Loop:
         """Work returns whether there may be more to do at once. Otherwise there is a pause."""
         failures = 0
         without_redis = False
+        failing_since = 0.0
         while not self.stopping.is_set():
             self.wake.clear()
             try:
@@ -184,12 +185,15 @@ class Loop:
                 continue
             except Exception as error:
                 failures += 1
+                failing_since = failing_since if failures > 1 else monotonic()
                 without_redis = is_redis_unavailable(error)
                 self._report(error, failures)
                 await self.pause(min(0.5 * 2**failures, MAX_PAUSE_SECONDS))
                 continue
             if failures:
-                logger.info("Working again", extra={"loop": self.name})
+                outage = round((monotonic() - failing_since) * 1000)
+                about = {"event": "dependency_back", "loop": self.name, "outage_ms": outage}
+                logger.info("Working again", extra=about)
                 if without_redis:
                     self.storage.monitor.report(Happened.REDIS_RECOVERED, about={"loop": self.name})
             failures = 0
@@ -236,6 +240,7 @@ class Loop:
         if is_redis_unavailable(error) or is_unavailable(error):
             name = "Redis" if is_redis_unavailable(error) else "PostgreSQL"
             if failures == 1:  # Not again for every attempt while it is down.
-                logger.error(f"{name} did not answer", exc_info=error, extra={"loop": self.name})
+                about = {"event": "dependency_lost", "dependency": name, "loop": self.name}
+                logger.error(f"{name} did not answer", exc_info=error, extra=about)
         else:
             logger.error("Engine work failed", exc_info=error, extra={"loop": self.name})
