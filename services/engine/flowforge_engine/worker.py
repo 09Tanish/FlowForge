@@ -12,7 +12,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from concurrent.futures import Future
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from random import random
 from threading import Thread
@@ -23,7 +23,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import ARRAY, Text, case, cast, exists, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from flowforge_core.definition import Edge
+from flowforge_core.definition import Edge, Node
 from flowforge_core.failures import FailureCode, NodeError
 from flowforge_core.planning import (
     ExecutionPlan,
@@ -34,6 +34,7 @@ from flowforge_core.planning import (
 from flowforge_core.retries import FinalReason, Retry
 from flowforge_core.states import RunState, StepState
 from flowforge_engine import registry
+from flowforge_engine.connectors import Context, Secret
 from flowforge_engine.execution import execute_node
 from flowforge_engine.handlers import Handlers
 from flowforge_engine.messages import StepMessage
@@ -51,7 +52,8 @@ from flowforge_shared.runs import (
     save_event,
     save_failure,
 )
-from flowforge_shared.tables import Run, Step, StepAttempt, StepOutput
+from flowforge_shared.tables import Credential, Run, Step, StepAttempt, StepOutput
+from flowforge_shared.vault import UnreadableSecretError, vault_of
 
 logger = logging.getLogger(__name__)
 
@@ -431,8 +433,10 @@ class Worker:
     async def _execute(self, claim: Claim) -> tuple[Mapping[str, Any], Failure | None]:
         settings = self.storage.settings
         began = monotonic()
+        node = next(n for n in claim.plan.definition.nodes if n.id == claim.node)
         try:
             received, run_input = await self._insist(claim, lambda: self.load_inputs(claim))
+            context = await self._insist(claim, lambda: self.load_context(node))
             self._took("load", began, claim)
         except LeaseOverError:
             raise
@@ -447,7 +451,7 @@ class Worker:
             async with asyncio.timeout(settings.engine_step_timeout_seconds):
                 work = partial(
                     execute_node,
-                    next(n for n in claim.plan.definition.nodes if n.id == claim.node),
+                    node,
                     claim.plan.contracts[claim.node],
                     self.handlers,
                     received,
@@ -455,11 +459,12 @@ class Worker:
                     operation=claim.operation,
                     max_bytes=settings.engine_max_data_bytes,
                     handler_took=handler_took.append,
+                    context=context,
                 )
                 outputs = await self._run_in_thread(claim, work)
             outcome = "succeeded"
         except NodeError as error:
-            return {}, self._fail(claim, error.code, error.message)
+            return {}, self._fail(claim, error.code, error.message, not_before=error.not_before)
         except TimeoutError:
             outcome = "timeout"
             message = f"The node took longer than {settings.engine_step_timeout_seconds:g} seconds."
@@ -471,6 +476,7 @@ class Worker:
             outcome = ""  # Nobody wants to know any more.
             raise
         finally:
+            context.stop.set()  # A connector ends its request, if it is still waiting for it.
             self._measure_execution(claim, outcome, handler_took, began)
         return outputs, None
 
@@ -491,12 +497,18 @@ class Worker:
             )
 
     def _fail(
-        self, claim: Claim, code: FailureCode, message: str, *, unexpected: bool = False
+        self,
+        claim: Claim,
+        code: FailureCode,
+        message: str,
+        *,
+        unexpected: bool = False,
+        not_before: float = 0,
     ) -> Failure:
         reference = uuid4()
         extra = claim.about | {"code": code, "reference": reference}
         logger.warning("Step failed", extra=extra, exc_info=unexpected)
-        return Failure(code, message, reference)
+        return Failure(code, message, reference, not_before)
 
     async def load_inputs(self, claim: Claim) -> tuple[Mapping[str, list[Any]], Any]:
         """Load what the steps before it sent, in the order of the connections."""
@@ -532,6 +544,35 @@ class Worker:
             port: [data[edge.source, edge.source_port] for edge in edges]
             for port, edges in claim.sources.items()
         }, None
+
+    async def load_context(self, node: Node) -> Context:
+        """What a connector needs, with its credential decrypted for this execution only."""
+        settings = self.storage.settings
+        # Shorter than the limit of the step, so that a request ends by itself before it.
+        limit = settings.engine_step_timeout_seconds
+        context = Context(
+            settings.connector_allowed_private_hosts,
+            limit - min(1.0, limit / 10),
+            settings.engine_max_data_bytes,
+        )
+        wanted = node.settings.get("credential")
+        if not node.type.startswith("http.") or not isinstance(wanted, str):
+            return context
+        async with self.storage.transaction("load") as session:
+            found = await session.get(Credential, UUID(wanted))
+        if found is None or found.secret is None:
+            message = "The credential doesn't exist or is disabled."
+            raise NodeError(FailureCode.INVALID_CONFIGURATION, message)
+        vault = vault_of(settings)
+        try:
+            if vault is None:
+                raise UnreadableSecretError
+            values = vault.open(found.secret)
+        except UnreadableSecretError:
+            message = "This worker can't decrypt the credential. Check CREDENTIALS_KEY."
+            raise NodeError(FailureCode.INVALID_CONFIGURATION, message) from None
+        secret = Secret(found.kind, tuple(found.allowed_hosts), found.header, values)
+        return replace(context, credential=secret)
 
     async def record(
         self, claim: Claim, outputs: Mapping[str, Any], failure: Failure | None

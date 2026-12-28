@@ -14,6 +14,7 @@ from flowforge_core.definition import Node
 from flowforge_core.failures import FailureCode, NodeError
 from flowforge_core.json_values import check_json_value, parse_strictly
 from flowforge_core.serialization import canonical_json
+from flowforge_engine.connectors import Context
 from flowforge_engine.handlers import Handlers, Task
 
 
@@ -27,6 +28,7 @@ def execute_node(  # noqa: PLR0913 - each is a different part of the work
     operation: str,
     max_bytes: int,
     handler_took: Callable[[float], None] = lambda _: None,
+    context: Context | None = None,
 ) -> Mapping[str, Any]:
     """Return the data for each output port that the node used.
 
@@ -50,7 +52,7 @@ def execute_node(  # noqa: PLR0913 - each is a different part of the work
             message = f"Nothing arrived at the input {port.name!r}."
             raise NodeError(FailureCode.MISSING_INPUT, message)
 
-    task = Task(settings, inputs, run_input, operation)
+    task = Task(settings, inputs, run_input, operation, context or Context())
     began = monotonic()
     try:
         outputs = handler(task)
