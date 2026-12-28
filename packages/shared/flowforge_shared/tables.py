@@ -548,3 +548,53 @@ class ScheduleOccurrence(Base):
     missed: Mapped[int] = mapped_column(server_default=text("0"))
     missed_at_least: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+class CredentialKind(StrEnum):
+    BEARER = "bearer"
+    BASIC = "basic"
+    API_KEY = "api_key"
+
+
+class Credential(Base):
+    """A secret for a service outside. Workflows only have its ID."""
+
+    __tablename__ = "credentials"
+    __table_args__ = (
+        CheckConstraint(_one_of("kind", CredentialKind), "kind"),
+        CheckConstraint("(kind = 'api_key') = (header IS NOT NULL)", "header"),
+        CheckConstraint("(disabled_at IS NULL) = (secret IS NOT NULL)", "secret"),
+        Index("ix_credentials_created_at_id", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    header: Mapped[str | None] = mapped_column(Text)
+    # Encrypted: vault.py. Erased when the credential is disabled.
+    secret: Mapped[str | None] = mapped_column(Text)
+    allowed_hosts: Mapped[list[str]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    disabled_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class Webhook(Base):
+    """An address at which signed requests start runs of a workflow."""
+
+    __tablename__ = "webhooks"
+    __table_args__ = (
+        CheckConstraint("max_body_bytes BETWEEN 1 AND 1048576", "max_body_bytes"),
+        Index("ix_webhooks_created_at_id", "created_at", "id"),
+        Index("ix_webhooks_workflow_id", "workflow_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    workflow_id: Mapped[UUID] = mapped_column(ForeignKey("workflows.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(Text)
+    secret: Mapped[str] = mapped_column(Text)  # Encrypted: vault.py.
+    enabled: Mapped[bool]
+    max_body_bytes: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    last_received_at: Mapped[datetime | None] = mapped_column(Timestamp)

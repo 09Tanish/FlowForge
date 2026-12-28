@@ -196,6 +196,7 @@ class Failure:
     code: FailureCode
     message: str
     reference: UUID | None = None
+    not_before: float = 0  # Seconds that a service asked to be left alone.
 
 
 @dataclass(frozen=True)
@@ -527,6 +528,7 @@ async def save_failure(  # noqa: PLR0913 - what failed, and what only the caller
             failure.code,
             elapsed=float((await session.execute(elapsed)).scalar_one()),
             chance=chance,
+            not_before=failure.not_before,
         )
         event = (StepRetryScheduled if isinstance(follows, Retry) else StepFailed)(node, attempt)
         return (

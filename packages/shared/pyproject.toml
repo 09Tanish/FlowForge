@@ -5,6 +5,7 @@ description = "Settings, logging, database and Redis access for every FlowForge 
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "asyncpg>=0.32,<0.33",
+    "cryptography>=46",
     "flowforge-core",
     "prometheus-client>=0.27,<0.28",
     "pydantic>=2.14,<3",
