@@ -106,8 +106,7 @@ There is no request that cancels many runs, so this needs a program. **Correctio
 
 - **The core copies the state of all steps for every event.** Measured at 0.1 ms for 10,000 steps, so a whole
   run grows faster than its size. Change it only if larger workflows are needed.
-- **Steps of one run wait for the lock on it**, which limits one large run to about 120 steps per second. Saving several events together would shorten it by
-  a third, and is [described](decisions/0010-distributed-workers.md#alternatives) but not built. Measured again in milestone 2D (P2-9).
+- **Steps of one run wait for the lock on it**, which limits one large run to about [145 steps per second](benchmarks/phase-2d3.md). Until 2D.3 it was 84. More needs a smaller state for each lock, which is a redesign.
 - **A handler can't be stopped when its time is over**, because Python can't end a thread. Since the final audit the
   consequences are [limited](architecture/node-execution.md#what-can-be-interrupted). The [HTTP nodes](architecture/connectors.md)
   have limits of their own, so they end by themselves. A handler that can't do that needs the
@@ -154,6 +153,7 @@ There is no request that cancels many runs, so this needs a program. **Correctio
 | F-12: CI didn't lint `tests/e2e`, didn't audit dependencies, and named actions by tag | All three since 2E and Phase 5 | `ci.yml`. Its commands ran locally. **Not run on GitHub**, because nothing is pushed. |
 | Nobody was warned about the limit of connections | An alert, and the numbers since 2D.1 | `alerts.test.yml` |
 | Redis had no limit for its memory | 256 MB with `noeviction`: sending fails and is repeated, nothing is removed | `test_redis_is_full_for_a_while`, 5 of 5 |
+| Two connections that ended in a row made a step fail for good, because the pool reported them like a mistake in the program | Reported as an outage, so the step is tried again | `test_connections_that_end_again_and_again_are_an_outage`, `test_everything_at_once` with 8 repetitions |
 | Transient `503` after PostgreSQL had ended a connection | The transaction begins when the connection is taken from the pool | `test_everything_at_once` with metrics forced on, 18 of 18 |
 | `test_redis_restarts_while_steps_are_sent` sometimes failed | Not seen again in 8 rounds. **The reason of the earlier failure isn't known.** | – |
 | Backup was a list of commands | [Script](architecture/backup-restoration.md#the-script) | `test_backup.py`, [100,000 runs](benchmarks/phase-2d5.md#backup) |

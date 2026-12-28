@@ -9,7 +9,7 @@ for several machines says so. It was never measured.
 | --- | --- | --- |
 | Many runs, short steps, one machine | **Processor.** One worker fills one core, and four workers with PostgreSQL fill nearly all four. | Help up to 4, then nothing, with 8 slightly worse |
 | Many runs, steps that **wait** (a service answers in 100 ms or more) | **Places**: workers × 4 | **Help, nearly in proportion** |
-| **One large run** | **The lock on that run**: about 10 to 14 ms for each step | **Don't help, and make it worse** |
+| **One large run** | **The lock on that run**: about 7 ms for each step with 4 workers, 10 with one, since they [claim several together](task-claiming.md#several-steps-of-one-run) | Help a little: 96 steps/s with one, [143 with 4](../benchmarks/phase-2d3.md). More weren't measured. |
 | Many workers on several machines | **Connections of PostgreSQL**: 11 workers | Not possible without raising the limit |
 | Everything else | Redis is far from any limit | – |
 
