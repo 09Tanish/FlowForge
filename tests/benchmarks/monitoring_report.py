@@ -211,7 +211,7 @@ def correctness(rows: list[Row]) -> None:
     # The start of each run succeeds too, and all of them were executed.
     wrong = [row for row in measured if row["counted_steps"] != row["all_steps"]]
     print(
-        f"\n- Every run succeeded. Repeated attempts: {sum(row['repeated'] for row in engine)}, "
+        f"\n- Repeated attempts: {sum(row['repeated'] for row in engine)}, "
         f"in {len(engine)} measurements.\n- The metrics counted exactly the steps that PostgreSQL "
         f"has in {len(measured) - len(wrong)} of {len(measured)} measurements."
     )

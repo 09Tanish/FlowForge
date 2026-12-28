@@ -158,7 +158,48 @@ Starting runs one at a time differs by 5.8 percentage points from round to round
 | The 96 new ones alone | 1.0 % | 0.2 to 2.0 % | PASS |
 | All 120 together | 1.1 % | 0.3 to 2.1 % | PASS |
 
+**Which variant goes first matters a little.** Whoever went first was slightly slower, or it is chance: the intervals overlap. Every other round begins with the other variant, so it cancels out, but it adds to the spread:
+
+| First in the round | Rounds | Loss | Interval |
+| --- | --- | --- | --- |
+| Before | 48 of the 96 | 0.5 % | −0.5 to 1.8 % |
+| With metrics | 48 of the 96 | 1.7 % | 0.3 to 2.4 % |
+| Before | 12 of the 24 | −0.3 % | −2.6 to 3.8 % |
+| With metrics | 12 of the 24 | 4.2 % | 0.4 to 6.1 % |
+
+### What else it costs the API
+
+From the second series, and for "`POST`, 1" from the last one. The difference within a round and its interval:
+
+| Request, at once | Median duration | P95 | P99 | Processor time |
+| --- | --- | --- | --- | --- |
+| `GET /runs/{id}`, 1 | +1.6 % | +1.4 % | +1.5 % (−0.9 to 3.3) | +3.0 % |
+| `GET /runs/{id}`, 10 | +3.3 % | +3.1 % | +2.4 % (−2.9 to 6.3) | +3.5 % |
+| `GET /operations`, 1 | +0.4 % | +0.4 % | +1.0 % (−2.7 to 4.0) | +2.7 % |
+| `GET /operations`, 10 | +3.6 % | −4.4 % | −4.9 % (−6.3 to −2.4) | +3.7 % |
+| `POST`, 1 | +1.4 % | +0.6 % | +1.2 % (0.0 to 2.0) | +2.1 % |
+| `POST`, 10 | +2.8 % | +3.5 % | **+10.4 %** (3.8 to 14.0) | +3.2 % |
+
+- **Unfavourable:** with 10 runs started at once, the slowest 1 % took 100.2 ms and not 92.7 ms.
+- **Memory:** 1.7 to 2.4 % more, at most 101 MiB.
+- **A scrape** takes 4 to 11 ms in the middle and gives 14 to 19 KiB with 153 to 204 series. None failed.
+- **The largest possible answers**, with every combination of labels: a worker has 2,677 series and takes 14 ms, an orchestrator 2,248 and 12 ms. The API would have 8,133 and take 53 ms, but most of its combinations can't occur. A test proves
+  that at most 2,676 can.
+
 ## What the new code costs while the metrics are switched off
 
 They are switched off by default, so this concerns everybody. **Written before it was measured:** the release before this milestone and the finished code without `METRICS_PORT`. The engine with "40 fan-outs of 25" and 4 workers, 24 rounds, and the
 API with 10 requests at once, 12 rounds. The numbers are fixed. There is no goal in decision 0013 for this, so nothing passes or fails: it is only reported.
+
+| | Per second before | Switched off | Loss | Interval |
+| --- | --- | --- | --- | --- |
+| 40 fan-outs of 25, 4 workers | 202.8 | 200.5 | −0.4 % | −1.6 to 3.0 % |
+| `GET /runs/{id}`, 10 at once | 433.9 | 416.6 | 2.1 % | −1.0 to 5.0 % |
+| `GET /operations`, 10 at once | 562.3 | 535.2 | 3.7 % | −1.9 to 8.9 % |
+| `POST /workflows/{id}/runs`, 10 at once | 125.2 | 123.1 | 3.4 % | −2.6 to 6.2 % |
+
+**This series proves no loss, but for the API it excludes none either.** Every interval contains 0, and those of the API are wide. The estimate for `GET /operations` is higher than the one *with* metrics in the second series, 1.6 %, although switched off does
+less. So this short series is too coarse for the API. The true cost is most likely below the one with metrics, 1.0 to 3.4 %.
+
+Two older comparisons, with 12 rounds each, did prove a small loss while switched off: `GET /operations` with 10 at once 2.1 % (0.4 to 3.9 %), and "one fan-out of 1000" with 1 worker 4.1 % (0.5 to 6.7 %). The second one is from the first version of
+the code, which was changed twice since then. Memory: 0.1 to 1.5 % more.

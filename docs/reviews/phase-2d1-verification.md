@@ -60,7 +60,7 @@ deadlock.** M-5, M-6 and M-11 are corrected, and so is the code of M-13. New, al
 | **C-4** | "An answer always has all of them" wasn't quite true: one number may be on its way at that moment. | Corrected in the document |
 | **C-5** | A wrong label is logged when the numbers are entered, so the log doesn't show the caller any more. It still names the metric. | Accepted |
 | **B-1** | Medium. In the first series of the API nobody ever read the metrics, because each part was shorter than the 7.5 seconds until the first reader comes. The document didn't say so. | Corrected in the [benchmark](../benchmarks/phase-2d1.md). The series never counted. |
-| **B-2** | Medium. The cost of the new code with metrics switched off, which is the default, wasn't reported. | Measured and reported |
+| **B-2** | Medium. The cost of the new code with metrics switched off, which is the default, wasn't reported. | Measured and [reported](../benchmarks/phase-2d1.md#what-the-new-code-costs-while-the-metrics-are-switched-off). 0 to 4 %, and the intervals of the API are wide. |
 | **B-3** | Which variant goes first may matter for `POST`, one at a time. | Reported beside the result. The rule wasn't changed for it. |
 | **B-4** | "Every run succeeded" is always true, because a failed one ends the benchmark. | Corrected in the document |
 | **B-5** | The description of the machine, the raw results and some explanations were missing. | Corrected |
