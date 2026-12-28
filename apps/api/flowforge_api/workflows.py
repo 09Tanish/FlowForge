@@ -117,6 +117,7 @@ async def create_workflow(request: Request, response: Response) -> WorkflowRespo
     async with transaction(request) as session:
         workflow = Workflow(id=workflow_id, draft=to_document(draft))
         session.add(workflow)
+        request.state.target = workflow_id
         await session.flush()
         await session.refresh(workflow)
     response.headers["Location"] = f"{request.url.path}/{workflow_id}"

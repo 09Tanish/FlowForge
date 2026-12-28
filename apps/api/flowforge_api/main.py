@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute, iter_route_contexts
 
@@ -18,9 +18,12 @@ from flowforge_api import (
     recovery,
     runs,
     schedules,
+    sessions,
     timeline,
+    users,
     workflows,
 )
+from flowforge_api.auth import Limiter, authorize
 from flowforge_api.config import ApiSettings
 from flowforge_api.errors import ErrorResponse, register_error_handlers
 from flowforge_api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
@@ -77,14 +80,20 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         settings = load_settings(ApiSettings)
     configure_logging(settings.log_level)
 
+    is_production = settings.environment == "production"
     app = FastAPI(
         title="FlowForge API",
         version=version("flowforge-api"),
-        openapi_url=f"{API_V1_PREFIX}/openapi.json",
+        # The description of the API is for developers.
+        openapi_url=None if is_production else f"{API_V1_PREFIX}/openapi.json",
         lifespan=lifespan,
     )
     app.state.settings = settings
     app.state.requests_in_progress = 0
+    per_minute = settings.api_requests_per_minute
+    app.state.request_limiter = Limiter(per_minute, 60) if per_minute else None
+    # Wrong passwords: for one name from one address, and for all names from it.
+    app.state.sign_in_limits = {"name": Limiter(10, 900), "address": Limiter(100, 900)}
 
     # The last middleware added is the outermost, so CORS headers also reach error responses.
     app.add_middleware(RequestContextMiddleware)
@@ -92,13 +101,26 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "Idempotency-Key", "If-Match", REQUEST_ID_HEADER],
-        expose_headers=["ETag", "Location", REQUEST_ID_HEADER],
+        allow_credentials=True,  # The cookie of /auth. Only for the origins above.
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "If-Match",
+            REQUEST_ID_HEADER,
+        ],
+        expose_headers=["ETag", "Location", "Retry-After", REQUEST_ID_HEADER],
     )
     register_error_handlers(app)
 
-    v1 = APIRouter(prefix=API_V1_PREFIX, responses={"default": {"model": ErrorResponse}})
+    v1 = APIRouter(
+        prefix=API_V1_PREFIX,
+        responses={"default": {"model": ErrorResponse}},
+        dependencies=[Depends(authorize)],
+    )
     v1.include_router(health.router)
+    v1.include_router(sessions.router)
+    v1.include_router(users.router)
     v1.include_router(workflows.router)
     v1.include_router(node_types.router)
     v1.include_router(runs.router)

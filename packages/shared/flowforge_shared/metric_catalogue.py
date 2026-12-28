@@ -56,6 +56,7 @@ DEPENDENCIES = ("postgres", "redis")
 LOOPS = ("orchestrator", "recovery", "dispatcher", "worker")
 TABLES = (
     "alembic_version",
+    "audit_log",
     "run_events",
     "run_reviews",
     "runs",
@@ -64,6 +65,8 @@ TABLES = (
     "step_attempts",
     "step_outputs",
     "steps",
+    "user_sessions",
+    "users",
     "workers",
     "workflow_versions",
     "workflows",

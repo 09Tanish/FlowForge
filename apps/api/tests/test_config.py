@@ -13,6 +13,7 @@ VALID = {
     "POSTGRES_DB": "flowforge",
     "REDIS_HOST": "cache",
     "REDIS_PASSWORD": "p@ss",
+    "API_AUTH_SECRET": "s" * 32,
 }
 
 

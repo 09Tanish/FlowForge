@@ -15,6 +15,7 @@ from flowforge_shared.logging import request_id_var
 from flowforge_shared.metric_catalogue import OTHER
 
 REQUEST_ID_HEADER = "X-Request-ID"
+NOTHING_ALLOWED = "default-src 'none'; frame-ancestors 'none'"
 _SAFE_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 logger = logging.getLogger("flowforge_api.access")
@@ -46,7 +47,13 @@ class RequestContextMiddleware:
             nonlocal status
             if message["type"] == "http.response.start":
                 status = message["status"]
-                MutableHeaders(scope=message)[REQUEST_ID_HEADER] = request_id
+                headers = MutableHeaders(scope=message)
+                headers[REQUEST_ID_HEADER] = request_id
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "no-referrer"
+                if scope["path"].startswith("/api/"):  # Not the pages for developers.
+                    headers["Cache-Control"] = "no-store"
+                    headers["Content-Security-Policy"] = NOTHING_ALLOWED
             await send(message)
 
         try:

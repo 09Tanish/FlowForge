@@ -18,6 +18,10 @@ x-api-environment: &api-environment
   <<: [*common-environment, *redis-environment]
   CORS_ORIGINS: ${CORS_ORIGINS:-}
   API_RETRIES_ENABLED: ${API_RETRIES_ENABLED:-false}
+  API_AUTH_ENABLED: ${API_AUTH_ENABLED:-true}
+  API_AUTH_SECRET: ${API_AUTH_SECRET:?copy it from .env.example to .env}
+  API_COOKIE_SECURE: ${API_COOKIE_SECURE:-true}
+  API_REQUESTS_PER_MINUTE: ${API_REQUESTS_PER_MINUTE:-1200}
 
 x-engine-environment: &engine-environment
   <<: [*common-environment, *redis-environment]

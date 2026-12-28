@@ -144,7 +144,7 @@ off](../architecture/phase-2c-readiness.md#the-switch).
 
 - `text` is JSON as text. It is **cut after 16,384 characters**, and `is_complete` is then false.
 - The newest 20 attempts and the first 20 inputs are shown. `input_count` has the real number.
-- **Anyone who can reach the API can read this data.** There is no sign-in yet.
+- **Everybody who is signed in can read this data**, with any [role](../architecture/security.md#roles).
 
 ### All attempts of a step
 

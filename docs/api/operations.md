@@ -89,5 +89,5 @@ If steps wait although workers have free places, look at these in this order:
 
 ## What it doesn't show
 
-Names of workflows, inputs, outputs, addresses, passwords and error texts. The names of workers are names of containers. There is no sign-in yet, so
-[nobody else may reach the API](../KNOWN_ISSUES.md).
+Names of workflows, inputs, outputs, addresses, passwords and error texts. The names of workers are names of containers. Everybody who is signed in
+can read it.

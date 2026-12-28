@@ -179,6 +179,7 @@ async def create_schedule(
             next_at=next_after(cadence, now, zone),
         )
         session.add(schedule)
+        request.state.target = schedule.id
         await session.flush()
         described = await _describe(session, schedule.id)
     prefix = request.url.path.partition("/workflows/")[0]

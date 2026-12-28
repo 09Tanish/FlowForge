@@ -264,6 +264,7 @@ async def submit_run(
             run = await _find_by_key(session, workflow_id, idempotency_key)
         else:
             created = None
+        request.state.target = run.id if run else None
         described = await describe_run(session, run.id) if run else None
     assert run and described  # noqa: S101 - it was found, or created just now by this or another request
     if created is None:

@@ -133,6 +133,8 @@ async def recover_run(request: Request, response: Response, run_id: UUID) -> Run
             except ExecutionError as error:
                 raise _inconsistent(run_id, error) from error
             run = await _find_run(session, run_id)
+        # What somebody vouched for, because they looked into the other system.
+        request.state.about = {"new_run": str(run.recovered_by_run_id), "confirmed": wanted.confirm}
         described = await describe_run(session, run.recovered_by_run_id)
     if not created:
         response.status_code = 200

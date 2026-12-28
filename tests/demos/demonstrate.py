@@ -22,6 +22,7 @@ ROLES = ("orchestrator", "worker")  # Together, the engine.
 START = {"id": "start", "type": "core.manual_start", "type_version": 1, "name": "Start"}
 ENVIRONMENT = {
     **os.environ,
+    "API_AUTH_ENABLED": "false",  # The demonstrations are about the engine.
     "COMPOSE_PROJECT_NAME": "flowforge-demo",
     "API_PORT": "18100",
     "WEB_PORT": "13000",

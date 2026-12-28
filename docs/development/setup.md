@@ -32,7 +32,14 @@ of the usual start:
 docker compose --profile scheduling up --build
 ```
 
-**If you ran an earlier version**, add `--remove-orphans` once. The service `engine` has become `orchestrator` and `worker`, and Compose doesn't
+**Create the first user** once the containers run. It asks for a password, which has to be replaced at the first
+sign-in:
+
+```bash
+docker compose exec api python -m flowforge_api create-admin maria
+```
+
+**If you ran an earlier version**, copy the new settings from `.env.example` to `.env`, and add `--remove-orphans` once. The service `engine` has become `orchestrator` and `worker`, and Compose doesn't
 remove the old container by itself.
 
 ## Settings
@@ -46,6 +53,7 @@ remove the old container by itself.
 | `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
 | `API_RETRIES_ENABLED` | Accepts workflows in format 2, with retries and a deadline, and continues failed runs. `false`, and [should stay so](../KNOWN_ISSUES.md) until it is released. |
+| `API_AUTH_ENABLED`, `API_AUTH_SECRET`, `API_COOKIE_SECURE`, `API_REQUESTS_PER_MINUTE` | Sign-in and limits. See [security](../architecture/security.md#settings). |
 | `SCHEDULER_POLL_SECONDS` | The longest pause of the scheduler, at most 5 seconds. See [scheduler](../../services/scheduler/README.md). |
 | `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Those of the delivery through Redis are in [Redis delivery](../architecture/redis-delivery.md#settings). `.env.example` lists what Compose passes on. |
 | `ENGINE_DATABASE_POOL_SIZE` | Connections of each worker to PostgreSQL. Outside Docker it is `DATABASE_POOL_SIZE`. PostgreSQL accepts 100 [from all processes together](../architecture/distributed-workers.md#limits-of-everything). |

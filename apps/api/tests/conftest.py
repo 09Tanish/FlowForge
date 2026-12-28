@@ -25,6 +25,7 @@ def settings() -> ApiSettings:
         redis_host="127.0.0.1",
         redis_port=1,
         redis_password=PASSWORD,
+        api_auth_enabled=False,  # test_auth.py is about it.
         dependency_timeout_seconds=0.5,
     )
 

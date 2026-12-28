@@ -59,7 +59,7 @@ def routes_of_the_api() -> dict[str, set[str]]:
     """Of the real API, so that a new route counts here at once. Whether it works doesn't matter."""
     settings = {f"{s}_{n}": "x" for s in ("postgres", "redis") for n in ("host", "password")}
     about = settings | {"postgres_user": "x", "postgres_db": "x"}
-    app = create_app(ApiSettings.model_validate(about))
+    app = create_app(ApiSettings.model_validate(about | {"api_auth_enabled": False}))
     found = {
         path.removeprefix(API_V1_PREFIX): {method.upper() for method in item}
         for path, item in app.openapi()["paths"].items()

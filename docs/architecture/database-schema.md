@@ -1,7 +1,7 @@
 # Database schema
 
-Eleven tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
-to `0008` create it. A test compares every column, constraint and index of the two. The reasons are in
+Fourteen tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
+to `0010` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
@@ -19,6 +19,8 @@ erDiagram
   workflow_versions ||--o{ schedules : "is pinned by"
   schedules ||--o{ schedule_occurrences : "handled"
   runs |o--o| schedule_occurrences : "was created by"
+  users ||--o{ user_sessions : "signed in with"
+  users |o--o{ audit_log : "did"
 
   workflows {
     uuid id PK
@@ -133,6 +135,8 @@ Each fact has one home, so two tables can't disagree about it.
 | In which order did things happen? | `run_events`. The core can derive the state from it, which is how a process [catches up](execution-engine.md#the-cache). If the two ever disagreed, `runs` and `steps` would count. |
 | What did people do about a failure? | `run_reviews`. For people only: nothing is decided from it. |
 | When does a workflow run by itself? | `schedules` |
+| Who may sign in, and in which browsers did they? | `users`, `user_sessions` |
+| Who changed what? | `audit_log` |
 | Which times of a schedule were handled, and with what result? | `schedule_occurrences` |
 | Which workers are there? | `workers`. For people only: nothing is decided from it, apart from [whether another worker knows a type of node](distributed-claiming.md#workers-that-differ). |
 
@@ -288,6 +292,21 @@ When a [schedule](scheduling.md) runs a pinned version, with which input and rul
 | Unique | `run_id` |
 | Written by | Only the scheduler |
 | Kept | As long as the schedule and the run |
+
+### `users`, `user_sessions` and `audit_log`
+
+[Who may sign in, and what they changed](security.md).
+
+| | |
+| --- | --- |
+| Primary keys | `id`, in `audit_log` a number that grows |
+| Foreign keys | `user_id` → `users`, which refuses to delete a user |
+| Unique | `users.name`, in small letters |
+| Checks | `role` is viewer, operator, editor or admin |
+| Written by | Only the API, and its command `create-admin`. `audit_log` in the transaction of the change, so that neither exists without the other. |
+| Kept | For good. The policy for retention has to decide. |
+
+Passwords are saved only with scrypt, and tokens only as SHA-256.
 
 ### `workers`
 

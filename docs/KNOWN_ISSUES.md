@@ -1,7 +1,7 @@
 # Known issues and limitations
 
-- **No sign-in.** Anyone who can reach the ports can use the API. Compose publishes them on `127.0.0.1`
-  only. Don't expose FlowForge to a network before Phase 5.
+- **Not ready for several people.** Everybody has to [sign in](architecture/security.md), but there is no approved policy for retention, sensitive data
+  and credentials yet, and no HTTPS. Compose publishes all ports on `127.0.0.1` only. Leave it so.
 - **Workflows are created and started through the API only.** The interface shows them. All it can do is [review a failed run](api/failures.md#reviews), and continue it once the switch is open.
 - **One run executes at most about 120 steps per second**, however many workers there are, because its steps wait for each other while they are
   saved. Many runs together get faster with more workers. See the [measurements](benchmarks/phase-2b.md).

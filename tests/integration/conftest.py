@@ -44,6 +44,8 @@ ENVIRONMENT = {
     "REDIS_HOST": "127.0.0.1",
     "REDIS_PORT": str(16380 + SLOT),
     "REDIS_PASSWORD": PASSWORD,
+    # Only test_sign_in.py signs in. The other tests are about something else.
+    "API_AUTH_ENABLED": "false",
 }
 
 
