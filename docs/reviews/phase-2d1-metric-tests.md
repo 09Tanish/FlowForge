@@ -6,6 +6,8 @@ Date: 2026-12-27. Which test proves each of the 72 metrics of the [catalogue](..
 > passed. `test_metrics_catalogue.py`: 5 passed, three times in a row. Unit tests of the shared package: 259 passed. PASS means that every test in the row was run and passed. It doesn't mean
 > that a value is exact where the table says *plausible* and names no other test.
 
+> **Again on 2026-12-28**, with the finished code from a fresh checkout: all of them PASS, in the complete run of 674 integration and 1,116 unit tests.
+
 > **Limit on independence.** The tests of this page were written from the catalogue, before the code that they test was finished. Only the middleware of the API
 > was read before, to count its series. But the same AI wrote both, and no other person has reviewed them.
 

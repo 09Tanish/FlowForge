@@ -120,6 +120,9 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
   not for groups of workers that differ for good. See [decision 0010](decisions/0010-distributed-workers.md#alternatives).
 - **The limit of connections isn't checked.** Whoever starts more workers than PostgreSQL has connections for sees `TooManyConnectionsError` in the log. A
   shared pool in front of PostgreSQL would need a direct connection for the leadership.
+- **A request can fail with 503 in the few milliseconds after PostgreSQL has ended its connection**, such as at a restart, although a new connection would work. The driver has the message then but not yet the end, so
+  `_check_connection` still calls the connection open. 66 of 300 requests in a test made for it, already in the release before 2D.1: [report](reviews/phase-2d1-acceptance-report.md#one-failure-and-its-reason). Nothing is lost, and the next request works.
+  Found in 2D.1, proposed for 2D.4.
 - **How a worker ended is almost never seen in the metrics.** `flowforge_worker_ends_total` for `stopped` and `stuck` is counted by the worker itself, whose port closes a moment later. No alert may rely
   on it. A new `process_start_time_seconds` shows a restart, and the log and the registry say why. Found in 2D.1.
 - **`flowforge_dependency_up{dependency="postgres"}` can be 0 for a moment without an outage**, if a transaction reaches its time limit during a statement, such as one that waits for a long lock. Waiting for a full pool alone doesn't count. Alerts have to wait a few minutes. Found in 2D.1.
