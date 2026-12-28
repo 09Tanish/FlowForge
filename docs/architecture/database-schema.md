@@ -1,7 +1,7 @@
 # Database schema
 
-Nine tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
-to `0007` create it. A test compares every column, constraint and index of the two. The reasons are in
+Eleven tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
+to `0008` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
@@ -16,6 +16,9 @@ erDiagram
   runs ||--|{ run_events : "recorded"
   steps |o--o{ run_events : "is named in"
   runs ||--o| run_reviews : "was looked at in"
+  workflow_versions ||--o{ schedules : "is pinned by"
+  schedules ||--o{ schedule_occurrences : "handled"
+  runs |o--o| schedule_occurrences : "was created by"
 
   workflows {
     uuid id PK
@@ -129,6 +132,8 @@ Each fact has one home, so two tables can't disagree about it.
 | When did an attempt begin and end, and how? | `step_attempts` |
 | In which order did things happen? | `run_events`. The core can derive the state from it, which is how a process [catches up](execution-engine.md#the-cache). If the two ever disagreed, `runs` and `steps` would count. |
 | What did people do about a failure? | `run_reviews`. For people only: nothing is decided from it. |
+| When does a workflow run by itself? | `schedules` |
+| Which times of a schedule were handled, and with what result? | `schedule_occurrences` |
 | Which workers are there? | `workers`. For people only: nothing is decided from it, apart from [whether another worker knows a type of node](distributed-claiming.md#workers-that-differ). |
 
 `workflows.name` and `workflow_versions.name` are generated columns: PostgreSQL copies them from the documents, so
@@ -260,6 +265,30 @@ What people did about a [failed run](../api/failures.md#reviews). **No row means
 
 That the run has failed is checked by the API, not by the table.
 
+### `schedules`
+
+When a [schedule](scheduling.md) runs a pinned version, with which input and rules.
+
+| | |
+| --- | --- |
+| Primary key | `id` |
+| Foreign key | `(workflow_id, workflow_version)` → `workflow_versions`, deletion refused |
+| Checks | Exactly one of `cron` and `interval_seconds`, which is at least 60. `missed`, `overlap` and `paused_reason` are known values. `enabled` exactly without a `paused_reason`, and with a `next_at`. A deleted one isn't enabled. |
+| Indexes | `due`: `next_at` of enabled schedules. `(created_at, id)` and `(workflow_id, created_at, id)` for the lists. |
+| Written by | The API, and the scheduler, which locks the row first |
+| Kept | For good. Deleting only sets `deleted_at`. |
+
+### `schedule_occurrences`
+
+| | |
+| --- | --- |
+| Primary key | `(schedule_id, due_at)`, so each time is handled once |
+| Foreign keys | `schedule_id` → `schedules`, `run_id` → `runs`, both deleted with them |
+| Checks | `outcome` is known. `run_id` exactly for `run_created`. `reason` exactly for `refused`. `missed` isn't negative. |
+| Unique | `run_id` |
+| Written by | Only the scheduler |
+| Kept | As long as the schedule and the run |
+
 ### `workers`
 
 The [registry](worker-registry.md) of the worker processes.
@@ -293,6 +322,7 @@ The [registry](worker-registry.md) of the worker processes.
 | `0005` | [Retries and deadlines](retry-scheduling.md#database): new columns, values and indexes. No existing row changes its contents. **Its downgrade refuses if anything of format 2 exists**, says what, and changes nothing. Otherwise it only loses the final reasons. |
 | `0006` | `run_reviews`, three indexes and statistics for the [list of failures](../api/failures.md). No existing table gets a column. **Its downgrade refuses if there are reviews**, says how many, and changes nothing. |
 | `0007` | [Recovery runs](recovery-lineage.md#migration-0007): links, the state `reused`, triggers. No existing row changes. **Its downgrade refuses if there are recovery runs**, says how many, and changes nothing. |
+| `0008` | [Schedules](scheduling.md) and their occurrences. **Its downgrade refuses while there is a schedule.** |
 
 Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
 wait for each other. An upgrade from `0001` keeps other tables and data.

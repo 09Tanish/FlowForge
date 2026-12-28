@@ -25,6 +25,13 @@ docker compose up --build --scale worker=4
 
 What they are doing is at http://localhost:8000/api/v1/operations. See the [operations API](../api/operations.md).
 
+[Schedules](../api/schedules.md) create runs only while the [scheduler](../architecture/scheduling.md) runs. It isn't part
+of the usual start:
+
+```bash
+docker compose --profile scheduling up --build
+```
+
 **If you ran an earlier version**, add `--remove-orphans` once. The service `engine` has become `orchestrator` and `worker`, and Compose doesn't
 remove the old container by itself.
 
@@ -39,6 +46,7 @@ remove the old container by itself.
 | `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
 | `API_RETRIES_ENABLED` | Accepts workflows in format 2, with retries and a deadline, and continues failed runs. `false`, and [should stay so](../KNOWN_ISSUES.md) until it is released. |
+| `SCHEDULER_POLL_SECONDS` | The longest pause of the scheduler, at most 5 seconds. See [scheduler](../../services/scheduler/README.md). |
 | `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Those of the delivery through Redis are in [Redis delivery](../architecture/redis-delivery.md#settings). `.env.example` lists what Compose passes on. |
 | `ENGINE_DATABASE_POOL_SIZE` | Connections of each worker to PostgreSQL. Outside Docker it is `DATABASE_POOL_SIZE`. PostgreSQL accepts 100 [from all processes together](../architecture/distributed-workers.md#limits-of-everything). |
 | `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, each command to Redis as a whole, each readiness check and closing a connection. Default 2. |
@@ -91,6 +99,12 @@ ENGINE_ROLE=orchestrator uv run --env-file .env python -m flowforge_engine
 
 ```bash
 ENGINE_ROLE=worker ENGINE_WORKER_NAME=first uv run --env-file .env python -m flowforge_engine
+```
+
+Scheduler, only for [schedules](../api/schedules.md):
+
+```bash
+uv run --env-file .env python -m flowforge_scheduler
 ```
 
 Web, from `apps/web`:
