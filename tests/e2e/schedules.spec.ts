@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { expect, test } from "./session";
 import { API } from "./workflows";
 
 /** These need the scheduler: docker compose --profile scheduling up --build --wait */
