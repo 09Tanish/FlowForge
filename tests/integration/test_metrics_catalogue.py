@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import pytest
-from engines import Parts, Runs, fan_out, node, workflow
+from engines import Parts, Runs, chain, node, workflow
 from helpers import key, published
 from httpx import ASGITransport, AsyncClient
 from measured import measured as measured_here
@@ -859,9 +859,9 @@ async def test_a_message_that_waits_for_the_worker_is_seen(
     settings = engine_settings.model_copy(update={"engine_concurrency": 2})
     with measured_here() as numbers:
         parts = Parts(runs.database, settings)
-        await runs.submit(fan_out(2))
-        await parts.orchestrator.start_next_run()
-        await parts.complete("start")
+        for _ in range(2):  # Two runs, because steps of the same one are claimed together.
+            await runs.submit(chain(1))
+            await parts.orchestrator.start_next_run()
         while await parts.dispatcher.work():
             pass
         seen: list[dict[Labels, float]] = []

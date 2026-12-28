@@ -96,10 +96,10 @@ sequenceDiagram
 | **Send to Redis** | **No transaction is open** | |
 | Save the time of sending | Those steps, without waiting: `SKIP LOCKED` | `dispatched_at`, if the attempt is still the same |
 | Forget the times after Redis lost everything | All ready steps, without waiting | `dispatched_at` is emptied |
-| [Claim](task-claiming.md) | Run | `claimed_at`, the step as running, the attempt with its lease, the event |
+| [Claim](task-claiming.md), also [several steps](task-claiming.md#several-steps-of-one-run) of one run | Run | `claimed_at`, the steps as running, for each its attempt with its lease and its event |
 | Load inputs | – | Nothing |
 | **Execute the node** | **No transaction is open** | |
-| Save a result | Run | Outputs, end of the attempt, all steps it decides, the end of the run if it was the last, the event |
+| Save a result, also [several](#several-results-in-one-transaction) of one run | Run | Outputs, end of the attempt, all steps it decides, the end of the run if it was the last, the event |
 | Save a failure | Run | End of the attempt with its code. Either the step as waiting, with its time and its count, or as failed with the final reason and everything that follows. `parked`, the event |
 | [Wake](retry-scheduling.md#making-steps-ready) due steps | Up to 100 runs, without waiting: `SKIP LOCKED` | Steps as ready, `parked` off, one event for each step |
 | End a run at its [deadline](retry-scheduling.md#deadlines) | Run | The run as failed with its code, all unfinished steps and open attempts as cancelled, the event |
@@ -133,7 +133,20 @@ first, and events lock only the run, before its steps and attempts. Renewing a l
 else. The dispatcher locks steps without their run, but never waits for a lock. Nothing that locks a run or a step also locks a row in `workers`. No two of
 them can wait for each other.
 
-### When a run is always in use
+### Several results in one transaction
+
+While a result waits for the lock on its run, other results of the same run and worker join it (`Worker.record`). When the lock is there, the
+group is closed and saved, one event after another in the order in which they came. Nobody waits for others: a group only forms while the lock is taken anyway.
+
+| What goes wrong | What happens |
+| --- | --- |
+| One result can't be saved | The transaction ends without effect. Then each is saved alone, and only the bad one fails. |
+| One result is out of date | The core ignores it, and the others count |
+| PostgreSQL is away | Each tries again by itself, as long as its lease lasts |
+| The step of one result is cancelled | The others are saved |
+| The worker dies before the commit | All of the group are lost and come again. Those are at most the 4 steps that the worker had anyway. |
+
+## When a run is always in use
 
 Whoever needs a busy run has to **queue** for it. `SKIP LOCKED` never joins the queue, so in a busy run it may find nothing for as long as the run is
 busy. That was [F-24](../reviews/f24-lock-starvation.md). These rules follow from it, also for due retries and deadlines:
