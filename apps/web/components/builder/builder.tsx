@@ -2,6 +2,7 @@
 
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import {
+  CalendarClock,
   CircleCheck,
   History as HistoryIcon,
   PanelRight,
@@ -353,6 +354,10 @@ function Editor({ initial, types }: { initial: Workflow; types: NodeType[] }) {
             <HistoryIcon aria-hidden className="size-4" />
             Versions
           </button>
+          <Link href={`/schedules?workflow_id=${saved.id}`} className={BUTTON}>
+            <CalendarClock aria-hidden className="size-4" />
+            Schedules
+          </Link>
           <button type="button" className={BUTTON} disabled={cannot} onClick={() => void check()}>
             <CircleCheck aria-hidden className="size-4" />
             Check

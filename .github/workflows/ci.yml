@@ -222,11 +222,13 @@ jobs:
       - name: Start the stack the documented way
         run: |
           cp .env.example .env
-          docker compose up --build --wait
+          docker compose --profile scheduling up --build --wait
       - name: Install Playwright
         working-directory: tests/e2e
         run: |
           npm ci
+          npm run lint
+          npm run format:check
           npm run typecheck
           npx playwright install --with-deps chromium
       - name: End-to-end tests
@@ -239,7 +241,7 @@ jobs:
           E2E_RECOVERY=1 npm test
       - name: Show container logs
         if: failure()
-        run: docker compose logs --no-color
+        run: docker compose --profile scheduling logs --no-color
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

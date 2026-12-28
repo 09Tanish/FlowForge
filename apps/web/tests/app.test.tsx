@@ -39,6 +39,7 @@ describe("shell", () => {
       ["Dashboard", "/"],
       ["Workflows", "/workflows"],
       ["Executions", "/executions"],
+      ["Schedules", "/schedules"],
       ["Failures", "/failures"],
       ["Settings", "/settings"],
     ]);

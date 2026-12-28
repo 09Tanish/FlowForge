@@ -2,6 +2,7 @@
 
 import {
   Anvil,
+  CalendarClock,
   LayoutDashboard,
   ListChecks,
   Menu,
@@ -23,6 +24,7 @@ const ROUTES = [
   { href: "/", label: "Dashboard", Icon: LayoutDashboard },
   { href: "/workflows", label: "Workflows", Icon: Workflow },
   { href: "/executions", label: "Executions", Icon: ListChecks },
+  { href: "/schedules", label: "Schedules", Icon: CalendarClock },
   { href: "/failures", label: "Failures", Icon: TriangleAlert },
   { href: "/settings", label: "Settings", Icon: Settings },
 ];

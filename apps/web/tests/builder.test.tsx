@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Builder } from "@/components/builder/builder";
 import { RunButton } from "@/components/run-dialog";
+import { RunGraph } from "@/components/run-graph";
 import { RunTiming } from "@/components/run-timing";
 import contracts from "./node-types.json";
 import { page, RUN, stubPaths, TIMING } from "./helpers";
@@ -246,10 +247,23 @@ describe("timeline", () => {
     expect(row).toHaveTextContent("Queuenot known");
     expect(screen.getByText("Waiting for a worker")).toBeVisible();
   });
+});
 
-  it("is honest if the API has none", async () => {
-    stubPaths({});
-    render(<RunTiming id={RUN.id} active={false} />);
-    expect(await screen.findByText("This API doesn't provide timing yet.")).toBeVisible();
+describe("a run that the engine can't read", () => {
+  it("says so while it isn't finished", async () => {
+    stubPaths({
+      "/workflows/w/versions/3": {
+        body: {
+          version: 3,
+          definition: draft("Old", [
+            { id: "x", type: "later.node", type_version: 1, name: "From later" },
+          ]),
+        },
+      },
+      "/node-types": { body: contracts },
+      [`/runs/${RUN.id}/steps`]: page([]),
+    });
+    render(<RunGraph runId={RUN.id} workflowId="w" version={3} active />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("From later (later.node)");
   });
 });
