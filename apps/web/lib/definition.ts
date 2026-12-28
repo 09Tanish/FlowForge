@@ -210,9 +210,15 @@ export const move = (doc: Definition, positions: Map<string, Position>): Definit
   }),
 });
 
+/** The grid cells that a node at a position covers, at least in part. */
+function cells({ x, y }: Position): string[] {
+  const around = (value: number) => [...new Set([Math.floor(value), Math.ceil(value)])];
+  return around(x / COLUMN).flatMap((column) => around(y / ROW).map((row) => `${column} ${row}`));
+}
+
 /**
- * Gives every node without a position one: a column for each step of the longest path to it, below
- * what is placed already. O(V + E).
+ * Gives every node without a position one: a column for each step of the longest path to it, and
+ * the first row in which it covers no node that is placed already. O(V + E).
  */
 export function layout(doc: Definition): Definition {
   const missing = doc.nodes.filter((node) => !positionOf(node));
@@ -235,17 +241,20 @@ export function layout(doc: Definition): Definition {
       if (left === 0) open.push(target);
     }
   }
-  const top = doc.nodes.reduce((y, node) => {
-    const placed = positionOf(node);
-    return placed ? Math.max(y, placed.y + ROW) : y;
-  }, 0);
+  const taken = new Set(
+    doc.nodes.flatMap((node) => {
+      const placed = positionOf(node);
+      return placed ? cells(placed) : [];
+    }),
+  );
   const rows = new Map<number, number>();
   const positions = new Map<string, Position>();
   for (const node of missing) {
     const column = depth.get(node.id) ?? 0;
-    const row = rows.get(column) ?? 0;
+    let row = rows.get(column) ?? 0;
+    while (taken.has(`${column} ${row}`)) row += 1;
     rows.set(column, row + 1);
-    positions.set(node.id, { x: column * COLUMN, y: top + row * ROW });
+    positions.set(node.id, { x: column * COLUMN, y: row * ROW });
   }
   return move(doc, positions);
 }

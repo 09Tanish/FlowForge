@@ -228,7 +228,7 @@ function TextValue({
   return (
     <textarea
       {...common}
-      className={`${common.className} min-h-24 font-mono text-xs`}
+      className={`${common.className} min-h-16 font-mono text-xs`}
       spellCheck={false}
       placeholder='A JSON value, such as 1000, "text" or {"a": 1}'
       value={shown}

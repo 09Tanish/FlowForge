@@ -150,24 +150,32 @@ function Editor({ initial, types }: { initial: Workflow; types: NodeType[] }) {
   };
   const add = (type: NodeType, at?: { clientX: number; clientY: number }) => {
     const box = area.current?.getBoundingClientRect();
-    const point = at ?? {
-      clientX: (box?.left ?? 0) + (box?.width ?? 0) / 2,
-      clientY: (box?.top ?? 0) + (box?.height ?? 0) / 2,
-    };
-    const flowPoint = flow.screenToFlowPosition({ x: point.clientX, y: point.clientY });
-    const position = {
-      x: Math.round((flowPoint.x - (at ? 0 : 104)) / 20) * 20,
-      y: Math.round((flowPoint.y - (at ? 0 : 40)) / 20) * 20,
-    };
+    const centre = flow.screenToFlowPosition({
+      x: (box?.left ?? 0) + (box?.width ?? 0) / 2,
+      y: (box?.top ?? 0) + (box?.height ?? 0) / 2,
+    });
+    // Without a pointer: to the right of the selected node, or of the last one added.
+    const chosen = doc.nodes.find((node) => node.id === selection.nodes.at(-1));
+    const after = chosen ?? doc.nodes.at(-1);
+    const previous = after && model.positionOf(after);
+    const wanted = at
+      ? flow.screenToFlowPosition({ x: at.clientX, y: at.clientY })
+      : previous
+        ? { x: previous.x + model.COLUMN, y: previous.y }
+        : { x: centre.x - 104, y: centre.y - 40 };
+    const position = { x: Math.round(wanted.x / 20) * 20, y: Math.round(wanted.y / 20) * 20 };
     // Not on top of another node.
     const taken = () =>
       doc.nodes.some((node) => {
         const other = model.positionOf(node);
         return (
-          other && Math.abs(other.x - position.x) < 220 && Math.abs(other.y - position.y) < 100
+          other && Math.abs(other.x - position.x) < 240 && Math.abs(other.y - position.y) < 140
         );
       });
     while (!at && taken()) position.y += model.ROW;
+    if (!at && previous) {
+      void flow.setCenter(position.x + 104, position.y + 40, { zoom: flow.getZoom() });
+    }
     const added = model.addNode(doc, type, position);
     change(added.doc);
     select({ nodes: [added.id], edges: [] });
@@ -663,7 +671,7 @@ function Sheet({
         type="button"
         onClick={close}
         aria-label={`Close ${name.toLowerCase()}`}
-        className={`${BUTTON} float-right px-2 lg:hidden`}
+        className={`${BUTTON} absolute top-3 right-3 px-2 lg:hidden`}
       >
         <X aria-hidden className="size-4" />
       </button>

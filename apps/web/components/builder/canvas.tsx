@@ -49,7 +49,7 @@ function Card({ data, selected }: NodeProps<StepNode>) {
   const failed = data.state === "failed" || data.errors > 0;
   return (
     <div
-      className={`bg-surface w-52 rounded-lg border-2 text-left ${
+      className={`bg-surface w-56 rounded-lg border-2 text-left ${
         failed ? "border-bad" : selected ? "border-accent" : "border-line"
       } ${data.known ? "" : "border-dashed"} ${data.state === "skipped" ? "opacity-70" : ""} ${
         selected ? "shadow-lg" : ""
@@ -70,7 +70,7 @@ function Card({ data, selected }: NodeProps<StepNode>) {
           </p>
         )}
       </div>
-      <div className="border-line text-muted flex justify-between gap-2 border-t py-1 font-mono text-[10px]">
+      <div className="border-line text-muted flex justify-between gap-2 border-t py-1 font-mono text-[10px] whitespace-nowrap">
         {(["inputs", "outputs"] as const).map((side) => (
           <ul key={side} className={side === "outputs" ? "ml-auto text-right" : ""}>
             {data[side].map((port) => (
@@ -79,7 +79,7 @@ function Card({ data, selected }: NodeProps<StepNode>) {
                   type={side === "inputs" ? "target" : "source"}
                   position={side === "inputs" ? Side.Left : Side.Right}
                   id={port.name}
-                  aria-label={`${side === "inputs" ? "Input" : "Output"} ${port.name} of ${data.name}`}
+                  aria-label={`${data.name}: ${port.name} ${side === "inputs" ? "input" : "output"} port`}
                 />
                 {port.name}
                 {port.type && ` · ${port.type}`}
@@ -187,7 +187,7 @@ export function Canvas(props: Props) {
         selected: chosen.has(edge.id),
         label: marked ? "⚠ problem" : undefined,
         className: marked ? "marked" : undefined,
-        ariaLabel: `Connection from ${source}, ${sourcePort}, to ${target}, ${targetPort}`,
+        ariaLabel: `Connection: ${source} (${sourcePort}) to ${target} (${targetPort})`,
       };
     });
   }, [doc, selection, edgeMarks]);
@@ -293,7 +293,8 @@ export function Canvas(props: Props) {
         snapToGrid
         snapGrid={[20, 20]}
         fitView
-        fitViewOptions={{ maxZoom: 1, padding: 0.15 }}
+        // Never so small that the names can't be read. The rest is reached by moving the graph.
+        fitViewOptions={{ minZoom: 0.65, maxZoom: 1, padding: 0.1 }}
         minZoom={0.05}
         // Large workflows stay usable, because only what can be seen is drawn.
         onlyRenderVisibleElements={doc.nodes.length > 100}
@@ -305,6 +306,7 @@ export function Canvas(props: Props) {
           zoomable
           ariaLabel="Overview of the workflow"
           className="max-sm:hidden!"
+          style={{ width: 130, height: 90 }}
         />
         {props.children}
       </ReactFlow>

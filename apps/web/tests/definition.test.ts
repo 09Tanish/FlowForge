@@ -129,7 +129,7 @@ describe("round trip", () => {
 });
 
 describe("editing", () => {
-  it("lays out by the longest path, below what is placed already", () => {
+  it("lays out by the longest path, and not on what is placed already", () => {
     const placed = model.layout(
       doc(
         [
@@ -143,7 +143,8 @@ describe("editing", () => {
     );
     const [end, begin, middle, fixed] = placed.nodes.map(model.positionOf);
     expect([begin!.x, middle!.x, end!.x]).toEqual([0, model.COLUMN, 2 * model.COLUMN]);
-    expect(begin!.y).toBe(100 + model.ROW);
+    // Below the placed node where it is in the way, and at the top where nothing is.
+    expect([begin!.y, middle!.y, end!.y]).toEqual([2 * model.ROW, 2 * model.ROW, 0]);
     expect(fixed).toEqual({ x: 5, y: 100 });
   });
 
