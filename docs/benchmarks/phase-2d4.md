@@ -35,7 +35,15 @@ Each scenario has disposable containers, real processes and a load of small runs
 | R19 | Somebody locks one run for 9 s, again and again | **FAIL** | [Below](#r19-somebody-locks-one-run) |
 | R20 | A chain of recovery runs is interrupted | **PASS** in the integration tests | `test_a_failure_while_creating_leaves_no_trace`, `test_a_worker_crashes_during_a_recovery_run` |
 
-**NOT RUN:** the variants of 10 minutes for R4, R5 and R14. The commands are `--outage 600` with the scenario.
+### With 10 minutes
+
+`uv run python tests/reliability/scenarios.py R4 --outage 600`, and the same for R5 and R14. All three ran at the same time on one machine, with the code after 2D.3.
+
+| | Scenario | Result | Repaired, and what was measured |
+| --- | --- | --- | --- |
+| R4 | PostgreSQL away for 10 minutes | **PASS** | Next step 12.9 s after it was back, backlog gone after 13.0 s. No attempt lost, 47 lines in the log. |
+| R5 | Redis away for 10 minutes | **PASS** | Next step after 0.07 s, backlog gone after 7.4 s. No attempt lost. |
+| R14 | A worker is killed every few seconds, for 10 minutes | **PASS** | 137.7 steps per second, undisturbed 140.3. 87 crashes, 104 lost attempts, all repeated. |
 
 ## Failures
 

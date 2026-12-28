@@ -5,7 +5,6 @@ What is required and not verified yet. A line is removed only when its evidence 
 | | Requirement | Source | Status |
 | --- | --- | --- | --- |
 | 2D.3 | Design for a locked run (O-6) is written, and is built only if the owner agrees | [Proposal 0015](decisions/0015-locked-runs.md) | BLOCKED |
-| 2D.4 | R4, R5 and R14 with 10 minutes | [Commands](benchmarks/phase-2d4.md#results) | PENDING |
 | 2D.5 | Endurance of 30 minutes, 2 hours and 8 hours | [Criteria](architecture/reliability-testing.md) | PENDING |
 | 4 | Real services with real credentials | [Connectors](architecture/connectors.md) | BLOCKED: needs accounts |
 | 5 | Deleting old data | [Proposal 0018](decisions/0018-retention.md) | BLOCKED |
