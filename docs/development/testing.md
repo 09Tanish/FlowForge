@@ -141,16 +141,24 @@ npm test
 
 ## End-to-end
 
-From the root:
+From the root. The tests of schedules need the scheduler:
 
 ```bash
-docker compose up --build --wait
+docker compose --profile scheduling up --build --wait
 ```
 
 Then from `tests/e2e`:
 
 ```bash
 npm ci
+```
+
+```bash
+npm run lint
+```
+
+```bash
+npm run format:check
 ```
 
 ```bash

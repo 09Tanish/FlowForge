@@ -60,9 +60,6 @@ function TimingPage({ id, active, pages }: Props) {
     useCallback(() => getTiming(id, cursor), [id, cursor]),
     active ? soon : never,
   );
-  if (!polled.data && polled.error?.status === 404) {
-    return <p className="text-muted text-sm">This API doesn&apos;t provide timing yet.</p>;
-  }
   return (
     <LoadState polled={polled} what="The timeline">
       {(timing) => (

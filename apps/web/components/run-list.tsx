@@ -10,7 +10,7 @@ import { LoadState } from "@/components/load-state";
 import { Pager, usePages } from "@/components/pager";
 import { describeCounts, RunStateLabel } from "@/components/run-state";
 import { Cell, Table } from "@/components/table";
-import { getRuns, getWorkflows, type Page, type Run, type WorkflowItem } from "@/lib/api";
+import { getAllWorkflows, getRuns, type Page, type Run } from "@/lib/api";
 import { formatDate, formatDuration } from "@/lib/format";
 import { usePolling } from "@/lib/polling";
 
@@ -18,18 +18,6 @@ const isActive = (run: Run) => run.state === "pending" || run.state === "running
 /** Often while something happens, and rarely otherwise. */
 const soonIfActive = (page: Page<Run>) => (page.items.some(isActive) ? 3_000 : 15_000);
 
-const loadWorkflows = async () => {
-  const all: WorkflowItem[] = [];
-  let cursor: string | null = null;
-  // shortcut: the first 200 workflows can be chosen. Search when somebody has more.
-  for (let page = 0; page < 10; page += 1) {
-    const found: Page<WorkflowItem> = await getWorkflows(cursor);
-    all.push(...found.items);
-    cursor = found.next_cursor;
-    if (!cursor) break;
-  }
-  return all;
-};
 const never = () => null;
 const STATES = ["pending", "running", "succeeded", "failed", "cancelled"] as const;
 
@@ -47,7 +35,7 @@ export function RunList() {
     else next.delete(name);
     window.history.replaceState(null, "", `/executions${next.size ? `?${next}` : ""}`);
   };
-  const workflows = usePolling(loadWorkflows, never);
+  const workflows = usePolling(getAllWorkflows, never);
   return (
     <>
       <search aria-label="Filters" className="flex flex-wrap items-end gap-4">

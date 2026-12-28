@@ -7,7 +7,7 @@ import { LoadState } from "@/components/load-state";
 import { RunStateLabel } from "@/components/run-state";
 import { StepRow } from "@/components/step-row";
 import { getSteps, type Page, type Step } from "@/lib/api";
-import { layout } from "@/lib/definition";
+import { layout, typeOf } from "@/lib/definition";
 import { plural } from "@/lib/format";
 import { usePolling } from "@/lib/polling";
 import { getNodeTypes, getVersion } from "@/lib/workflows";
@@ -50,6 +50,10 @@ export function RunGraph({ runId, workflowId, version, active }: Props) {
     () => new Map(steps.data?.map((step) => [step.node_id, step.state])),
     [steps.data],
   );
+  // The engine of this release sets such a run aside, and only its log says so.
+  const unreadable = (definition.data?.doc.nodes ?? [])
+    .filter((node) => !typeOf(definition.data!.types, node))
+    .map((node) => `${node.name} (${node.type})`);
   const failed = steps.data?.filter((step) => step.state === "failed") ?? [];
   const chosen = steps.data?.find((step) => step.node_id === selection.nodes.at(-1));
   return (
@@ -60,6 +64,14 @@ export function RunGraph({ runId, workflowId, version, active }: Props) {
           Version {version} as it was executed. Select a node to see its data.
         </p>
       </div>
+      {active && unreadable.length > 0 && (
+        <p role="alert" className="border-bad border-l-2 pl-3 text-sm">
+          This release doesn&apos;t know the type of {plural(unreadable.length, "node")}:{" "}
+          {unreadable.slice(0, MAX_FAILED_SHOWN).join(", ")}. The engine can&apos;t continue such a
+          run by itself. It stays unfinished until it is cancelled or a release that knows the type
+          runs it.
+        </p>
+      )}
       <LoadState polled={definition} what="The graph">
         {({ doc, types }) => (
           <LoadState polled={steps} what="The state of the steps">

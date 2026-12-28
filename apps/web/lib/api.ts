@@ -33,6 +33,8 @@ export class ApiError extends Error {
     readonly code?: string,
     /** What is wrong with a workflow, if the API said so. */
     readonly issues?: Issue[],
+    /** Which fields of a request were refused, such as "body.cron: ...". */
+    readonly fields?: string[],
   ) {
     super(message);
     this.name = "ApiError";
@@ -67,6 +69,7 @@ export async function request<T>(
       response.headers.get("X-Request-ID") ?? undefined,
       isRefusal(body) ? body.error.code : undefined,
       isRefused(body) ? body.error.issues : undefined,
+      hasFields(body) ? body.error.fields : undefined,
     );
   }
   return body;
@@ -110,6 +113,9 @@ export const isIssue = shape<Issue>({
 });
 const isRefused = shape<{ error: { issues: Issue[] } }>({
   error: shape({ issues: listOf(isIssue) }),
+});
+const hasFields = shape<{ error: { fields: string[] } }>({
+  error: shape({ fields: listOf(isString) }),
 });
 const isCheck = oneOf<CheckStatus>("ok", "unavailable");
 const isHealth = shape<Health>({ status: oneOf("ok"), version: isString });
@@ -354,6 +360,19 @@ const failurePath = (id: string) => `/failures/${encodeURIComponent(id)}`;
 
 export const getWorkflows = (cursor: string | null) =>
   request(`${page("/workflows", 20, cursor)}&include_archived=true`, pageOf(isWorkflow));
+/** For choices and names. */
+export const getAllWorkflows = async () => {
+  const all: WorkflowItem[] = [];
+  let cursor: string | null = null;
+  // shortcut: the first 200 workflows. Search when somebody has more.
+  for (let number = 0; number < 10; number += 1) {
+    const found: Page<WorkflowItem> = await getWorkflows(cursor);
+    all.push(...found.items);
+    cursor = found.next_cursor;
+    if (!cursor) break;
+  }
+  return all;
+};
 /** The filter is a query, such as "workflow_id=…&state=failed". */
 export const getRuns = (cursor: string | null, filter = "") =>
   request(`${page("/runs", 20, cursor)}${filter && `&${filter}`}`, pageOf(shape<Run>(RUN)));
