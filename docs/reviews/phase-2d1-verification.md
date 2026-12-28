@@ -55,7 +55,7 @@ deadlock.** M-5, M-6 and M-11 are corrected, and so is the code of M-13. New, al
 | | Finding | Status |
 | --- | --- | --- |
 | **C-1** | The queue of cancelled runs whose steps still have to be counted has no limit, and the end of the process loses all of it. | Documented in [metrics](../architecture/metrics.md#what-to-know-about-the-numbers) |
-| **C-2** | This counting can still open a connection to PostgreSQL after the pool was closed. | Accepted: the process ends within a second, and its connection with it |
+| **C-2** | This counting can still open a connection to PostgreSQL after the pool was closed. | Accepted at first, because the connection ends with the process. Then the older tests found it, with metrics forced on: 7 times a connection was left at the end. Corrected: the counting ends before the pool closes. Test: `test_counting_opens_no_connection_after_the_end`. |
 | **C-3** | After the correction of M-6, a rare query that always fails was asked every 15 seconds and not every 5 minutes. With very many failed runs that is up to a second of work each time. | Corrected: every 60 seconds. Test: `test_what_is_rare_stays_rare_when_it_fails`. |
 | **C-4** | "An answer always has all of them" wasn't quite true: one number may be on its way at that moment. | Corrected in the document |
 | **C-5** | A wrong label is logged when the numbers are entered, so the log doesn't show the caller any more. It still names the metric. | Accepted |

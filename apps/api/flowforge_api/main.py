@@ -19,6 +19,7 @@ from flowforge_shared.config import load_settings
 from flowforge_shared.database import create_engine
 from flowforge_shared.logging import configure_logging
 from flowforge_shared.redis import create_redis
+from flowforge_shared.runs import close_database
 
 API_V1_PREFIX = "/api/v1"
 
@@ -49,7 +50,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             limit = settings.dependency_timeout_seconds
             await asyncio.gather(
                 _close("redis", app.state.redis.aclose(), limit),
-                _close("postgres", app.state.engine.dispose(), limit),
+                _close("postgres", close_database(app.state.engine), limit),
             )
             logger.info("API stopped")
 

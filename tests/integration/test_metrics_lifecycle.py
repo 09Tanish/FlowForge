@@ -12,10 +12,12 @@ from measured import measured
 from nodes import Outside, call
 from sqlalchemy import text
 
-from flowforge_core.planning import StepLost
+from flowforge_core.planning import Decision, Execution, StepLost
+from flowforge_core.states import RunState
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.handlers import BUILTIN_HANDLERS
 from flowforge_shared import runs as storage
+from flowforge_shared.database import create_engine
 from flowforge_shared.metric_catalogue import NODE_TYPES
 from flowforge_shared.runs import lock_run, save_event
 
@@ -274,6 +276,24 @@ async def test_very_many_cancellations_leave_the_connections_to_others(
         assert most == 1
         assert sum(numbers["steps_finished_total"].values()) == 24
         assert not [labels for labels in numbers["steps_finished_total"] if labels[0] == "other"]
+
+
+async def test_counting_opens_no_connection_after_the_end(
+    runs: Runs, engine_settings: EngineSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process stops while it counts one run, and another one waits for it."""
+    monkeypatch.setattr(storage, "_CANCELLED_TYPES", text("SELECT 'other', 0, 0 FROM pg_sleep(1)"))
+    connected = "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'ending'"
+    engine = create_engine(engine_settings, "ending")
+    nothing = Decision(Execution(RunState.CANCELLED, {}))
+    with measured():
+        for _ in range(2):
+            storage._count_cancelled_later(engine, uuid4(), nothing)
+        await asyncio.sleep(0.3)
+        assert await runs.rows(connected) == [(1,)]
+        await storage.close_database(engine)
+        await asyncio.sleep(1.5)
+        assert await runs.rows(connected) == [(0,)]
 
 
 async def test_a_run_can_be_cancelled_whatever_happens_to_its_numbers(

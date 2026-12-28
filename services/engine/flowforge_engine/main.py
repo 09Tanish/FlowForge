@@ -27,6 +27,7 @@ from flowforge_engine.stream import TaskStream
 from flowforge_engine.worker import Worker
 from flowforge_shared import metrics
 from flowforge_shared.database import create_engine
+from flowforge_shared.runs import close_database
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ async def run_orchestrator(
         await asyncio.gather(
             _close("leadership", leadership.close(), limit),
             _close("redis", stream.close(), limit),
-            _close("postgres", database.dispose(), limit),
+            _close("postgres", close_database(database), limit),
         )
         logger.info("Engine stopped", extra=about | {"counts": monitor.summary()})
 
@@ -176,7 +177,8 @@ async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers
             task.cancel()
         await _close("registry", registration.say_goodbye(), limit)
         await asyncio.gather(
-            _close("redis", stream.close(), limit), _close("postgres", database.dispose(), limit)
+            _close("redis", stream.close(), limit),
+            _close("postgres", close_database(database), limit),
         )
         extra = about | {"shutdown": outcome, "counts": storage.monitor.summary()}
         logger.info("Engine stopped", extra=extra)

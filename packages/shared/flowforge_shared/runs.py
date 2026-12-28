@@ -840,6 +840,15 @@ async def _count_all_cancelled() -> None:
         await _count_cancelled(*_to_count.popleft())
 
 
+async def close_database(engine: AsyncEngine) -> None:
+    """At the end of a process. Without this, the counting could open a connection afterwards."""
+    _to_count.clear()
+    for task in _counting:
+        task.cancel()
+    await asyncio.gather(*_counting, return_exceptions=True)
+    await engine.dispose()
+
+
 async def _count_cancelled(engine: AsyncEngine, run_id: UUID, decision: Decision) -> None:
     cancelled = {c.node: c.before is StepState.RUNNING for c in decision.transitions}
     values = {

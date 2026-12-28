@@ -107,6 +107,7 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   orchestrator does has to be harmless if two of them do it.
 - Whatever a process remembers about a run is compared with PostgreSQL under the lock, in every transaction, before anything is decided with it.
 - Everything that waits while a process stops has a limit. Together they stay below `stop_grace_period`: see `docs/architecture/graceful-shutdown.md`.
+- A process closes its pool with `close_database`, which first ends the counting of cancelled steps.
 - A process has a fixed number of connections to PostgreSQL. Update the sum in `docs/architecture/distributed-workers.md` when it changes.
 - Create Redis clients only with `create_redis`, which limits every command and repeats none. Wrap a pipeline in `bounded`.
 - An uncertain answer never leads to an execution. Ask PostgreSQL again.
