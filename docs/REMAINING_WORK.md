@@ -13,7 +13,7 @@ What is required and not verified yet. A line is removed only when its evidence 
 | 2D.5 | 30 minutes, 2 hours, 8 hours, backup script, draft of the acceptance | The same | PENDING |
 | 2E | F-12 first half, unreadable run visible, scheduling | [D-2](IMPLEMENTATION_DECISIONS.md#d-2-scheduling-2e) | IN PROGRESS |
 | 3 | Visual builder | [D-3](IMPLEMENTATION_DECISIONS.md#d-3-the-builder-3) | IN PROGRESS |
-| 4 | Connectors, credentials, webhooks, `Retry-After`, handlers that can't be stopped | [D-4](IMPLEMENTATION_DECISIONS.md#d-4-connectors-credentials-and-webhooks-4) | PENDING |
+| 4 | Connectors, credentials, webhooks, `Retry-After`, handlers that can't be stopped | [D-4](IMPLEMENTATION_DECISIONS.md#d-4-connectors-credentials-and-webhooks-4) | BUILT in the backend, waits for the owner. No entering of results by hand, no web pages |
 | 5 | Sign-in, roles, audit, limits, F-11, `/docs`, F-16, F-12 second half, deployment guide | [D-5](IMPLEMENTATION_DECISIONS.md#d-5-sign-in-and-roles-5) | PENDING |
 
 ## For the owner

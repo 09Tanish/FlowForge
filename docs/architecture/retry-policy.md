@@ -285,7 +285,7 @@ What people can do today about an unknown outcome is in [dead letters](dead-lett
 | Errors are remembered, too | Stripe's first API saves the answer to the first request with a key, **also an error 500**, and returns it again. [Such an error has an unknown outcome](https://docs.stripe.com/error-low-level). Its [second API](https://docs.stripe.com/api-v2-overview) executes failed requests again. So each connector has to know its service. |
 | There is no common standard yet | The header [`Idempotency-Key`](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) is a draft of the IETF |
 | Some methods are repeatable by definition | [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2): `GET`, `PUT` and `DELETE` are, `POST` isn't |
-| Services say when to come back | `Retry-After` has a [time or a number of seconds](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3), and may come with [429](https://www.rfc-editor.org/rfc/rfc6585.html#section-4). The rule for the delay already accepts "not before", but a handler can't pass it yet. That comes with the first connector: the random time is added to it, and if it is later than the time that is left, the step fails. |
+| Services say when to come back | `Retry-After` has a [time or a number of seconds](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3), and may come with [429](https://www.rfc-editor.org/rfc/rfc6585.html#section-4). The [HTTP nodes](connectors.md#what-a-failure-means) pass it on as "not before": the random time is added to it, and if it is later than the time that is left, the step fails. |
 
 | Later integration | What can protect it | When the outcome is unknown |
 | --- | --- | --- |

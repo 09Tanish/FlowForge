@@ -16,6 +16,8 @@ A handler gets the settings, the inputs, the input of the run and its [`operatio
 
 ## What the built-in nodes do
 
+The `http.*` and `data.*` nodes are described in [connectors](connectors.md).
+
 The settings and ports are in [node contracts](node-contracts.md).
 
 | Type | Behaviour | Fails if |

@@ -122,6 +122,8 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   or confirm a step without a person.
 - The outputs of a `reused` step are in the run named by `reused_from_run_id`, always directly. Whoever reads `step_outputs` joins with `coalesce(steps.reused_from_run_id, steps.run_id)`.
 - What a step does outside is identified by the first run of its chain: `task.operation`.
+- A connector reaches the network only through `network.request`, ends by itself before its step does, and never saves, logs or returns a secret:
+  `docs/development/connectors.md`.
 - A new state, outcome, event, code or reason needs a migration: the tables check them. If older engines would misread it, they have to be refused, as migration `0007` does.
 - The API saves, publishes and starts format 2 only through `check_format_allowed` and `_read_draft`, and continues runs only after `check_recovery_allowed`. They ask the switch and the registry.
 - Format 1 must behave as in the accepted release: `packages/core/tests/compatibility.py` compares them.

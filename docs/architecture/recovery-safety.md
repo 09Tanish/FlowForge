@@ -50,7 +50,7 @@ No setting confirms automatically, and nothing starts a recovery by itself.
 ## If it did happen
 
 Then **don't continue the run**. The steps after it need its result, for example the number of the payment, and FlowForge doesn't have it. It neither invents one nor skips the step. Finish the rest by
-hand, and set the [review](../api/failures.md#reviews) of the failure to `resolved` with a note. Entering a result by hand is planned with the connectors of Phase 4.
+hand, and set the [review](../api/failures.md#reviews) of the failure to `resolved` with a note. Entering a result by hand [isn't built](connectors.md#what-a-crash-can-mean).
 
 ## Reused data may be out of date
 

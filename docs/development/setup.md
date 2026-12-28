@@ -47,6 +47,8 @@ remove the old container by itself.
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
 | `API_RETRIES_ENABLED` | Accepts workflows in format 2, with retries and a deadline, and continues failed runs. `false`, and [should stay so](../KNOWN_ISSUES.md) until it is released. |
 | `SCHEDULER_POLL_SECONDS` | The longest pause of the scheduler, at most 5 seconds. See [scheduler](../../services/scheduler/README.md). |
+| `CREDENTIALS_KEY`, `CREDENTIALS_OLD_KEY` | Encrypt [credentials](../api/credentials.md#the-key) and webhook secrets. Empty: both are off. |
+| `CONNECTOR_ALLOWED_PRIVATE_HOSTS` | Hosts in private or local networks that [HTTP nodes](../architecture/connectors.md#what-may-be-reached) may reach. Empty: none. |
 | `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Those of the delivery through Redis are in [Redis delivery](../architecture/redis-delivery.md#settings). `.env.example` lists what Compose passes on. |
 | `ENGINE_DATABASE_POOL_SIZE` | Connections of each worker to PostgreSQL. Outside Docker it is `DATABASE_POOL_SIZE`. PostgreSQL accepts 100 [from all processes together](../architecture/distributed-workers.md#limits-of-everything). |
 | `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, each command to Redis as a whole, each readiness check and closing a connection. Default 2. |

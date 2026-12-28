@@ -1,7 +1,7 @@
 # Database schema
 
-Eleven tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
-to `0008` create it. A test compares every column, constraint and index of the two. The reasons are in
+Thirteen tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
+to `0009` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
@@ -19,6 +19,7 @@ erDiagram
   workflow_versions ||--o{ schedules : "is pinned by"
   schedules ||--o{ schedule_occurrences : "handled"
   runs |o--o| schedule_occurrences : "was created by"
+  workflows ||--o{ webhooks : "is started by"
 
   workflows {
     uuid id PK
@@ -289,6 +290,24 @@ When a [schedule](scheduling.md) runs a pinned version, with which input and rul
 | Written by | Only the scheduler |
 | Kept | As long as the schedule and the run |
 
+### `credentials`
+
+| | |
+| --- | --- |
+| Columns | `id`, `name`, `kind`, `header` (only `api_key`), `secret` (encrypted, erased when disabled), `allowed_hosts`, `created_at`, `updated_at`, `disabled_at` |
+| Constraints | Known kinds. A header only for `api_key`. A secret exactly while it isn't disabled |
+| Indexes | `(created_at, id)` for the list |
+
+### `webhooks`
+
+| | |
+| --- | --- |
+| Columns | `id`, `workflow_id`, `name`, `secret` (encrypted), `enabled`, `max_body_bytes`, `created_at`, `updated_at`, `last_received_at` |
+| Foreign keys | `workflow_id` → `workflows`, restricted |
+| Indexes | `(created_at, id)` for the list, `workflow_id` |
+
+Deliveries have no table: each one is a run with the idempotency key `hook:<webhook>:<delivery>`.
+
 ### `workers`
 
 The [registry](worker-registry.md) of the worker processes.
@@ -323,6 +342,7 @@ The [registry](worker-registry.md) of the worker processes.
 | `0006` | `run_reviews`, three indexes and statistics for the [list of failures](../api/failures.md). No existing table gets a column. **Its downgrade refuses if there are reviews**, says how many, and changes nothing. |
 | `0007` | [Recovery runs](recovery-lineage.md#migration-0007): links, the state `reused`, triggers. No existing row changes. **Its downgrade refuses if there are recovery runs**, says how many, and changes nothing. |
 | `0008` | [Schedules](scheduling.md) and their occurrences. **Its downgrade refuses while there is a schedule.** |
+| `0009` | [Credentials](../api/credentials.md) and [webhooks](../api/webhooks.md). **Its downgrade refuses while there is one.** |
 
 Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
 wait for each other. An upgrade from `0001` keeps other tables and data.

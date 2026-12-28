@@ -28,7 +28,7 @@ Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-rel
 | **Several people use it** | `main` isn't protected | A setting for the owner, possible at any time |
 | **Production** | **F-16, vulnerabilities in the images**, one of them critical | None in our dependencies, and nothing is reachable from outside. The list is from 2026-12-22 and has to be made again. |
 | **Production** | F-12, second half: dependencies aren't audited. Actions are pinned by tag. | Supply chain |
-| **Production** | Handlers can't be stopped, foreign code isn't isolated | Before the connectors of Phase 4, so earlier than production |
+| **Production** | Handlers can't be stopped, foreign code isn't isolated | Connectors [end by themselves](development/connectors.md). Before the first client library that can't, or code of users |
 | **Production** | Windows never tried, no review by another person | The review is worth more the earlier it comes |
 
 Deferred, each with its reason:
@@ -41,7 +41,7 @@ Deferred, each with its reason:
 | All types of nodes share one stream | Matters only with groups of workers that differ for good |
 | Runs with several steps after a storm of retries | Decided in [0012](decisions/0012-fairness-after-an-outage.md): not before Phase 5 |
 | Names in the list of failures, 0.8 s for recovering 10,000 steps, `/operations` beside 100,000 steps | Measured, rare, nobody else waits. The metrics don't use that query. |
-| `Retry-After`, entering a result by hand, which outputs a node wanted to send | Belong to the connectors of Phase 4 |
+| Entering a result by hand, which outputs a node wanted to send | Not built with the [connectors](architecture/connectors.md#what-a-crash-can-mean) |
 | Deleting a chain of runs as a whole | Part of the policy for retention |
 | API types copied by hand, `"schema_version": true`, late result logged as an error | No wrong result |
 
@@ -60,8 +60,8 @@ fine for local development, but a policy has to be approved **before a deploymen
   leaves about 50,000 rows.
 - **Removal of sensitive data:** how a secret gets out of a published version, which a trigger protects, and out of
   inputs and outputs. Today an administrator has to disable the trigger by hand. Backups are part of the question.
-- **Credentials:** workflows must refer to a credential instead of containing it. FlowForge has no store for them
-  and can't recognise a secret in settings. Until then no node type may need one.
+- **Credentials:** workflows must refer to a credential instead of containing it. FlowForge [has a store](api/credentials.md)
+  for them, but can't recognise a secret that somebody writes into another setting.
 - **Who may see the data:** anyone who can reach the API can read inputs and outputs.
 
 ## Correct when the area is next changed
@@ -102,9 +102,9 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **Steps of one run wait for the lock on it**, which limits one large run to about 120 steps per second. Saving several events together would shorten it by
   a third, and is [described](decisions/0010-distributed-workers.md#alternatives) but not built. Measured again in milestone 2D (P2-9).
 - **A handler can't be stopped when its time is over**, because Python can't end a thread. Since the final audit the
-  consequences are [limited](architecture/node-execution.md#what-can-be-interrupted). Before node types wait for
-  other services, in Phase 4, they need the [boundary](architecture/phase-2-readiness.md#isolation-of-connectors-and-foreign-code)
-  that is proposed.
+  consequences are [limited](architecture/node-execution.md#what-can-be-interrupted). The [HTTP nodes](architecture/connectors.md)
+  have limits of their own, so they end by themselves. A handler that can't do that needs the
+  [boundary](architecture/phase-2-readiness.md#isolation-of-connectors-and-foreign-code) that is proposed.
 - **A run that can't be read is tried again every minute**, until it is cancelled. Only the log shows it. The interface
   could say so.
 - **A late result of the last allowed attempt is logged as an error**, although it is ignored correctly.
@@ -123,10 +123,8 @@ Scanned on 2026-12-22 with Trivy 0.77.0. The numbers count distinct vulnerabilit
 - **Prometheus forgets a container that is gone** instead of showing it as down. The alerts of 2D.4 have to compare the number of processes with the expected one.
 - **After their retry, runs are ordinary ones.** If many of them have several steps left, a new run waits for one turn of up to 1,000 active runs for each of its steps. With 3,000 such runs, a small new run took 7 to 8 seconds. See the
   [measurement](benchmarks/phase-2c5.md#runs-with-several-steps). Fairness between workflows or people would need weights: [option H](decisions/0012-fairness-after-an-outage.md#options), not before Phase 5.
-- **A handler can't say when a service wants to be asked again** (`Retry-After`). The rule in the core accepts such a time, but nothing passes it on. The
-  first connector in Phase 4 needs it.
-- **A recovery needs what a step sent, and nobody can enter it by hand.** If something outside did happen but its result was lost, the run can't be continued. That
-  belongs to the connectors of Phase 4: see [recovery safety](architecture/recovery-safety.md#if-it-did-happen).
+- **A recovery needs what a step sent, and nobody can enter it by hand.** If something outside did happen but its result was lost, the run can't be continued. It was
+  left out of the [connectors](architecture/connectors.md#what-a-crash-can-mean): see [recovery safety](architecture/recovery-safety.md#if-it-did-happen).
 - **FlowForge doesn't save which outputs a node wanted to send.** So a node that sent nothing can't be told from a lost result, if the run ended before its successors were decided. Then
   continuing is refused, which is safe. One missing output of several wouldn't be noticed: see [linked recovery](architecture/linked-recovery.md#when-a-result-may-be-reused).
 - **Saving a recovery of 10,000 steps is one transaction of about 0.8 seconds**, longer than the 100 ms that other transactions keep to. It locks nothing that others wait for, except archiving
