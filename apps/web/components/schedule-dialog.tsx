@@ -1,5 +1,6 @@
 "use client";
 
+import { FORBIDDEN } from "@/lib/explain";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog } from "@/components/dialog";
 import { BUTTON, INPUT, PRIMARY } from "@/components/styles";
@@ -323,7 +324,11 @@ function Refused({ error, creating }: { error: ApiError; creating: boolean }) {
         </p>
       ) : (
         <>
-          <p>The API refused it: {error.code ?? `HTTP ${error.status}`}.</p>
+          <p>
+            {error.code === "forbidden"
+              ? FORBIDDEN
+              : `The API refused it: ${error.code ?? `HTTP ${error.status}`}.`}
+          </p>
           {error.fields && (
             <ul>
               {error.fields.map((field) => (

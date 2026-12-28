@@ -1,5 +1,7 @@
 "use client";
 
+import { FORBIDDEN } from "@/lib/explain";
+import { useCan } from "@/lib/session";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog } from "@/components/dialog";
@@ -33,6 +35,9 @@ export function RunButton(props: Props) {
   const [open, setOpen] = useState(false);
   // Kept while the dialog is closed: repeating the same run must not create a second one.
   const key = useRef<{ of: string; key: string } | null>(null);
+  // The page around it says why there is no button.
+  const may = useCan("operator");
+  if (!may) return null;
   return (
     <>
       <button
@@ -142,7 +147,9 @@ function RunDialog({
           <p role="alert" className="border-bad border-l-2 pl-3">
             {isUncertain(state)
               ? "No answer arrived, so it isn't certain whether the run exists. Trying again is safe: it never creates a second one."
-              : `Nothing was started. The API refused it: ${state.code ?? `HTTP ${state.status}`}.`}
+              : state.code === "forbidden"
+                ? FORBIDDEN
+                : `Nothing was started. The API refused it: ${state.code ?? `HTTP ${state.status}`}.`}
           </p>
         )}
         <div className="flex flex-wrap gap-3">

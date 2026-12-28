@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./session";
 import { API, chain, ORDER, submit, submitFailing } from "./workflows";
 
 const summary = (page: Page) => page.getByRole("region", { name: "Summary" });

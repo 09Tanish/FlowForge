@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./session";
 import { API, submit } from "./workflows";
 
 const node = (page: Page, name: string) =>
@@ -170,7 +171,7 @@ test("moves and undoes a node with the keyboard", async ({ page }) => {
   await expect(page.getByText("Published: version 1")).toBeVisible();
 });
 
-test("never overwrites what somebody else saved", async ({ page, context }) => {
+test("never overwrites what somebody else saved", async ({ page, context, request }) => {
   const { id, name } = await create(page);
   const other = await context.newPage();
   await other.goto(`/workflows/${id}`);
@@ -185,7 +186,7 @@ test("never overwrites what somebody else saved", async ({ page, context }) => {
   await dialog.getByRole("button", { name: "Keep editing" }).click();
   await expect(page.getByText("● Unsaved changes")).toBeVisible();
   const saved = async () =>
-    (await (await page.request.get(`${API}/workflows/${id}`)).json()).name as string;
+    (await (await request.get(`${API}/workflows/${id}`)).json()).name as string;
   expect(await saved()).toBe(`${name} theirs`);
 
   await page.getByRole("button", { name: "Save", exact: true }).click();

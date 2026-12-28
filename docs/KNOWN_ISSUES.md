@@ -61,7 +61,6 @@
   ESLint 10 yet. ESLint isn't part of the running app. Upgrade when the plugin does.
 - **TypeScript stays at 6.0.** `typescript-eslint` doesn't accept 6.1 or newer yet.
 - **The API address is compiled into the web image**, so each address needs its own build.
-- **No Content-Security-Policy yet.** Other basic security headers are set. Planned for Phase 5.
 - **Compose uses plain HTTP and one database user.** It is for development, not production.
 - **Image tags are exact versions but not digests**, so a rebuilt tag could differ slightly.
 - **The sidebar's collapsed state isn't remembered** after a reload.

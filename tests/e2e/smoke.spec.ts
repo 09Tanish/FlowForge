@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./session";
 
 test("starts and shows live health from the API", async ({ page }) => {
   const problems: string[] = [];

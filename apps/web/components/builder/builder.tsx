@@ -1,5 +1,7 @@
 "use client";
 
+import { FORBIDDEN } from "@/lib/explain";
+import { useCan } from "@/lib/session";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import {
   CalendarClock,
@@ -87,6 +89,7 @@ function describeProblem(error: ApiError, what: string): Problem {
       text: `No usable answer arrived, so it isn't certain whether ${what}. Your changes are still here. Try again.`,
     };
   }
+  if (error.code === "forbidden") return { text: FORBIDDEN };
   if (error.code === "workflow_archived") return { text: "This workflow has been archived." };
   return {
     text: `The API refused it: ${error.code ?? `HTTP ${error.status}`}. Your changes are still here.`,
@@ -113,7 +116,9 @@ function Editor({ initial, types }: { initial: Workflow; types: NodeType[] }) {
   const doc = history.present;
   const shown = viewed?.doc ?? doc;
   const archived = saved.archived_at !== null;
-  const readOnly = archived || viewed !== null;
+  const canEdit = useCan("editor");
+  const canRun = useCan("operator");
+  const readOnly = archived || viewed !== null || !canEdit;
   const dirty = useMemo(
     () => Object.keys(model.changes(saved.draft, doc)).length > 0,
     [saved.draft, doc],
@@ -336,20 +341,24 @@ function Editor({ initial, types }: { initial: Workflow; types: NodeType[] }) {
           </p>
         </div>
         <div role="toolbar" aria-label="Workflow" className="flex flex-wrap gap-2">
-          <Tool
-            label="Undo"
-            disabled={readOnly || !history.past.length}
-            onClick={() => setHistory(model.undo)}
-          >
-            <Undo2 aria-hidden className="size-4" />
-          </Tool>
-          <Tool
-            label="Redo"
-            disabled={readOnly || !history.future.length}
-            onClick={() => setHistory(model.redo)}
-          >
-            <Redo2 aria-hidden className="size-4" />
-          </Tool>
+          {canEdit && (
+            <>
+              <Tool
+                label="Undo"
+                disabled={readOnly || !history.past.length}
+                onClick={() => setHistory(model.undo)}
+              >
+                <Undo2 aria-hidden className="size-4" />
+              </Tool>
+              <Tool
+                label="Redo"
+                disabled={readOnly || !history.future.length}
+                onClick={() => setHistory(model.redo)}
+              >
+                <Redo2 aria-hidden className="size-4" />
+              </Tool>
+            </>
+          )}
           <button type="button" className={BUTTON} onClick={() => setDialog("history")}>
             <HistoryIcon aria-hidden className="size-4" />
             Versions
@@ -362,27 +371,31 @@ function Editor({ initial, types }: { initial: Workflow; types: NodeType[] }) {
             <CircleCheck aria-hidden className="size-4" />
             Check
           </button>
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={cannot || !dirty}
-            onClick={() => {
-              setBusy("saved");
-              void save().then(() => setBusy(null));
-            }}
-          >
-            <Save aria-hidden className="size-4" />
-            {busy === "saved" ? "Saving" : "Save"}
-          </button>
-          <button
-            type="button"
-            className={PRIMARY}
-            disabled={cannot}
-            onClick={() => void publish()}
-          >
-            <Upload aria-hidden className="size-4" />
-            Publish
-          </button>
+          {canEdit && (
+            <>
+              <button
+                type="button"
+                className={BUTTON}
+                disabled={cannot || !dirty}
+                onClick={() => {
+                  setBusy("saved");
+                  void save().then(() => setBusy(null));
+                }}
+              >
+                <Save aria-hidden className="size-4" />
+                {busy === "saved" ? "Saving" : "Save"}
+              </button>
+              <button
+                type="button"
+                className={PRIMARY}
+                disabled={cannot}
+                onClick={() => void publish()}
+              >
+                <Upload aria-hidden className="size-4" />
+                Publish
+              </button>
+            </>
+          )}
           <RunButton
             workflowId={saved.id}
             label="Run"
@@ -400,6 +413,12 @@ function Editor({ initial, types }: { initial: Workflow; types: NodeType[] }) {
         {message}
       </p>
       {archived && <Notice>This workflow is archived. It can be read, but not changed.</Notice>}
+      {!canEdit && (
+        <Notice>
+          You can read and check this workflow{canRun && ", and run it"}. Changing it needs the role
+          editor{!canRun && ", running it the role operator"}.
+        </Notice>
+      )}
       {unsafe && (
         <Notice>
           This workflow has whole numbers that are too large for a browser. Saving here would change
@@ -422,14 +441,16 @@ function Editor({ initial, types }: { initial: Workflow; types: NodeType[] }) {
       {viewed && (
         <div className="bg-accent-soft flex flex-wrap items-center gap-3 rounded-lg p-3">
           <p className="font-semibold">Version {viewed.version}, read only</p>
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={archived}
-            onClick={() => setDialog("copy")}
-          >
-            Copy this version into the draft
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={archived}
+              onClick={() => setDialog("copy")}
+            >
+              Copy this version into the draft
+            </button>
+          )}
           <button
             type="button"
             className={BUTTON}
@@ -444,16 +465,18 @@ function Editor({ initial, types }: { initial: Workflow; types: NodeType[] }) {
       )}
 
       <div className="flex gap-2 lg:hidden">
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={readOnly}
-          aria-expanded={sheet === "library"}
-          onClick={() => setSheet(sheet === "library" ? null : "library")}
-        >
-          <Plus aria-hidden className="size-4" />
-          Add node
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={readOnly}
+            aria-expanded={sheet === "library"}
+            onClick={() => setSheet(sheet === "library" ? null : "library")}
+          >
+            <Plus aria-hidden className="size-4" />
+            Add node
+          </button>
+        )}
         <button
           type="button"
           className={BUTTON}

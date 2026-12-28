@@ -29,9 +29,11 @@ export function LoadState<T>({ polled, what, children }: Props<T>) {
             <p className="text-muted mt-1 text-sm">
               {error.kind === "unreachable"
                 ? `The API at ${API_URL} isn't answering.`
-                : error.status === 503
-                  ? "The API can't reach its database."
-                  : "The API gave an answer this page can't use."}{" "}
+                : error.code === "forbidden"
+                  ? "Your role doesn't allow this."
+                  : error.status === 503
+                    ? "The API can't reach its database."
+                    : "The API gave an answer this page can't use."}{" "}
               This page tries again by itself.
             </p>
             {error.requestId && (

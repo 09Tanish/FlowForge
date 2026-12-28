@@ -1,5 +1,8 @@
 "use client";
 
+import { FORBIDDEN } from "@/lib/explain";
+import { useCan } from "@/lib/session";
+import { NeedsRole } from "@/components/needs-role";
 import { Ban, Play } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState } from "react";
@@ -57,6 +60,9 @@ export function RunDetail({ id }: { id: string }) {
           <>
             <Summary run={run} />
             <Actions run={run} reload={polled.refresh} />
+            <NeedsRole role="operator" what="Cancelling or repeating an execution">
+              {null}
+            </NeedsRole>
             <RunGraph
               runId={id}
               workflowId={run.workflow_id}
@@ -134,6 +140,7 @@ function Summary({ run }: { run: Run }) {
 }
 
 function Actions({ run, reload }: { run: RunWithInput; reload: () => void }) {
+  const canRun = useCan("operator");
   const [confirming, setConfirming] = useState(false);
   const [state, setState] = useState<"idle" | "sending" | ApiError>("idle");
   const cancel = async () => {
@@ -149,7 +156,7 @@ function Actions({ run, reload }: { run: RunWithInput; reload: () => void }) {
   };
   return (
     <div className="flex flex-wrap gap-2">
-      {isActive(run) && (
+      {isActive(run) && canRun && (
         <button
           type="button"
           className={BUTTON}
@@ -186,7 +193,9 @@ function Actions({ run, reload }: { run: RunWithInput; reload: () => void }) {
             <p role="alert" className="border-bad border-l-2 pl-3">
               {state.code === "run_finished"
                 ? "It has ended already."
-                : "The API didn't confirm it. Trying again is safe."}
+                : state.code === "forbidden"
+                  ? FORBIDDEN
+                  : "The API didn't confirm it. Trying again is safe."}
             </p>
           )}
           <div className="flex gap-3">

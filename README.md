@@ -85,7 +85,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
 - [Workflows API](docs/api/workflows.md), [runs API](docs/api/runs.md), [failures API](docs/api/failures.md), [recovery API](docs/api/recovery.md) and [operations API](docs/api/operations.md), [credentials API](docs/api/credentials.md), [webhooks API](docs/api/webhooks.md) and [connectors](docs/architecture/connectors.md)
 - [Technology decisions](docs/architecture/technology-decisions.md)
 - [Workflow builder](docs/development/builder.md)
-- [Schedules and executions in the web interface](docs/development/web.md)
+- [Schedules, executions, sign-in and users in the web interface](docs/development/web.md)
 - [Setup](docs/development/setup.md), [testing](docs/development/testing.md) and
   [contributing](docs/development/contributing.md)
 - [Known issues](docs/KNOWN_ISSUES.md)

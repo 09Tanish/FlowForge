@@ -1,5 +1,7 @@
 "use client";
 
+import { FORBIDDEN } from "@/lib/explain";
+import { NeedsRole } from "@/components/needs-role";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
@@ -31,6 +33,7 @@ const OBSTACLES: Record<string, string> = {
   workers_outdated: "Some workers are too old for it. Update them first.",
   workflow_archived: "The workflow is archived.",
   version_not_runnable: "This release of FlowForge can't execute this version of the workflow.",
+  forbidden: FORBIDDEN,
   run_not_recoverable: "What is saved of this execution is incomplete, so it can't be continued.",
 };
 const obstacle = (code: string) => OBSTACLES[code] ?? `The API refused it: ${code}.`;
@@ -81,9 +84,11 @@ export function Recovery({ id, title, children }: Props) {
             )}
             <PlannedSteps plan={plan} />
             {!plan.recovered_by_run_id && (
-              <Confirmation id={id} title={title} plan={plan} reload={polled.refresh}>
-                {children}
-              </Confirmation>
+              <NeedsRole role="operator" what="Continuing an execution">
+                <Confirmation id={id} title={title} plan={plan} reload={polled.refresh}>
+                  {children}
+                </Confirmation>
+              </NeedsRole>
             )}
           </div>
         )}
