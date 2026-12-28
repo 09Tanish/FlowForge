@@ -40,3 +40,9 @@ These are the choices made on the way where the accepted records were silent. Th
 - **On by default.** `API_AUTH_ENABLED=false` is refused outside development and test.
 - Every change is recorded with its user in `audit_log`, without contents.
 - Retention: **nothing is deleted** until the owner approves a policy.
+
+## D-6 Several steps of one run in one transaction (2D.3)
+
+- **O-7 allowed a trial**, and set the rule: keep it if one large run gains at least 30 % and nothing else loses more than 5 %. The [benchmark](benchmarks/phase-2d3.md) has the numbers.
+- **More than O-7 says:** it named saving several results together. That alone gained nothing, because results rarely wait together. So a worker also [claims several steps together](architecture/task-claiming.md#several-steps-of-one-run). Neither changes the order of messages, the rules of the core, leases or attempts.
+- [Decision 0010](decisions/0010-distributed-workers.md) had put this off for three reasons. Results don't wait for each other, because a group only forms while the lock is taken. One that is refused doesn't affect the others, because then each is saved alone. A crash still loses only what the worker had in its places.

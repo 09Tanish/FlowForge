@@ -4,23 +4,22 @@ What is required and not verified yet. A line is removed only when its evidence 
 
 | | Requirement | Source | Status |
 | --- | --- | --- | --- |
-| 2D.2 | `GET /runs/{id}/timeline`, 1,000 steps P95 ≤ 200 ms, 10,000 steps work | [Design](architecture/distributed-tracing.md) | IMPLEMENTED |
-| 2D.2 | Events with fixed names in the log, request ID with the run, no secret | The same | IMPLEMENTED |
-| 2D.3 | Design for a locked run (O-6), **to the owner before it is built** | [Proposal 0015](decisions/0015-locked-runs.md) | IMPLEMENTED, waits for the owner |
-| 2D.3 | Trials for one large run (O-7), large results (K) | The same | PENDING |
-| 2D.4 | Warning about the limit of connections, F-10, memory of Redis, 503 after a lost connection, `test_redis_restarts_while_steps_are_sent` | [Debt](TECHNICAL_DEBT.md) | PENDING |
-| 2D.4 | R1 to R20, dashboards, alerts | [Plan](architecture/reliability-testing.md) | PENDING |
-| 2D.5 | 30 minutes, 2 hours, 8 hours, backup script, draft of the acceptance | The same | PENDING |
-| 2E | F-12 first half, unreadable run visible, scheduling | [D-2](IMPLEMENTATION_DECISIONS.md#d-2-scheduling-2e) | IN PROGRESS |
-| 3 | Visual builder | [D-3](IMPLEMENTATION_DECISIONS.md#d-3-the-builder-3) | IN PROGRESS |
-| 4 | Connectors, credentials, webhooks, `Retry-After`, handlers that can't be stopped | [D-4](IMPLEMENTATION_DECISIONS.md#d-4-connectors-credentials-and-webhooks-4) | BUILT in the backend, waits for the owner. No entering of results by hand, no web pages |
-| 5 | Sign-in, roles, audit, limits, F-11, `/docs`, F-16, F-12 second half, deployment guide | [D-5](IMPLEMENTATION_DECISIONS.md#d-5-sign-in-and-roles-5) | PENDING |
+| 2D.3 | Design for a locked run (O-6) is written, and is built only if the owner agrees | [Proposal 0015](decisions/0015-locked-runs.md) | BLOCKED |
+| 2D.4 | R4, R5 and R14 with 10 minutes | [Commands](benchmarks/phase-2d4.md#results) | PENDING |
+| 2D.5 | Endurance of 30 minutes, 2 hours and 8 hours | [Criteria](architecture/reliability-testing.md) | PENDING |
+| 4 | Real services with real credentials | [Connectors](architecture/connectors.md) | BLOCKED: needs accounts |
+| 5 | Deleting old data | [Proposal 0018](decisions/0018-retention.md) | BLOCKED |
+| 5 | Correction for `busybox` in three images | [F-16](TECHNICAL_DEBT.md#f-16-known-vulnerabilities-in-the-container-images) | PENDING |
+| All | The new CI jobs on GitHub | `ci.yml` | BLOCKED: no quota |
 
 ## For the owner
 
 | Decision | Needed for |
 | --- | --- |
-| Policy for retention, sensitive data and credentials | Use by several people |
+| [Policy for retention, sensitive data and credentials](decisions/0018-retention.md) | Use by several people |
+| [Locked runs](decisions/0015-locked-runs.md): may the design be tried? | The goal of 1 second beside a locked run, and F-25 |
+| [Schedules](decisions/0014-scheduling.md), [connectors](decisions/0016-connectors.md), [sign-in and roles](decisions/0017-sign-in-and-roles.md), and the [provisional choices](IMPLEMENTATION_DECISIONS.md) | Their acceptance |
+| [Acceptance of 2D](acceptance/phase-2d-acceptance.md) | The end of 2D |
 | Opening `API_RETRIES_ENABLED` | Retries and recovery in normal use |
-| A machine that stays on for 8 hours, if this one doesn't | Acceptance of 2D |
 | Push and CI again | Pull requests |
+| Using the backup script once yourself | One of the [conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) for opening the switch |

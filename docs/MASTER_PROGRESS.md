@@ -7,11 +7,14 @@ PENDING, IN PROGRESS, IMPLEMENTED (built), VERIFIED (its checks passed), BLOCKED
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | 2D.1 Metrics | VERIFIED, **accepted by the owner on 2026-12-28** with documented limitations | [Report](reviews/phase-2d1-acceptance-report.md) |
-| 2D.2 Timeline and logs | IMPLEMENTED | [Guide](development/slow-runs.md), [benchmark](benchmarks/phase-2d2.md), `test_run_timeline.py`, `test_events_in_logs.py` |
-| 2D.3 Performance | IN PROGRESS | |
-| 2D.4 Limits and failures | PENDING | |
-| 2D.5 Endurance and backup | PENDING | |
-| 2E Scheduling | IN PROGRESS | |
-| 3 Visual builder | IN PROGRESS | |
-| 4 Integrations | PENDING | |
-| 5 Security and production readiness | PENDING | |
+| 2D.2 Timeline and logs | VERIFIED | [Guide](development/slow-runs.md), [benchmark](benchmarks/phase-2d2.md), `test_run_timeline.py`, `test_events_in_logs.py` |
+| 2D.3 Performance | IN PROGRESS. The locked run waits for the owner. | [Benchmark](benchmarks/phase-2d3.md), [proposal 0015](decisions/0015-locked-runs.md) |
+| 2D.4 Limits and failures | VERIFIED: 17 of 20 scenarios pass, three have a finding | [Results](benchmarks/phase-2d4.md) |
+| 2D.5 Backup | VERIFIED | [Benchmark](benchmarks/phase-2d5.md#backup), `test_backup.py` |
+| 2D.5 Endurance | PENDING | [Benchmark](benchmarks/phase-2d5.md) |
+| 2E Scheduling | VERIFIED | [Design](architecture/scheduling.md), [decision 0014](decisions/0014-scheduling.md), `test_schedules.py` |
+| 3 Visual builder | VERIFIED | [Guide](development/builder.md), [screenshots](demonstrations/phase-3/), end-to-end tests |
+| 4 Integrations | VERIFIED with local services. **Real ones: NOT RUN.** | [Connectors](architecture/connectors.md), [decision 0016](decisions/0016-connectors.md), `test_integrations.py`, [screenshots](demonstrations/phase-4/) |
+| 5 Security | VERIFIED | [Security](architecture/security.md), [decision 0017](decisions/0017-sign-in-and-roles.md), `test_sign_in.py` |
+| 5 Production readiness | IMPLEMENTED, tried locally | [Deployment](development/deployment.md#what-was-tried) |
+| 5 Retention | BLOCKED: the owner's decision | [Proposal 0018](decisions/0018-retention.md) |
