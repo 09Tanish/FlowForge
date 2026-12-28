@@ -95,3 +95,26 @@ So nothing was changed in the metrics. The second series, whose rules were writt
 - four times as many requests in each part, and 24 rounds. The number is fixed.
 - `GET /operations` comes before the runs are started. It then has less to do, and the share of the metrics can only be larger.
 - passed, if the upper end of the interval is at most 5 %, for each of the six. The first series doesn't count.
+
+### Its result: five of six
+
+24 rounds, 288 measurements, on 2026-12-28. No request failed.
+
+| Request | At once | Requests/s before | With metrics | Loss | Interval | At most 5 % |
+| --- | --- | --- | --- | --- | --- | --- |
+| `GET /runs/{id}` | 1 | 189.8 | 186.2 | 1.5 % | 1.0 to 2.6 % | PASS |
+| `GET /runs/{id}` | 10 | 464.3 | 447.1 | 3.4 % | 2.6 to 4.5 % | PASS |
+| `GET /operations` | 1 | 206.4 | 205.2 | 1.0 % | −1.0 to 2.6 % | PASS |
+| `GET /operations` | 10 | 631.8 | 626.4 | 1.6 % | 0.9 to 2.4 % | PASS |
+| `POST /workflows/{id}/runs` | 1 | 62.0 | 61.0 | 1.7 % | −1.1 to 5.4 % | **NOT PROVABLE** |
+| `POST /workflows/{id}/runs` | 10 | 136.6 | 132.9 | 3.0 % | 1.6 to 3.9 % | PASS |
+
+By its own rules this series isn't passed as a whole.
+
+### One more series for the one that is left
+
+Starting runs one at a time differs by 5.8 percentage points from round to round (standard deviation), about as much in both variants. For an interval that is narrow enough, 24 rounds are too few. **Written before it was measured:**
+
+- only `POST /workflows/{id}/runs`, one at a time, with the same code (`a01c845`), the same amount of requests and the same reader
+- 96 rounds. The number is fixed, and this is the last series: whatever it says is the result.
+- Because nothing was changed since the second series, those rounds may not be forgotten. Passed only if the upper end of the interval is at most 5 % **both** for the 96 new rounds alone **and** for all 120 together.

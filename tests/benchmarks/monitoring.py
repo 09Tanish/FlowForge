@@ -387,7 +387,11 @@ class Usage:
 
 
 async def measure_api(
-    runs: Runs, round_number: int, variants: list[str], write: Callable[..., None], *, tiny: bool
+    runs: Runs,
+    round_number: int,
+    variants: list[str],
+    requests: list[tuple[str, int, int]],
+    write: Callable[..., None],
 ) -> None:
     """All variants run at the same time, and get the same requests one after the other."""
     await runs.rows("TRUNCATE runs, workers CASCADE")
@@ -419,11 +423,10 @@ async def measure_api(
                 )
             for client in clients.values():
                 await answers(client)
-            for place, (name, at_once, amount) in enumerate(REQUESTS):
-                count = amount // 50 if tiny else amount
+            for place, (name, at_once, count) in enumerate(requests):
                 for variant in in_turn(variants, round_number + place):
                     call, client = calls[name], clients[variant]
-                    await send(call, client, 5 if tiny else 50, at_once)
+                    await send(call, client, 50, at_once)
                     server = servers[variant]
                     before = server.cpu()
                     ports = [server.port] if server.port else []
@@ -611,8 +614,13 @@ async def measure_all(runs: Runs, options: argparse.Namespace, results: Results)
                     results.write(kind="engine", round=number, variant=variant, **row)
 
     async def api_round(number: int) -> None:
-        _, at_once, _ = REQUESTS[-1]
-        last = {"kind": "api", "load": REQUESTS[-1][0], "at_once": at_once}
+        chosen = [
+            (load, at_once, amount // 50 if options.tiny else amount)
+            for load, at_once, amount in REQUESTS
+            if any(part in f"{load} with {at_once} at once" for part in options.only.split(","))
+        ]
+        load, at_once, _ = chosen[-1]
+        last = {"kind": "api", "load": load, "at_once": at_once}
         if number < (options.rounds or API_ROUNDS) and number not in results.rounds(
             variants, **last
         ):
@@ -620,7 +628,7 @@ async def measure_all(runs: Runs, options: argparse.Namespace, results: Results)
             def write(**row: Any) -> None:
                 results.write(kind="api", **row)
 
-            await measure_api(runs, number, variants, write, tiny=options.tiny)
+            await measure_api(runs, number, variants, chosen, write)
 
     one_round = {"engine": engine_round, "api": api_round}[options.what]
     for number in range(options.rounds or max(cell.rounds for cell in CELLS)):
@@ -668,7 +676,7 @@ def main() -> None:
     parser.add_argument("what", choices=("engine", "api", "endpoint"))
     parser.add_argument("file", type=Path)
     parser.add_argument("--variants", default="off,15")
-    parser.add_argument("--only", default="", help="parts of the names of the loads")
+    parser.add_argument("--only", default="", help="parts of names, as 'POST run with 1 at once'")
     parser.add_argument("--workers", type=int)
     parser.add_argument("--rounds", type=int, help="instead of the number for each load")
     parser.add_argument("--minutes", type=float, help="begin nothing new after this time")
