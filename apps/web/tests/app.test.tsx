@@ -11,7 +11,11 @@ import { SystemStatusProvider } from "@/lib/system-status";
 import { HEALTHY, readiness, stubApi } from "./helpers";
 
 const route = vi.hoisted(() => ({ pathname: "/" }));
-vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => route.pathname,
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 function show(page: ReactNode, pathname = "/") {
   route.pathname = pathname;

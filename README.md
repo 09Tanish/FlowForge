@@ -5,7 +5,8 @@ built in six reviewed phases.
 
 **Current state: Phase 1 is complete, and Phase 2, distributed execution, is in progress.** The API saves, validates and publishes
 workflows. One orchestrator and any number of workers execute them, share the steps through Redis, and continue after a crash of any
-of them. The web interface shows workflows, executions and failures: there is no editor yet. See the
+of them. The web interface builds, publishes and runs workflows in a [visual builder](docs/development/builder.md), and shows executions
+and failures. See the
 [roadmap](docs/ROADMAP.md) and [project status](docs/PROJECT_STATUS.md).
 
 ## Run it
@@ -83,6 +84,7 @@ If a port is taken, change it in `.env`. [Setup](docs/development/setup.md) expl
   [run persistence](docs/architecture/run-persistence.md), [transactions](docs/architecture/transaction-boundaries.md)
 - [Workflows API](docs/api/workflows.md), [runs API](docs/api/runs.md), [failures API](docs/api/failures.md), [recovery API](docs/api/recovery.md) and [operations API](docs/api/operations.md)
 - [Technology decisions](docs/architecture/technology-decisions.md)
+- [Workflow builder](docs/development/builder.md)
 - [Setup](docs/development/setup.md), [testing](docs/development/testing.md) and
   [contributing](docs/development/contributing.md)
 - [Known issues](docs/KNOWN_ISSUES.md)

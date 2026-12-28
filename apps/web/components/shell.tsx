@@ -162,7 +162,10 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
         </header>
-        <main id="content" className="w-full max-w-6xl flex-1 px-4 py-8 md:px-8">
+        <main
+          id="content"
+          className="w-full max-w-6xl flex-1 px-4 py-8 has-[[data-wide]]:max-w-none md:px-8"
+        >
           {children}
         </main>
       </div>
