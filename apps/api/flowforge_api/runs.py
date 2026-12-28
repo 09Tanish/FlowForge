@@ -46,6 +46,7 @@ MAX_RUN_BYTES = 1024 * 1024
 PREVIEW_CHARACTERS = 16 * 1024
 MAX_INPUTS_SHOWN = 20
 MAX_ATTEMPTS_SHOWN = 20
+HOOK_KEY_PREFIX = "hook:"  # The keys of runs that webhooks started. Nobody else may use them.
 
 router = APIRouter(tags=["runs"])
 
@@ -243,6 +244,9 @@ async def submit_run(
     request: Request, response: Response, workflow_id: UUID, idempotency_key: IdempotencyKey
 ) -> RunResponse:
     """The run is pending until the engine starts it, usually within a second."""
+    if idempotency_key.startswith(HOOK_KEY_PREFIX):
+        message = "Keys that start with 'hook:' belong to webhooks."
+        raise ApiError(422, "reserved_idempotency_key", message)
     document = await read_json_object(request, max_bytes=MAX_RUN_BYTES)
     wanted = parse_body(RunRequest, document)
     # Again as it is stored, because 1e15 becomes 1000000000000000.0. The engine has the same limit.

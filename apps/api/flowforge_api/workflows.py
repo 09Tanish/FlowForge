@@ -31,13 +31,13 @@ from flowforge_core.definition import (
     is_format_2,
     read_definition,
 )
-from flowforge_core.issues import IssueCode, ValidationResult
+from flowforge_core.issues import Issue, IssueCode, ValidationResult
 from flowforge_core.serialization import canonical_json, to_document
 from flowforge_core.validation import validate_document, validate_workflow
 from flowforge_shared import metrics
 from flowforge_shared.database import log_when_committed
 from flowforge_shared.rollout import format_refusal, switch_refusal
-from flowforge_shared.tables import Worker, Workflow, WorkflowVersion
+from flowforge_shared.tables import Credential, Worker, Workflow, WorkflowVersion
 
 # Enough for a workflow with 10,000 nodes. The core limits the number of nodes and edges.
 MAX_WORKFLOW_BYTES = 10 * 1024 * 1024
@@ -186,7 +186,8 @@ async def update_draft(
 async def validate_draft(request: Request, workflow_id: UUID) -> ValidationResponse:
     async with transaction(request) as session:
         workflow = await find_workflow(session, workflow_id)
-    result = await _validate(await _load(workflow.draft))
+        definition = await _load(workflow.draft)
+        result = await _check(session, definition)
     issues = [IssueDetail.of(issue) for issue in result.issues]
     return ValidationResponse(is_valid=result.is_valid, issues=issues)
 
@@ -199,7 +200,7 @@ async def publish(
         workflow = await _lock_for_change(session, workflow_id, if_match)
         await check_format_allowed(request, session, workflow.draft)
         definition = await _load(workflow.draft)
-        result = await _validate(definition)
+        result = await _check(session, definition)
         if not result.is_valid:
             message = "The draft has errors, so it can't be published."
             raise ApiError(422, "invalid_workflow", message, issues=result.issues)
@@ -370,6 +371,35 @@ async def _load(document: dict[str, Any]) -> AnyDefinition:
 
 async def _validate(definition: AnyDefinition) -> ValidationResult:
     return await asyncio.to_thread(validate_workflow, definition, BUILTIN_TYPES)
+
+
+async def _check(session: AsyncSession, definition: AnyDefinition) -> ValidationResult:
+    """Validate, and then what only the server knows: whether the credentials exist."""
+    result = await _validate(definition)
+    if not result.is_valid:
+        return result
+    used = [
+        (index, node.id, UUID(node.settings["credential"]))
+        for index, node in enumerate(definition.nodes)
+        if node.type.startswith("http.") and node.settings.get("credential")
+    ]
+    if not used:
+        return result
+    usable = select(Credential.id).where(
+        Credential.id.in_([credential for *_, credential in used]), Credential.disabled_at.is_(None)
+    )
+    known = set(await session.scalars(usable))
+    missing = [
+        Issue(
+            IssueCode.UNKNOWN_CREDENTIAL,
+            "The credential doesn't exist or is disabled.",
+            ("nodes", index, "settings", "credential"),
+            (node,),
+        )
+        for index, node, credential in used
+        if credential not in known
+    ]
+    return ValidationResult.of([*result.issues, *missing])
 
 
 def etag(revision: int) -> str:

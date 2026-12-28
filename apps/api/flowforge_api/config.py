@@ -7,10 +7,10 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import NoDecode
 
 from flowforge_shared.config import Port
-from flowforge_shared.redis import RedisSettings
+from flowforge_shared.vault import VaultSettings
 
 
-class ApiSettings(RedisSettings):
+class ApiSettings(VaultSettings):
     api_host: str = "127.0.0.1"
     api_port: Port = 8000
     cors_origins: Annotated[tuple[str, ...], NoDecode] = ()
