@@ -146,6 +146,16 @@ describe("the sign-in", () => {
     await expect(signIn("maria", "x")).rejects.toMatchObject({ retryAfter: 600 });
   });
 
+  it("names the command when there is no user yet", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ enabled: true, needs_first_user: true })),
+    );
+    render(app);
+
+    expect(await screen.findByText(/flowforge_api create-admin NAME/)).toBeInTheDocument();
+  });
+
   it("keeps the page while a session that ended is renewed", async () => {
     const api = stubAuth();
     render(app);
