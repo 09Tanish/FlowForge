@@ -5,16 +5,16 @@
 A production-grade, distributed workflow automation platform, inspired by n8n, with its own
 orchestration and execution engine. It is built in phases: see `docs/ROADMAP.md`.
 
-## Current phase: 2, distributed execution. 2C, retries and failed runs, is accepted
+## Current phase: 2, distributed execution. 2A to 2D are accepted
 
 `docs/decisions/0009-redis-delivery.md` has the accepted rules for the whole phase, P2-1 to P2-9, and `docs/ROADMAP.md` its five
 milestones. 2A and 2B are accepted, and `docs/decisions/0010-distributed-workers.md` says how 2B is built.
 The architecture of 2C is accepted: `docs/decisions/0011-retries-and-terminal-failures.md` and its pages, in four milestones. 2C.1, the rules
 in the core, 2C.2, their execution, 2C.3, the list of failures with reviews, and 2C.4, recovery runs, are accepted, and so is 2C as a whole:
 `docs/acceptance/phase-2c-acceptance.md`. The architecture of 2D is accepted, with O-1 to O-12:
-`docs/decisions/0013-observability-and-reliability.md`. 2D.1, metrics, is accepted: `docs/architecture/metrics.md`.
+`docs/decisions/0013-observability-and-reliability.md`. 2D as a whole is accepted with documented limitations: `docs/acceptance/phase-2d-acceptance.md`.
 **On 2026-12-28 the owner authorized the local implementation of everything up to Phase 5 in one go**, on the branch `work/flowforge-complete`: `docs/MASTER_PROGRESS.md`,
-`docs/REMAINING_WORK.md`, and the provisional choices in `docs/IMPLEMENTATION_DECISIONS.md`. Nothing of it is accepted by being built. Don't push and don't start GitHub Actions.
+`docs/REMAINING_WORK.md`, and the provisional choices in `docs/IMPLEMENTATION_DECISIONS.md`. Nothing of it is accepted by being built: 2E and Phases 3 to 5 aren't. Don't push and don't start GitHub Actions.
 `docs/decisions/0012-fairness-after-an-outage.md`, fairness between new runs and very many due retries, is built as 2C.5. Both are accepted. **`API_RETRIES_ENABLED` stays `false` by
 default** until the owner approves opening it. The acceptance of 2C didn't do that. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.

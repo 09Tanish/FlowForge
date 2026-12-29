@@ -15,7 +15,6 @@ What is required and not verified yet. A line is removed only when its evidence 
 | --- | --- |
 | [Locked runs](decisions/0015-locked-runs.md): may the design be tried? | The goal of 1 second beside a locked run, and F-25 |
 | [Schedules](decisions/0014-scheduling.md), [connectors](decisions/0016-connectors.md), [sign-in and roles](decisions/0017-sign-in-and-roles.md), what was [chosen for 0018](decisions/0018-retention.md#chosen-while-building-it), and the [provisional choices](IMPLEMENTATION_DECISIONS.md) | Their acceptance |
-| [Acceptance of 2D](acceptance/phase-2d-acceptance.md) | The end of 2D |
 | Opening `API_RETRIES_ENABLED` | Retries and recovery in normal use |
 | Push and CI again | Pull requests |
 | Using the backup script once yourself | One of the [conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) for opening the switch |

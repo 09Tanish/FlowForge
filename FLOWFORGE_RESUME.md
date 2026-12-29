@@ -12,7 +12,7 @@ Checkpoint of the continuous run. The commit is the newest one of `work/flowforg
 
 ## Done
 
-2D.1 (accepted), 2D.2 to 2D.5, 2E, 3, 4 and 5 are built and tested locally: [test report](docs/reviews/final-test-report.md).
+2D is [accepted](docs/acceptance/phase-2d-acceptance.md). 2E, 3, 4 and 5 are built and tested locally, not accepted: [test report](docs/reviews/final-test-report.md).
 
 Two scenarios fail with a finding, R13 (F-25) and R19 (proposal 0015). The first 8 hours failed because of the test itself, and the [complete repetition](docs/benchmarks/phase-2d5.md#the-8-hours-that-passed) passed. One integration test was too late [on an overloaded machine](docs/reviews/final-test-report.md#the-test-that-failed).
 

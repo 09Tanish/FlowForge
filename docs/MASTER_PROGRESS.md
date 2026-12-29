@@ -7,6 +7,7 @@ PENDING, IN PROGRESS, IMPLEMENTED (built), VERIFIED (its checks passed), BLOCKED
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | 2D.1 Metrics | VERIFIED, **accepted by the owner on 2026-12-28** with documented limitations | [Report](reviews/phase-2d1-acceptance-report.md) |
+| 2D as a whole | **Accepted by the owner on 2026-12-29** with documented limitations | [Record](acceptance/phase-2d-acceptance.md) |
 | 2D.2 Timeline and logs | VERIFIED | [Guide](development/slow-runs.md), [benchmark](benchmarks/phase-2d2.md), `test_run_timeline.py`, `test_events_in_logs.py` |
 | 2D.3 Performance | VERIFIED: one large run 67 % faster. The locked run waits for the owner. | [Benchmark](benchmarks/phase-2d3.md), [proposal 0015](decisions/0015-locked-runs.md) |
 | 2D.4 Limits and failures | VERIFIED: 18 of 20 scenarios pass, two have a finding | [Results](benchmarks/phase-2d4.md) |

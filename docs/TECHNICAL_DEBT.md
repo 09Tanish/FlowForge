@@ -15,8 +15,7 @@ Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-rel
 
 | Before | Finding | Why then |
 | --- | --- | --- |
-| **2D is accepted** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. **Four trial corrections failed**, so milestone 2D.3 begins with a design. |
-| **2D is accepted** | Throughput of one large run | A **decision with numbers**, not surely a correction: P2-9 asks for it. Milestone 2D.3. |
+| **[Proposal 0015](decisions/0015-locked-runs.md) is decided** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. **Four trial corrections failed**, so there is a design. 2D was accepted with this limitation. |
 | **The switch for retries is opened** | Nobody starts backups regularly. The [script](architecture/backup-restoration.md#the-script) exists since 2D.5. | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
 | **Several people use it** | `main` isn't protected | A setting for the owner, possible at any time |
 | **Production** | F-16, what is left of it | Nothing in our own code. Caddy needs a newer release, because the internet reaches it. |
