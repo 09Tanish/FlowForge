@@ -38,6 +38,7 @@ from flowforge_core.planning import ExecutionPlan, Ignored, plan_execution
 from flowforge_core.retries import FinalReason
 from flowforge_core.serialization import canonical_json
 from flowforge_core.states import RunState, StepState
+from flowforge_shared.retention import ChainInUseError, ChainNotEndedError, empty_chain
 from flowforge_shared.runs import RunNotFoundError, create_run
 from flowforge_shared.runs import cancel_run as cancel_saved_run
 from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput, WorkflowVersion
@@ -104,6 +105,9 @@ class RunSummary(BaseModel):
     recovered_by_run_id: UUID | None = Field(description="The run that continues this one")
     origin_run_id: UUID | None = Field(
         description="The first run of the chain, if this one continues another"
+    )
+    emptied_at: datetime | None = Field(
+        description="When an administrator removed its input and outputs"
     )
     step_counts: dict[StepState, int] = Field(description="Steps in each state that occurs")
 
@@ -290,7 +294,8 @@ async def submit_run(
     assert run and described  # noqa: S101 - it was found, or created just now by this or another request
     if created is None:
         same_version = wanted.version in (None, run.workflow_version)
-        same_input = canonical_json(run.input) == stored
+        # Nobody can compare it any more if it was removed.
+        same_input = run.emptied_at is not None or canonical_json(run.input) == stored
         if not (same_version and same_input):
             message = "This Idempotency-Key was used for a different run."
             raise ApiError(409, "idempotency_key_reused", message)
@@ -361,6 +366,25 @@ async def cancel_run(request: Request, run_id: UUID) -> RunResponse:
         if decision.ignored is Ignored.LATE:
             message = f"This run has already {decision.execution.run}."
             raise ApiError(409, "run_finished", message)
+        return await describe_run(session, run_id)
+
+
+@router.post("/runs/{run_id}/empty", summary="Remove the inputs and outputs of a run")
+async def empty_run(request: Request, run_id: UUID) -> RunResponse:
+    """This can't be undone. It includes all runs that continue each other with this one.
+
+    States, times, events and reviews stay. None of these runs can be continued afterwards.
+    """
+    async with transaction(request) as session:
+        try:
+            emptied = await empty_chain(session, run_id)
+        except ChainInUseError:
+            message = "Something else is using this run or one of its chain. Try again."
+            raise ApiError(409, "run_in_use", message) from None
+        except ChainNotEndedError:
+            message = "This run, or one that continues it, hasn't ended."
+            raise ApiError(409, "run_not_finished", message) from None
+        request.state.about = {"runs": len(emptied)}
         return await describe_run(session, run_id)
 
 
@@ -458,6 +482,13 @@ async def describe_run(session: AsyncSession, run_id: UUID) -> RunResponse:
         raise run_not_found()
     counts = await _count_steps(session, [run_id])
     return RunResponse(**row._mapping, step_counts=counts[run_id])
+
+
+async def keep_run(session: AsyncSession, run_id: UUID) -> None:
+    """Nobody deletes or empties it until the transaction ends."""
+    query = select(Run.id).where(Run.id == run_id).with_for_update(read=True, key_share=True)
+    if await session.scalar(query) is None:
+        raise run_not_found()
 
 
 async def _count_steps(session: AsyncSession, run_ids: list[UUID]) -> dict[UUID, dict[str, int]]:

@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import ExecutionsPage from "@/app/executions/page";
 import WorkflowsPage from "@/app/workflows/page";
 import { RunDetail } from "@/components/run-detail";
@@ -12,6 +12,14 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 afterEach(() => void vi.useRealTimers());
 
 const WORKFLOW = {
@@ -330,4 +338,43 @@ it.each([
 
 it("formats sizes", () => {
   expect([12, 2048, 3 * 1024 * 1024].map(formatBytes)).toEqual(["12 bytes", "2.0 KiB", "3.0 MiB"]);
+});
+
+describe("removing the data of an execution", () => {
+  const show = (run: object) =>
+    stubPaths({
+      ...GRAPH,
+      [PATH]: { body: { ...RUN, ...run } },
+      [`${PATH}/steps`]: page([STEP]),
+      [`${PATH}/events`]: page([EVENT]),
+    });
+
+  it("asks first, says what it means, and then shows that it is gone", async () => {
+    const { replies, fetchStub } = show({});
+    render(<RunDetail id={RUN.id} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove the data" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("This can't be undone");
+    expect(dialog).toHaveTextContent("the data of all of them");
+    expect(fetchStub.mock.calls.some(([url]) => url.endsWith("/empty"))).toBe(false);
+
+    replies[`${PATH}/empty`] = { status: 409, body: { error: { code: "run_in_use" } } };
+    await userEvent.click(screen.getByRole("button", { name: "Yes, remove it" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("run_in_use");
+
+    const emptied = { body: { ...RUN, input: {}, emptied_at: RUN.finished_at } };
+    replies[`${PATH}/empty`] = emptied;
+    replies[PATH] = emptied;
+    await userEvent.click(screen.getByRole("button", { name: "Yes, remove it" }));
+    expect(await screen.findByText(/An administrator removed the input/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Remove the data" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
+  });
+
+  it("isn't offered while the execution is in progress", async () => {
+    show({ state: "running", finished_at: null });
+    render(<RunDetail id={RUN.id} />);
+    expect(await screen.findByRole("button", { name: "Cancel execution" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Remove the data" })).toBeNull();
+  });
 });

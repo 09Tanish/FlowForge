@@ -11,6 +11,8 @@ How it works is in [linked recovery](../architecture/linked-recovery.md), and wh
 **Switched off.** As long as `API_RETRIES_ENABLED` is `false`, which is the default, `POST` answers `409 retries_not_enabled` and creates nothing. That holds for every workflow, also
 for format 1. `GET` works, and names that obstacle.
 
+A run whose data [was removed](runs.md#remove-the-data-of-a-run) can't be continued: `409 run_emptied`.
+
 ## Look first
 
 ```bash

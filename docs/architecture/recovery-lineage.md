@@ -50,8 +50,8 @@ The web interface shows the chain on the page of every run and failure that belo
 
 - No row that exists is changed. `test_recovery_changes_nothing_that_was_saved_before` compares all of them.
 - **Undoing it is refused as soon as one recovery run exists**, with their number, and changes nothing. It waits for transactions that are just creating one. Without any, it can be undone.
-- `ix_steps_reused_from` serves only the check when somebody deletes a run. Nothing does that today, but without it every deletion would read the whole table.
+- `ix_steps_reused_from` serves only the check when somebody deletes a run. Without it every deletion would read the whole table.
 
 ## Deleting old runs
 
-Nothing deletes runs today. When that is built, **a chain has to be deleted as a whole**, the latest run first, or not at all. The foreign keys refuse everything else.
+**A chain is [deleted as a whole](retention.md)**, or not at all. The foreign keys refuse everything else.

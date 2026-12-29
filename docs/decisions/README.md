@@ -20,4 +20,4 @@ rewrite an accepted record. Add a new one that replaces it.
 - [0015: Going on beside a run that stays locked](0015-locked-runs.md) (proposed)
 - [0016: Connectors, credentials and webhooks](0016-connectors.md) (proposed, built, waits for the owner)
 - [0017: Sign-in, roles and audit log](0017-sign-in-and-roles.md) (proposed, built, waits for the owner)
-- [0018: Retention, sensitive data and credentials](0018-retention.md) (proposed, not built, waits for the owner)
+- [0018: Retention, sensitive data and credentials](0018-retention.md) (accepted)

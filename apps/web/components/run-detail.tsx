@@ -7,6 +7,7 @@ import { Ban, Play } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Dialog } from "@/components/dialog";
+import { EmptyRun } from "@/components/empty-run";
 import { RunError } from "@/components/failure-text";
 import { LoadState } from "@/components/load-state";
 import { Pager, usePages } from "@/components/pager";
@@ -71,7 +72,14 @@ export function RunDetail({ id }: { id: string }) {
             />
             <section aria-labelledby="input" className="grid gap-3">
               <h2 id="input">Input</h2>
-              <InputText input={run.input} />
+              {run.emptied_at ? (
+                <p className="border-wait border-l-2 pl-3 text-sm">
+                  An administrator removed the input and all outputs on {formatDate(run.emptied_at)}
+                  . The steps show <code>null</code> instead of them.
+                </p>
+              ) : (
+                <InputText input={run.input} />
+              )}
             </section>
             <Steps id={id} active={isActive(run)} />
             {run.state === "cancelled" && (
@@ -170,13 +178,16 @@ function Actions({ run, reload }: { run: RunWithInput; reload: () => void }) {
           Cancel execution
         </button>
       )}
-      <RunButton
-        workflowId={run.workflow_id}
-        label="Run again"
-        version={run.workflow_version}
-        input={run.input}
-        icon={<Play aria-hidden className="size-4" />}
-      />
+      {!run.emptied_at && (
+        <RunButton
+          workflowId={run.workflow_id}
+          label="Run again"
+          version={run.workflow_version}
+          input={run.input}
+          icon={<Play aria-hidden className="size-4" />}
+        />
+      )}
+      {run.finished_at && !run.emptied_at && <EmptyRun id={run.id} reload={reload} />}
       <Link href={`/workflows/${run.workflow_id}`} className={BUTTON}>
         Open the workflow
       </Link>

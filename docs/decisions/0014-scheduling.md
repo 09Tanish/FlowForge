@@ -25,7 +25,7 @@ time, not even after a crash or with several of them, and PostgreSQL stays the o
 - **Better:** at most one run for each time, by the database and not by timing.
 - **Worse:** one more process to run, and one more connection to PostgreSQL. A scheduler that isn't started means
   that nothing happens, which only `overdue` says.
-- Two tables that grow by one row for each occurrence. Nothing deletes them, as with runs.
+- Two tables that grow by one row for each occurrence. [Deleted after 90 days](../architecture/retention.md), if that is switched on.
 - The scheduler and the API need the same `API_RETRIES_ENABLED`.
 - The scheduler has no metrics yet.
 

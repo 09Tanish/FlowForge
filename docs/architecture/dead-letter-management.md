@@ -243,7 +243,7 @@ Only if all of this is true:
 2. **Everything before it is taken over, too.** So it would get exactly the same inputs again.
 3. Version of the workflow, settings and input of the run are the same. The API ensures that.
 4. The type of node has the same version. Its meaning never changes: see [node contracts](node-contracts.md).
-5. The result still exists. Nothing deletes results today. A deletion of old runs has to treat a chain as one unit.
+5. The result still exists. [Old runs](retention.md) are deleted as a whole chain, and one whose data was removed can't be continued.
 
 **A reused result is as old as the first run.** A price, a token or a list that was loaded then isn't loaded again. Whoever needs fresh data starts a
 normal run.

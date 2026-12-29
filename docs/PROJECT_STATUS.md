@@ -56,11 +56,11 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 | Visual editor, versions, starting and watching runs | [Builder](development/builder.md) |
 | HTTP and data nodes, credentials, webhooks | [Connectors](architecture/connectors.md), [decision 0016](decisions/0016-connectors.md) |
 | Sign-in, roles, users, audit log, limits | [Security](architecture/security.md), [decision 0017](decisions/0017-sign-in-and-roles.md) |
+| Deleting old data, removing the data of a run | [Deleting old data](architecture/retention.md), [decision 0018](decisions/0018-retention.md) |
 | Files for one server with HTTPS | [Deployment](development/deployment.md) |
 
 ## Doesn't exist
 
-- Deleting old data. [Decision 0018](decisions/0018-retention.md) waits for the owner.
 - Nodes that execute code, and connectors for single products.
 - Rights for single workflows, teams, a second factor.
 - A deployment. The files were only tried locally.

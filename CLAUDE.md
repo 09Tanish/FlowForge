@@ -55,9 +55,7 @@ Don't change these silently. A change needs the owner's agreement and a record i
 
 ## Order of work
 
-Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
-
-- A policy for retention, sensitive data and credentials, approved by the owner: before several people use FlowForge.
+Findings with a deadline: `docs/TECHNICAL_DEBT.md`.
 
 ## Layout
 
@@ -75,7 +73,7 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   before changing it.
 - `infrastructure/monitoring`: the optional Prometheus, used only with `docker-compose.monitoring.yml`. `infrastructure/backup`: the backup script.
   `infrastructure/grafana`: dashboards, made by `build.py`. `infrastructure/proxy` and `docker-compose.production.yml`: HTTPS on one server.
-- `services/scheduler`: creates the runs of schedules, in a process of its own (`docker compose --profile scheduling up`).
+- `services/scheduler`: creates the runs of schedules and deletes old data, in a process of its own (`docker compose --profile scheduling up`).
 - `tests/demos`, `tests/benchmarks` and `tests/reliability`: scripts that need Docker. `tests/integration` (Docker required) and `tests/e2e` (running stack required).
 
 ## Coding standards
@@ -99,7 +97,7 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
   `docs/architecture/transaction-boundaries.md`.
 - Never execute a node inside a transaction, or before its `StepStarted` is committed. Lock the run before its steps and
   attempts. Change a run only together with an event, because the engine recognises changes by the last event.
-- Only `wake_runs` locks several runs in one transaction, and only with `SKIP LOCKED`. Nobody waits for a lock while holding another run.
+- Only `wake_runs` and `retention.py` in `packages/shared` lock several runs in one transaction, and only with `SKIP LOCKED`. Nobody waits for a lock while holding another run.
 - `runs.parked` says that a run only waits for a retry. Whatever makes a step waiting or ends the waiting saves it in the same statement.
 - Whoever has to do something that is due queues for the run, with `lock_timeout` and holding nothing else, and looks again with the lock. `SKIP LOCKED` alone
   never reaches a busy run: see `docs/architecture/transaction-boundaries.md#when-a-run-is-always-in-use`.
@@ -122,6 +120,8 @@ Findings with a deadline, from `docs/TECHNICAL_DEBT.md`:
 - A run that has ended never changes. It is continued by a new one, only through `create_recovery_run`, which lets the core decide: `docs/architecture/linked-recovery.md`. Never start a recovery
   or confirm a step without a person.
 - The outputs of a `reused` step are in the run named by `reused_from_run_id`, always directly. Whoever reads `step_outputs` joins with `coalesce(steps.reused_from_run_id, steps.run_id)`.
+- Runs are deleted and emptied only through `delete_chain` and `empty_chain`, always a whole chain: `docs/architecture/retention.md`. What isn't reviewed or hasn't ended is never deleted. `RETENTION_ENABLED`
+  stays `false` by default. Whoever saves something about a run that has ended locks it with `FOR KEY SHARE`, so that it isn't deleted meanwhile.
 - What a step does outside is identified by the first run of its chain: `task.operation`.
 - A connector reaches the network only through `network.request`, ends by itself before its step does, and never saves, logs or returns a secret:
   `docs/development/connectors.md`.

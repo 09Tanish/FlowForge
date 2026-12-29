@@ -1,8 +1,8 @@
 # Known issues and limitations
 
-- **Not ready for several people.** Everybody has to [sign in](architecture/security.md), but there is no approved policy for retention, sensitive data
-  and credentials yet, and the usual Compose file has no HTTPS and publishes all ports on `127.0.0.1` only. Leave it so. The [production file](development/deployment.md) has HTTPS, but was never deployed.
-- **Nothing deletes old data**: runs, events, occurrences of schedules and the audit log grow for good. See [decision 0018](decisions/0018-retention.md).
+- **Not ready for several people.** Everybody has to [sign in](architecture/security.md), and there is an approved [policy for old and sensitive data](architecture/retention.md).
+  But the usual Compose file has no HTTPS and publishes all ports on `127.0.0.1` only. Leave it so. The [production file](development/deployment.md) has HTTPS, but was never deployed.
+- **Old data is only deleted if `RETENTION_ENABLED` is `true` and a scheduler runs.** Otherwise runs, events, occurrences of schedules and the audit log grow for good. Failed runs that nobody reviews always stay. See [deleting old data](architecture/retention.md).
 - **One run executes at most about 145 steps per second** with 4 workers on the [measured machine](benchmarks/phase-2d3.md), because its steps wait for each other while they are
   saved. Many runs together get faster with more workers. See the [measurements](benchmarks/phase-2b.md).
 - **PostgreSQL's default of 100 connections is enough for 11 workers** with the default settings: see
@@ -35,7 +35,7 @@
   OAuth, and their URL can't be built from the input. A secret that somebody writes into another setting than a credential isn't recognised.
 - **A step with an outcome that is unknown can't be given its result by hand.** If the effect happened, finish the run by hand.
 - **Nothing limits how often a [webhook](api/webhooks.md) is delivered**, apart from the signature.
-- **Nothing deletes runs**, and an archived workflow can't be reactivated through the API.
+- An archived workflow can't be reactivated through the API.
 - **Automatic retries and deadlines are built, but switched off.** `API_RETRIES_ENABLED` stays `false` until the owner opens it. **Don't open it for
   data that you need**: from the first draft in format 2 on, there is no way back to an older release except a backup. See [the
   switch](architecture/phase-2c-readiness.md#the-switch).

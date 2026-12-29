@@ -177,6 +177,7 @@ services:
       <<: *common-environment
       API_RETRIES_ENABLED: ${API_RETRIES_ENABLED:-false}
       SCHEDULER_POLL_SECONDS: ${SCHEDULER_POLL_SECONDS:-5}
+      RETENTION_ENABLED: ${RETENTION_ENABLED:-false}
     stop_grace_period: 20s
     depends_on:
       migrate:

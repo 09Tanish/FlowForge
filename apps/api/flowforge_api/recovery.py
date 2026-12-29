@@ -23,6 +23,7 @@ from flowforge_api.runs import (
     VERSION_OF_RUN,
     RunResponse,
     describe_run,
+    keep_run,
     prepare_plan,
     run_not_found,
 )
@@ -116,11 +117,14 @@ async def recover_run(request: Request, response: Response, run_id: UUID) -> Run
     async with transaction(request) as session:
         ended = await _find_run(session, run_id)
         # Before anything else is locked. It keeps the workflow from being archived meanwhile. The
-        # run isn't locked at all: it has ended, or it is refused.
+        # run is only kept from being deleted or emptied: it has ended, or it is refused.
         workflow = await find_workflow(session, ended.workflow_id, lock="share")
         run = await _find_run(session, run_id)
         created = False
         if run.recovered_by_run_id is None:
+            _check_recoverable(run)
+            await keep_run(session, run_id)
+            run = await _find_run(session, run_id)
             _check_recoverable(run)
             check_not_archived(workflow)
             await check_recovery_allowed(request, session)
@@ -166,7 +170,7 @@ async def describe_recovery(
         "skipped_steps": [],
         "repeated_steps": [],
     }
-    if run.state in RECOVERABLE:
+    if run.state in RECOVERABLE and not run.emptied_at:
         try:
             plan = await prepare_plan(run.definition)
             planned = _describe_steps(plan, await load_ended_run(session, plan, run_id))
@@ -226,6 +230,7 @@ async def _find_run(session: AsyncSession, run_id: UUID) -> Row[*tuple[Any, ...]
         Run.state,
         Run.started_at,
         Run.finished_at,
+        Run.emptied_at,
         RECOVERED_BY,
         WorkflowVersion.definition,
     ).join(WorkflowVersion, VERSION_OF_RUN)
@@ -239,6 +244,9 @@ def _check_recoverable(run: Row[*tuple[Any, ...]]) -> None:
     if run.state not in RECOVERABLE:
         message = f"This run is {run.state}. Only one that has failed or was cancelled can go on."
         raise ApiError(409, "run_not_recoverable", message)
+    if run.emptied_at:
+        message = "An administrator removed the data of this run, so nothing can go on with it."
+        raise ApiError(409, "run_emptied", message)
 
 
 def _refused(error: RecoveryError, confirm: list[str]) -> Exception:

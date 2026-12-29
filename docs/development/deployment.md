@@ -2,7 +2,7 @@
 
 How to run FlowForge on one server with HTTPS. The files were [tried locally](#what-was-tried), but **nobody has deployed them yet**.
 
-> **Don't open it to several people before the owner has approved a [policy for retention, sensitive data and credentials](../decisions/0018-retention.md).**
+> The scheduler [deletes old data](../architecture/retention.md) here: runs 90 days after their end, for example. That can't be undone.
 
 ## What it looks like
 
@@ -80,7 +80,7 @@ Every night, for example with cron on the server, and copied to another machine.
 uv run python infrastructure/backup/backup.py backup --env-file .env.production
 ```
 
-[Backup and restoration](../architecture/backup-restoration.md) has the check, the restoration and what to do with steps that were in progress. **Rehearse a restoration once before you rely on it.** Nothing deletes old backups.
+[Backup and restoration](../architecture/backup-restoration.md) has the check, the restoration and what to do with steps that were in progress. **Rehearse a restoration once before you rely on it.** **Delete backups after 30 days yourself**: the [policy](../decisions/0018-retention.md) says so, and nothing does it for you.
 
 ## More workers
 
@@ -100,7 +100,7 @@ Each worker has 4 places and 7 connections to PostgreSQL, which accepts 100 from
 
 The interface can't be reached for a few seconds. [Updating without a pause](../architecture/distributed-workers.md#updating-to-a-new-version) needs several of each process.
 
-**Going back:** the old code only works with the old database. The migrations have a way back, but it refuses to delete data: users, schedules, credentials. So the safe way is to restore the backup into an empty installation of the old release. Whatever happened since then is lost.
+**Going back:** the old code only works with the old database. The migrations have a way back, but it refuses to lose data: users, schedules, credentials, and which runs were emptied. So the safe way is to restore the backup into an empty installation of the old release. Whatever happened since then is lost.
 
 ## Replace secrets
 
@@ -119,7 +119,7 @@ The interface can't be reached for a few seconds. [Updating without a pause](../
 | Nobody can sign in | `create-admin` with another name |
 | Executions stay pending | Is the orchestrator healthy, and at least one worker? |
 | `503 database_unavailable` | `docker compose logs postgres`. Work goes on by itself once it is back. |
-| The disk is full | Nothing is deleted automatically. Free space elsewhere first. **Never delete a volume.** |
+| The disk is full | [Old runs](../architecture/retention.md) are deleted after 90 days, not when space is needed. Free space elsewhere first. **Never delete a volume.** |
 | A step is *in doubt* | [Continue a failed execution](../architecture/recovery-safety.md) after you have looked outside |
 
 ## What was tried

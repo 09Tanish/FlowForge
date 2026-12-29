@@ -110,7 +110,7 @@ If it found 100, and there was a place for all of them, it looks again at once. 
 100 is much faster than 1, and still short enough for a cancellation that has to wait for it. The real code makes 10,000 steps ready in 1.1 to 1.8 seconds, with
 9 to 14 ms for the median transaction.
 
-**This is the only transaction that locks several runs.** [Every other one](transaction-boundaries.md#when-several-transactions-lock) locks a single
+**Only this transaction and the [deletion of old runs](retention.md) lock several runs.** [Every other one](transaction-boundaries.md#when-several-transactions-lock) locks a single
 run, so that nothing can deadlock. This one never *waits* for a run: it takes those that are free. Whoever doesn't wait can't be part of a
 deadlock.
 

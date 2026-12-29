@@ -258,11 +258,14 @@ async def receive(
     run_input, stored = await _input(body)
     run_id = await _start(request, webhook, f"{HOOK_KEY_PREFIX}{webhook.id}:{delivery}", run_input)
     async with transaction(request) as session:
-        saved = await session.scalar(select(Run.input).where(Run.id == run_id))
+        run = (
+            await session.execute(select(Run.input, Run.emptied_at).where(Run.id == run_id))
+        ).one_or_none()
         await session.execute(
             update(Webhook).where(Webhook.id == webhook.id).values(last_received_at=func.now())
         )
-    if canonical_json(saved) != stored:
+    # Nobody can compare it any more if an administrator removed it.
+    if run and not run.emptied_at and canonical_json(run.input) != stored:
         message = "This delivery ID was used for another body."
         raise ApiError(409, "idempotency_key_reused", message)
     return AcceptedResponse(run_id=run_id)

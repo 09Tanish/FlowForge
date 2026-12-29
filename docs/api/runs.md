@@ -11,6 +11,7 @@ wait for that: read the run again to follow it.
 | `GET /runs` | List runs, newest first. Filters: `workflow_id`, `state`. | 200 |
 | `GET /runs/{id}` | Read a run with its input | 200 |
 | `POST /runs/{id}/cancel` | End a run that is pending or running | 200 |
+| `POST /runs/{id}/empty` | [Remove its input and outputs](#remove-the-data-of-a-run). Only administrators. | 200 |
 | `GET /runs/{id}/steps` | List the state of each step, by node ID | 200 |
 | `GET /runs/{id}/steps/{node_id}` | Read a step with its attempts, inputs and outputs | 200 |
 | `GET /runs/{id}/steps/{node_id}/attempts` | List all attempts of a step, newest first | 200 |
@@ -42,6 +43,7 @@ curl -i -X POST http://localhost:8000/api/v1/workflows/07cc7517-c933-4bb7-bca3-9
   "deadline_at": null,
   "error_code": null,
   "trigger": "manual",
+  "emptied_at": null,
   "step_counts": { "pending": 2 },
   "input": { "customer": "Ada" }
 }
@@ -259,3 +261,16 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
 - Steps that wait for others, were skipped or reused have no entry. `GET /runs/{id}/steps` has them.
 - `items` comes in pages, in the order in which the attempts started. What hasn't started yet comes last. The sums are always about the whole run.
 - No inputs, outputs or messages are shown.
+
+## Remove the data of a run
+
+`POST /runs/{id}/empty` erases the input and all outputs, for data that got there by mistake. **It can't be undone**, and includes all runs that [continue each other](recovery.md) with this one.
+The answer is the run with an empty `input` and the time in `emptied_at`. Outputs are `null` from then on. States, times, events and reviews stay. Repeating it is harmless.
+[What else may contain the data](../architecture/retention.md#removing-the-data-of-one-run).
+
+| Status | Code | When |
+| --- | --- | --- |
+| 403 | `forbidden` | You aren't an administrator |
+| 404 | `run_not_found` | There is no such run |
+| 409 | `run_not_finished` | It, or a run that continues it, hasn't ended |
+| 409 | `run_in_use` | Something else uses it at this moment. Try again. |

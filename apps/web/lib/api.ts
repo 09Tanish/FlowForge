@@ -324,6 +324,8 @@ export type Run = {
   recovers_run_id: string | null;
   recovered_by_run_id: string | null;
   step_counts: Partial<Record<StepState, number>>;
+  /** When an administrator removed its input and outputs. Missing from releases before that. */
+  emptied_at?: string | null;
   /** What created it. Missing from releases that don't say. */
   trigger?: string;
 };
@@ -444,6 +446,8 @@ const RUN = {
   recovers_run_id: orNull(isString),
   recovered_by_run_id: orNull(isString),
   step_counts: isCounts,
+  emptied_at: (value: unknown): value is string | null | undefined =>
+    value === undefined || orNull(isString)(value),
   trigger: (value: unknown): value is string | undefined => value === undefined || isString(value),
 };
 export const isError = shape<NonNullable<Attempt["error"]>>({

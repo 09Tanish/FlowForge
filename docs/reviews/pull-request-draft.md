@@ -15,8 +15,8 @@ Not created: nothing is pushed until the owner allows GitHub Actions again. It i
 ## What to look at
 
 1. **Everybody has to sign in now.** Create the first user with `python -m flowforge_api create-admin <name>`. Scripts that use the API need a token.
-2. **Migrations 0008 to 0010.** Their way back refuses to delete schedules, credentials and users.
-3. The [provisional choices](../IMPLEMENTATION_DECISIONS.md), and decisions 0014 to 0018. None is accepted yet.
+2. **Migrations 0008 to 0011.** Their way back refuses to delete schedules, credentials and users, or to forget which runs were emptied.
+3. The [provisional choices](../IMPLEMENTATION_DECISIONS.md), and decisions 0014 to 0017. None is accepted yet. The owner accepted 0018: [old data is deleted](../architecture/retention.md), only if `RETENTION_ENABLED` is `true`.
 4. **A worker claims several steps of one run together.** It is the only change in the heart of the engine: [why](../IMPLEMENTATION_DECISIONS.md#d-6-several-steps-of-one-run-in-one-transaction-2d3).
 
 ## What isn't done

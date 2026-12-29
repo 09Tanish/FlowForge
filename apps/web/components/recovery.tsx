@@ -34,6 +34,7 @@ const OBSTACLES: Record<string, string> = {
   workflow_archived: "The workflow is archived.",
   version_not_runnable: "This release of FlowForge can't execute this version of the workflow.",
   forbidden: FORBIDDEN,
+  run_emptied: "An administrator removed the data of this execution.",
   run_not_recoverable: "What is saved of this execution is incomplete, so it can't be continued.",
 };
 const obstacle = (code: string) => OBSTACLES[code] ?? `The API refused it: ${code}.`;

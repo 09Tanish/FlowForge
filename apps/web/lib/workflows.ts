@@ -126,6 +126,9 @@ export const createRun = (
   });
 export const cancelRun = (id: string) =>
   request(`${runPath(id)}/cancel`, shape<{ id: string }>({ id: isString }), { method: "POST" });
+/** Erases its input and outputs, and those of all runs of its chain. */
+export const emptyRun = (id: string) =>
+  request(`${runPath(id)}/empty`, shape<{ id: string }>({ id: isString }), { method: "POST" });
 
 /** Where the time of a run went: docs/api/runs.md#timeline. Null means not known. */
 export const PHASES = ["place", "queue", "executing", "lost", "retry", "other"] as const;

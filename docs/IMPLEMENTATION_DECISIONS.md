@@ -39,7 +39,7 @@ These are the choices made on the way where the accepted records were silent. Th
 - **Roles:** `viewer` reads, `operator` also starts, cancels and reviews runs, `editor` also changes workflows, schedules and webhooks, `admin` also manages users and credentials and reads the audit log.
 - **On by default.** `API_AUTH_ENABLED=false` is refused outside development and test.
 - Every change is recorded with its user in `audit_log`, without contents.
-- Retention: **nothing is deleted** until the owner approves a policy.
+- Retention: approved by the owner as [decision 0018](decisions/0018-retention.md), with a few [choices made while building it](decisions/0018-retention.md#chosen-while-building-it).
 
 ## D-6 Several steps of one run in one transaction (2D.3)
 

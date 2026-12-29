@@ -166,4 +166,4 @@ The switch stays `false`. After the first use of format 2 or of recovery runs, [
 ## What a backup can't do
 
 - **Everything since the last backup is lost.** Daily backups can lose a day. With continuous archiving (`pg_basebackup` and the write-ahead log) it would be minutes, but it needs storage and care. Proposed: `pg_dump` for development and the first deployment, archiving is decided in Phase 5, with the hosting.
-- **A secret that was removed lives on in old backups.** Belongs to the [policy](../TECHNICAL_DEBT.md#retention-sensitive-data-and-credentials) that is still missing.
+- **A secret that was removed lives on in old backups.** Delete those backups, and all others [after 30 days](retention.md#removing-the-data-of-one-run). A restored backup has the removed data again.

@@ -1,10 +1,10 @@
 # 0018: Retention, sensitive data and credentials
 
-**Status: proposed. Waiting for the owner. Nothing deletes anything yet.**
+**Status: accepted by the owner on 2026-12-29.** Built: [deleting old data](../architecture/retention.md).
 
 [Decision 0007](0007-persistence.md) asked for this policy before several people use FlowForge.
 
-## Proposal
+## Decision
 
 | Data | Kept for | Then |
 | --- | --- | --- |
@@ -22,12 +22,17 @@
   Backups that contain it are deleted early.
 - **Credentials** are only in the store, encrypted, with the hosts they may be sent to. They are replaced once a year, and at once when somebody leaves who knew them. `CREDENTIALS_KEY` is kept apart from the backups.
 
-## What has to be built after the approval
+## Answers to the open questions
 
-A job that deletes in small portions, the button that empties one run, and tests that no run in progress and no half of a chain is ever deleted. **None of it exists**, because deleting can't be undone and the times are the owner's choice.
+The owner approved the proposal as it was: 90 days for runs, 1 year for the audit log, every user sees all inputs and outputs, and only administrators empty a run.
 
-## Questions for the owner
+## Chosen while building it
 
-1. Are 90 days for runs and 1 year for the audit log right? Laws or contracts may ask for something else.
-2. May every user see all inputs and outputs?
-3. Who may empty a run: only administrators?
+The owner hasn't confirmed these. The first four delete less than the text above allows.
+
+- **Off by default**, and on in the production file. Existing data of a development installation stays.
+- **Reviewed** means `resolved` or `ignored`. A failure that somebody still investigates stays.
+- **In a chain, each failed run needs a review**, also if a later one succeeded.
+- An occurrence with a run is deleted together with that run, and not before.
+- **Emptying a run empties its whole chain.** This is more than "one run". The others have a copy of the input and use its results, so the data would still be there.
+- Replacing the name of a user, a value in a published version, and deleting backups [stay work by hand](../architecture/retention.md#removing-the-data-of-one-run).

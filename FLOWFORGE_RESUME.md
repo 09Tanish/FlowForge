@@ -7,7 +7,7 @@ Checkpoint of the continuous run. The commit is the newest one of `work/flowforg
 | Branch | `work/flowforge-complete`, from `5a0b0d5`. Not pushed: no quota for GitHub Actions. |
 | State of each part | [docs/MASTER_PROGRESS.md](docs/MASTER_PROGRESS.md) |
 | What is missing | [docs/REMAINING_WORK.md](docs/REMAINING_WORK.md) |
-| Choices that the owner hasn't confirmed | [docs/IMPLEMENTATION_DECISIONS.md](docs/IMPLEMENTATION_DECISIONS.md), decisions 0014 to 0018 |
+| Choices that the owner hasn't confirmed | [docs/IMPLEMENTATION_DECISIONS.md](docs/IMPLEMENTATION_DECISIONS.md), decisions 0014 to 0017, and [choices for 0018](docs/decisions/0018-retention.md#chosen-while-building-it) |
 | Rules | [CLAUDE.md](CLAUDE.md) |
 
 ## Done

@@ -102,6 +102,7 @@ sequenceDiagram
 | Save a result, also [several](#several-results-in-one-transaction) of one run | Run | Outputs, end of the attempt, all steps it decides, the end of the run if it was the last, the event |
 | Save a failure | Run | End of the attempt with its code. Either the step as waiting, with its time and its count, or as failed with the final reason and everything that follows. `parked`, the event |
 | [Wake](retry-scheduling.md#making-steps-ready) due steps | Up to 100 runs, without waiting: `SKIP LOCKED` | Steps as ready, `parked` off, one event for each step |
+| [Delete or empty](retention.md) old runs | All runs that continue each other, without waiting: `SKIP LOCKED` | Nothing, unless all of them were locked and have ended. Then all or none. |
 | End a run at its [deadline](retry-scheduling.md#deadlines) | Run | The run as failed with its code, all unfinished steps and open attempts as cancelled, the event |
 | Wake or end a run that others always use | That run, [with a limit](#when-a-run-is-always-in-use) for the wait | The same |
 | Renew a lease | The attempt | The end of the lease |

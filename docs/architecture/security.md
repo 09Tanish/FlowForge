@@ -76,7 +76,7 @@ If nobody can sign in any more, the same command with another name helps.
 ## What is saved about people
 
 Name, role, times of sign-in, sessions, and the [audit log](../api/auth.md#the-audit-log). A refused sign-in is only in the log of the process, without the name that was entered, because people type passwords there by mistake.
-**Nothing deletes any of it yet**: see below.
+Sessions are deleted after 30 days and the audit log after a year, [if that is switched on](retention.md). Users stay.
 
 ## Not protected
 
@@ -86,4 +86,3 @@ Name, role, times of sign-in, sessions, and the [audit log](../api/auth.md#the-a
 - No second factor, no sign-in through another service, no reset of a password by mail. An administrator sets a new one.
 - Behind a proxy that the API doesn't trust, all people seem to have one address, and the limit of 100 wrong passwords counts for all of them together. The [production file](../development/deployment.md) sets `FORWARDED_ALLOW_IPS`, and there
   the API can only be reached through the proxy.
-- **Policy for retention, removal of sensitive data and credentials:** the owner's [condition](../TECHNICAL_DEBT.md#retention-sensitive-data-and-credentials) before several people use FlowForge. It is **open**.

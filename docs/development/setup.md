@@ -55,6 +55,7 @@ remove the old container by itself.
 | `API_RETRIES_ENABLED` | Accepts workflows in format 2, with retries and a deadline, and continues failed runs. `false`, and [should stay so](../KNOWN_ISSUES.md) until it is released. |
 | `API_AUTH_ENABLED`, `API_AUTH_SECRET`, `API_COOKIE_SECURE`, `API_REQUESTS_PER_MINUTE` | Sign-in and limits. See [security](../architecture/security.md#settings). |
 | `SCHEDULER_POLL_SECONDS` | The longest pause of the scheduler, at most 5 seconds. See [scheduler](../../services/scheduler/README.md). |
+| `RETENTION_ENABLED` | `true`: the scheduler [deletes old data](../architecture/retention.md). Default `false`. |
 | `CREDENTIALS_KEY`, `CREDENTIALS_OLD_KEY` | Encrypt [credentials](../api/credentials.md#the-key) and webhook secrets. Empty: both are off. |
 | `CONNECTOR_ALLOWED_PRIVATE_HOSTS` | Hosts in private or local networks that [HTTP nodes](../architecture/connectors.md#what-may-be-reached) may reach. Empty: none. |
 | `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Those of the delivery through Redis are in [Redis delivery](../architecture/redis-delivery.md#settings). `.env.example` lists what Compose passes on. |

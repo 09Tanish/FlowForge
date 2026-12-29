@@ -191,6 +191,7 @@ async def test_each_role_may_do_what_it_needs(http: AsyncClient, member: Member)
     assert await send(operator, "POST", f"{workflow}/runs", {"input": {}}) == 201
     assert await send(editor, "POST", f"{workflow}/runs", {"input": {}}) == 201
     for who in (viewer, operator, editor):
+        assert await send(who, "POST", f"/runs/{uuid4()}/empty") == 403
         assert await send(who, "GET", "/users") == 403
         assert await send(who, "GET", "/audit") == 403
 

@@ -11,6 +11,7 @@ from uuid import UUID
 from flowforge_scheduler.config import SchedulerSettings
 from flowforge_scheduler.healthcheck import HEALTH_FILE
 from flowforge_scheduler.occurrences import UnhandledScheduleError, handle_next, seconds_until_next
+from flowforge_scheduler.retention import Retention
 from flowforge_shared.database import create_engine, is_unavailable
 from flowforge_shared.runs import close_database
 
@@ -24,6 +25,7 @@ MAX_PAUSE_SECONDS = 5.0
 async def run_scheduler(settings: SchedulerSettings, stopping: asyncio.Event) -> None:
     database = create_engine(settings, "flowforge-scheduler")
     aside: dict[UUID, float] = {}  # Until when, by monotonic().
+    retention = Retention()
     about = {"version": version("flowforge-scheduler")}
 
     async def work() -> None:
@@ -34,6 +36,8 @@ async def run_scheduler(settings: SchedulerSettings, stopping: asyncio.Event) ->
                 for schedule_id in [one for one, until in aside.items() if until <= now]:
                     del aside[schedule_id]
                 busy = await handle_next(database, settings, list(aside))
+                if not busy and settings.retention_enabled:
+                    busy = await retention.delete_some(database, settings)
                 pause = 0.0
                 if not busy:
                     pause = await seconds_until_next(database, settings, list(aside))

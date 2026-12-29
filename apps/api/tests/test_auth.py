@@ -58,6 +58,7 @@ async def test_changes_are_for_administrators_until_a_rule_says_otherwise(app: F
         "POST /users",
         "PATCH /users/{user_id}",
         "GET /audit",
+        "POST /runs/{run_id}/empty",
         "POST /credentials",
         "PUT /credentials/{credential_id}/secret",
         "DELETE /credentials/{credential_id}",

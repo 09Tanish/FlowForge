@@ -54,7 +54,10 @@ services:
   scheduler:
     <<: *restricted
     profiles: !reset []
-    environment: *environment
+    environment:
+      <<: *environment
+      # The policy that the owner approved: docs/architecture/retention.md
+      RETENTION_ENABLED: "true"
 
   web:
     <<: *restricted

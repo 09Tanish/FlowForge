@@ -29,6 +29,7 @@ const ACTIONS: Record<string, [words: string, at?: string]> = {
   archive: ["Archived a workflow", "/workflows"],
   submit_run: ["Started an execution", "/executions"],
   cancel_run: ["Cancelled an execution", "/executions"],
+  empty_run: ["Removed the data of an execution", "/executions"],
   recover_run: ["Continued an execution", "/executions"],
   save_review: ["Reviewed a failure", "/failures"],
   create_schedule: ["Created a schedule", "/schedules"],

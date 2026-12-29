@@ -18,7 +18,6 @@ Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-rel
 | **2D is accepted** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. **Four trial corrections failed**, so milestone 2D.3 begins with a design. |
 | **2D is accepted** | Throughput of one large run | A **decision with numbers**, not surely a correction: P2-9 asks for it. Milestone 2D.3. |
 | **The switch for retries is opened** | Nobody starts backups regularly. The [script](architecture/backup-restoration.md#the-script) exists since 2D.5. | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
-| **Several people use it** | Policy for retention, sensitive data and credentials | The owner's condition since decision 0007. [Proposal 0018](decisions/0018-retention.md) waits. |
 | **Several people use it** | `main` isn't protected | A setting for the owner, possible at any time |
 | **Production** | F-16, what is left of it | Nothing in our own code. Caddy needs a newer release, because the internet reaches it. |
 | **Production** | Handlers can't be stopped, foreign code isn't isolated | Connectors [end by themselves](development/connectors.md). Before the first client library that can't, or code of users |
@@ -35,27 +34,20 @@ Deferred, each with its reason:
 | Runs with several steps after a storm of retries | Decided in [0012](decisions/0012-fairness-after-an-outage.md): not before Phase 5 |
 | Names in the list of failures, 0.8 s for recovering 10,000 steps, `/operations` beside 100,000 steps | Measured, rare, nobody else waits. The metrics don't use that query. |
 | Entering a result by hand, which outputs a node wanted to send | Not built with the [connectors](architecture/connectors.md#what-a-crash-can-mean) |
-| Deleting a chain of runs as a whole | Part of the policy for retention |
+| Deleting a run of 10,000 steps takes about 9 seconds, and schedules wait for it | Rare, and nothing is lost: [deleting old data](architecture/retention.md#how). An index for it would make every event more expensive. |
 | API types copied by hand, `"schema_version": true`, late result logged as an error | No wrong result |
 
 ## Needed at a fixed point
 
-| ID | Severity | Finding | Correct before |
-| --- | --- | --- | --- |
-| – | Owner's requirement | No approved policy for retention, sensitive data and credentials. [Proposed](decisions/0018-retention.md). | **Several people use FlowForge** |
+Nothing at the moment.
 
 ### Retention, sensitive data and credentials
 
-The owner accepted [decision 0007](decisions/0007-persistence.md) under this condition: keeping everything for good is
-fine for local development, but a policy has to be approved **before a deployment for several users**. It has to answer:
+The owner's condition since [decision 0007](decisions/0007-persistence.md). [Decision 0018](decisions/0018-retention.md) was approved on 2026-12-29, and [deleting old data](architecture/retention.md) is built. What stays:
 
-- **Retention:** how long runs, their data and events are kept. Nothing deletes them today. One run of 10,000 steps
-  leaves about 50,000 rows.
-- **Removal of sensitive data:** how a secret gets out of a published version, which a trigger protects, and out of
-  inputs and outputs. Today an administrator has to disable the trigger by hand. Backups are part of the question.
-- **Credentials:** workflows must refer to a credential instead of containing it. FlowForge [has a store](api/credentials.md)
-  for them, but can't recognise a secret that somebody writes into another setting.
-- **Who may see the data:** everybody who is signed in can read all inputs and outputs.
+- A secret gets out of a **published version** only by hand, because a trigger protects it.
+- FlowForge has a [store for credentials](api/credentials.md), but can't recognise a secret that somebody writes into another setting.
+- Everybody who is signed in can read all inputs and outputs. The owner approved that.
 
 ## Correct when the area is next changed
 

@@ -1,7 +1,7 @@
 # Database schema
 
 Sixteen tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
-to `0010` create it. A test compares every column, constraint and index of the two. The reasons are in
+to `0011` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
@@ -186,12 +186,13 @@ also by hand.
 | Unique | `(workflow_id, idempotency_key)`: one run for each request, however often it is repeated. `recovers_run_id`: each run is continued once. |
 | Checks | `state` is one of the core's run states. `finished_at` is set exactly when the run has ended. `parked`: only while it is running. `error_code`: only `deadline_exceeded`, and only if it has failed. `recovery`: both links and no key, or a key and no links. |
 | Triggers | The [links](recovery-lineage.md#why-it-is-a-chain) lead to a run that has ended, and never change. Only an engine that [knows recovery runs](linked-recovery.md#old-processes) may execute one. |
-| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs that aren't parked, by the last claim. `deadline`: `deadline_at` of running runs. `failed`: `(finished_at, id)` of failed runs, for the [list of failures](../api/failures.md). `origin`: `(origin_run_id, created_at, id)` of recovery runs. |
+| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs that aren't parked, by the last claim. `deadline`: `deadline_at` of running runs. `failed`: `(finished_at, id)` of failed runs, for the [list of failures](../api/failures.md). `origin`: `(origin_run_id, created_at, id)` of recovery runs. `finished_at`: `(finished_at, id)` of ended runs, for the deletion. |
 | Written by | Creating a run, every event that changes its state, and every claim |
-| Kept | Until someone deletes it. Nothing deletes runs yet. |
+| Kept | Until it is [old enough](retention.md), if that is switched on |
 
 `started_at` and `finished_at` are null until then. `claimed_at` is when a step of the run was last claimed. It decides
 [whose turn it is](task-claiming.md#order-and-fairness), and nothing else. `deadline_at` is null if the workflow has no [deadline](retry-scheduling.md#deadlines).
+`emptied_at` is when an administrator [removed its input and outputs](retention.md#removing-the-data-of-one-run): only after the end.
 `parked` is true while the run [only waits for a retry](retry-scheduling.md#parked-runs).
 
 ### `steps`
@@ -292,7 +293,7 @@ When a [schedule](scheduling.md) runs a pinned version, with which input and rul
 | Checks | `outcome` is known. `run_id` exactly for `run_created`. `reason` exactly for `refused`. `missed` isn't negative. |
 | Unique | `run_id` |
 | Written by | Only the scheduler |
-| Kept | As long as the schedule and the run |
+| Kept | As long as the run, or [90 days](retention.md) without one, if that is switched on |
 
 ### `credentials`
 
@@ -323,7 +324,7 @@ Deliveries have no table: each one is a run with the idempotency key `hook:<webh
 | Unique | `users.name`, in small letters |
 | Checks | `role` is viewer, operator, editor or admin |
 | Written by | Only the API, and its command `create-admin`. `audit_log` in the transaction of the change, so that neither exists without the other. |
-| Kept | For good. The policy for retention has to decide. |
+| Kept | Users for good. [Sessions 30 days, the log 1 year](retention.md), if that is switched on. |
 
 Passwords are saved only with scrypt, and tokens only as SHA-256.
 

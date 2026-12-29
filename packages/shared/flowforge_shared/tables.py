@@ -190,6 +190,7 @@ class Run(Base):
             "AND (recovers_run_id IS NULL) = (idempotency_key IS NOT NULL)",
             "recovery",
         ),
+        CheckConstraint("emptied_at IS NULL OR finished_at IS NOT NULL", "emptied_at"),
         # Each run is continued at most once, so that recovery runs form a chain.
         Index(
             "uq_runs_recovers_run_id",
@@ -219,6 +220,13 @@ class Run(Base):
             "deadline_at",
             postgresql_where=text("state = 'running' AND deadline_at IS NOT NULL"),
         ),
+        # For the deletion of old runs.
+        Index(
+            "ix_runs_finished_at",
+            "finished_at",
+            "id",
+            postgresql_where=text("finished_at IS NOT NULL"),
+        ),
         Index("ix_runs_failed", "finished_at", "id", postgresql_where=text("state = 'failed'")),
     )
 
@@ -243,6 +251,8 @@ class Run(Base):
     # The run that this one continues, and the first run of that chain. A trigger checks them.
     recovers_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("runs.id"))
     origin_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("runs.id"))
+    # When an administrator removed its input and its outputs.
+    emptied_at: Mapped[datetime | None] = mapped_column(Timestamp)
 
 
 class Step(Base):
