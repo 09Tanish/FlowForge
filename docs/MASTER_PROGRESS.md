@@ -11,7 +11,7 @@ PENDING, IN PROGRESS, IMPLEMENTED (built), VERIFIED (its checks passed), BLOCKED
 | 2D.3 Performance | VERIFIED: one large run 67 % faster. The locked run waits for the owner. | [Benchmark](benchmarks/phase-2d3.md), [proposal 0015](decisions/0015-locked-runs.md) |
 | 2D.4 Limits and failures | VERIFIED: 18 of 20 scenarios pass, two have a finding | [Results](benchmarks/phase-2d4.md) |
 | 2D.5 Backup | VERIFIED | [Benchmark](benchmarks/phase-2d5.md#backup), `test_backup.py` |
-| 2D.5 Endurance | 30 minutes and 2 hours VERIFIED, 8 hours **FAIL** because of [the test itself](benchmarks/phase-2d5.md#why-the-8-hours-failed), to be repeated | [Benchmark](benchmarks/phase-2d5.md) |
+| 2D.5 Endurance | VERIFIED: 30 minutes, 2 hours and [8 hours](benchmarks/phase-2d5.md#the-8-hours-that-passed). The first 8 hours failed because of [the test itself](benchmarks/phase-2d5.md#why-the-8-hours-failed). | [Benchmark](benchmarks/phase-2d5.md) |
 | 2E Scheduling | VERIFIED | [Design](architecture/scheduling.md), [decision 0014](decisions/0014-scheduling.md), `test_schedules.py` |
 | 3 Visual builder | VERIFIED | [Guide](development/builder.md), [screenshots](demonstrations/phase-3/), end-to-end tests |
 | 4 Integrations | VERIFIED with local services. **Real ones: NOT RUN.** | [Connectors](architecture/connectors.md), [decision 0016](decisions/0016-connectors.md), `test_integrations.py`, [screenshots](demonstrations/phase-4/) |

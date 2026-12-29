@@ -12,15 +12,14 @@ Checkpoint of the continuous run. The commit is the newest one of `work/flowforg
 
 ## Done
 
-2D.1 (accepted), 2D.2 to 2D.5 except the 8 hours, 2E, 3, 4 and 5 are built and tested locally: [test report](docs/reviews/final-test-report.md).
+2D.1 (accepted), 2D.2 to 2D.5, 2E, 3, 4 and 5 are built and tested locally: [test report](docs/reviews/final-test-report.md).
 
-Two scenarios fail with a finding, R13 (F-25) and R19 (proposal 0015). The first 8 hours failed [because of the test itself](docs/benchmarks/phase-2d5.md#why-the-8-hours-failed). One integration test was too late [on an overloaded machine](docs/reviews/final-test-report.md#the-test-that-failed).
+Two scenarios fail with a finding, R13 (F-25) and R19 (proposal 0015). The first 8 hours failed because of the test itself, and the [complete repetition](docs/benchmarks/phase-2d5.md#the-8-hours-that-passed) passed. One integration test was too late [on an overloaded machine](docs/reviews/final-test-report.md#the-test-that-failed).
 
 ## Next
 
-1. The [test of 8 hours](docs/benchmarks/phase-2d5.md#the-8-hours), repeated since 2026-12-29 with the corrected comparison, if its result isn't there yet. Then write it into the benchmark, the [draft for the acceptance of 2D](docs/acceptance/phase-2d-acceptance.md), the progress and the test report.
-2. The owner's [decisions](docs/REMAINING_WORK.md#for-the-owner).
-3. When GitHub Actions are allowed again: push, create the [pull request](docs/reviews/pull-request-draft.md), watch CI.
+1. The owner's [decisions](docs/REMAINING_WORK.md#for-the-owner).
+2. When GitHub Actions are allowed again: push, create the [pull request](docs/reviews/pull-request-draft.md), watch CI.
 
 ## Rules of this run
 

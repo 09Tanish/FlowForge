@@ -30,6 +30,7 @@ Load: small runs, chains, runs of 400 steps, retries, runs that fail and are con
 | **30 minutes**, the same with caches of 5,000 steps | **PASS** | 2,796 | 103,673 | 5 | 95.4 MiB, +0.2 in 28 minutes | [jsonl](phase-2d5-30min.jsonl) |
 | **2 hours**, 4 workers, 70 % load, caches of 5,000 steps | **PASS** | 15,686 | 740,963 | 23 | 94.5 MiB, +3.4 in 104 minutes | [jsonl](phase-2d5-2h.jsonl) |
 | **8 hours**, 4 workers, 60 % load, caches of 5,000 steps | **FAIL**, because of [a wrong comparison in the test](#why-the-8-hours-failed) | 54,786 | 2,662,682 | 31 | 95.8 MiB, +6.9 in 7 hours 13 minutes | [jsonl](phase-2d5-8h.jsonl) |
+| **8 hours, the complete repetition** with the corrected comparison, on 2026-12-29 | [**PASS**](#the-8-hours-that-passed) | 53,186 | 2,597,426 | 31 | 97.1 MiB, +7.0 in 5 hours 11 minutes | [jsonl](phase-2d5-8h-2.jsonl) |
 
 In all of them every run ended as it should, and each step had one result. In the 2 hours, 338 requests had no answer, because PostgreSQL was away three times for a minute. Workers, orchestrators, a frozen worker, an emptied Redis, and outages of both services took turns every 5 minutes.
 
@@ -47,13 +48,26 @@ The test said: `orchestrator-b has more threads: 1, then 2`, and `more files: 7,
 - Seven planned breakdowns killed the active one, and each time the other took over. After an odd number of them, `orchestrator-b` was active instead of `orchestrator-a`. The test compared each name with itself. The 2 hours had an even result by chance.
 - The test now compares the active one with the active one, and the other with the other. No limit changed, and [a test](../../tests/integration/test_endurance_check.py) shows that real growth is still found. With that comparison the recorded values of the 8 hours have no problem.
 
-**The result stays FAIL until a complete test of 8 hours passes with the corrected comparison.** What it showed otherwise:
+**This test stays a FAIL.** The [complete repetition](#the-8-hours-that-passed) passed. What the first one showed otherwise:
 
 - Every run ended as it should. 300 of them were replayed from their events, and 6,828 effects outside were compared.
 - The speed was the same at the end: 93.3 steps per second in the first tenth, 92.3 in the last.
 - 17 attempts were lost, all around breakdowns, and repeated. 1,151 requests had no answer, while PostgreSQL was away.
 - **Workers grew slowly but steadily, by about 1 MiB an hour**, also with constant caches. That is about 1 % an hour, and the limit is 5 %. Its cause isn't known. At that rate it would be about 160 MiB more after a week, which wasn't measured.
 - During the test, small tests and checks of the source ran beside it on the same machine.
+
+### The 8 hours that passed
+
+Commit `144c8df`, 480.05 minutes without a pause, finished on 2026-12-29 at 19:35 UTC. No limit was changed. The other tests of the project didn't run beside it, only short checks of its state.
+
+- Every run ended as it should. 300 of them were replayed from their events, and 6,555 effects outside were compared, without a problem.
+- The speed didn't fall: 90.1 steps per second in the first tenth, 97.0 in the last.
+- 25 attempts were lost and repeated, all around the breakdown of a worker or of PostgreSQL. 1,054 requests had no answer.
+- **Workers again grew by about 1 MiB an hour**, 0.9 to 2.0 %. The cause still isn't known. The limit is 5 %.
+- **For orchestrators the program reports up to 22 % an hour, and that isn't a leak.** One takes about 11 MiB more within minutes when it becomes the active one, and a line drawn through both parts looks steep. Before and after that it grew by about 1 MiB an hour too.
+  The test objects only to more than 5 % an hour together with more than 20 MiB, and the most was 17.3 MiB.
+
+It says nothing about days or weeks of operation, several machines, or a higher load.
 
 ### The 8 hours
 

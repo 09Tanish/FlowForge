@@ -34,7 +34,7 @@ Without the other half it passed 5 of 5 times, once of them with metrics. The li
 | [20 scenarios with breakdowns](../benchmarks/phase-2d4.md) | 18 PASS, 2 FAIL with findings |
 | [Speed](../benchmarks/phase-2d3.md) | One large run 67 % faster with 4 workers |
 | [Backup and restore](../benchmarks/phase-2d5.md#backup) | PASS: 100,001 runs saved in 18 seconds, restored and compared in 67 |
-| [Endurance](../benchmarks/phase-2d5.md#endurance) | 30 minutes PASS, 2 hours PASS. 8 hours **FAIL** because of [a wrong comparison in the test](../benchmarks/phase-2d5.md#why-the-8-hours-failed). It is repeated. |
+| [Endurance](../benchmarks/phase-2d5.md#endurance) | 30 minutes PASS, 2 hours PASS. 8 hours: first **FAIL** because of [a wrong comparison in the test](../benchmarks/phase-2d5.md#why-the-8-hours-failed), then the complete repetition [PASS](../benchmarks/phase-2d5.md#the-8-hours-that-passed). |
 
 ## Not tested
 

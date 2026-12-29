@@ -5,7 +5,6 @@ What is required and not verified yet. A line is removed only when its evidence 
 | | Requirement | Source | Status |
 | --- | --- | --- | --- |
 | 2D.3 | Design for a locked run (O-6) is written, and is built only if the owner agrees | [Proposal 0015](decisions/0015-locked-runs.md) | BLOCKED |
-| 2D.5 | Endurance of 8 hours, once more: the first ended with FAIL because of the test itself. 30 minutes and 2 hours have passed. | [Results](benchmarks/phase-2d5.md#endurance) | IN PROGRESS |
 | 4 | Real services with real credentials | [Connectors](architecture/connectors.md) | BLOCKED: needs accounts |
 | 5 | A newer Caddy without known vulnerabilities | [F-16](TECHNICAL_DEBT.md#f-16-known-vulnerabilities-in-the-container-images) | BLOCKED: waits for a release |
 | All | The new CI jobs on GitHub | `ci.yml` | BLOCKED: no quota |

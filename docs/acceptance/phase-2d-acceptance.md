@@ -20,7 +20,7 @@ The conditions are those of the [plan](../architecture/phase-2d-readiness.md#mil
 | 2D.4 | Dashboards and alerts as files | PASS | [Monitoring](../development/monitoring.md), `alerts.test.yml` |
 | 2D.5 | 30 minutes | PASS. The first attempt failed because of full caches, not a leak. | [Benchmark](../benchmarks/phase-2d5.md#endurance) |
 | 2D.5 | 2 hours | PASS | [Benchmark](../benchmarks/phase-2d5.md) |
-| 2D.5 | 8 hours | **FAIL**, because the test compared wrongly. To be repeated. | [Reason](../benchmarks/phase-2d5.md#why-the-8-hours-failed) |
+| 2D.5 | 8 hours | PASS in the complete repetition. The first attempt failed because [the test compared wrongly](../benchmarks/phase-2d5.md#why-the-8-hours-failed). | [Benchmark](../benchmarks/phase-2d5.md#the-8-hours-that-passed) |
 | 2D.5 | Backup restored on another server | PASS | `test_backup.py`, [100,001 runs](../benchmarks/phase-2d5.md#backup) |
 
 ## Questions for the owner
@@ -30,6 +30,6 @@ The conditions are those of the [plan](../architecture/phase-2d-readiness.md#mil
 | Is a lost attempt that is noticed after 10 seconds acceptable, if **all** workers stand still at once (F-25)? | **Yes**, until 0015 is decided. Nothing is lost. |
 | Is it acceptable that cancelling 1,000 large runs takes 9 seconds, and up to 23 beside other work (F-26)? | **Yes** |
 | May [proposal 0015](../decisions/0015-locked-runs.md) be tried? | **Yes**, with its own rules for keeping it |
-| Is 2D accepted? | Only after the three long tests |
+| Is 2D accepted? | The three long tests have passed. Open are the goal beside a locked run (2D.3) and the questions above. **Yes**, with these limitations. |
 
 `API_RETRIES_ENABLED` stays `false`, whatever is decided here.
