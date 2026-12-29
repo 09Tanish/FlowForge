@@ -9,6 +9,8 @@ ARG NEXT_PUBLIC_API_URL
 RUN NEXT_PUBLIC_API_URL="$NEXT_PUBLIC_API_URL" npm run build
 
 FROM node:24.24.0-alpine
+# Corrections of Alpine that the base image doesn't have yet.
+RUN apk upgrade --no-cache
 # npm and the others aren't needed any more, and bring packages with known vulnerabilities.
 RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
   /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn*

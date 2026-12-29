@@ -12,10 +12,11 @@ from contextlib import suppress
 
 import pytest
 from prometheus_client.parser import text_string_to_metric_families
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from flowforge_shared import metrics
 from flowforge_shared.config import Settings
-from flowforge_shared.database import OwnConnection, _Pool, create_engine
+from flowforge_shared.database import OwnConnection, _MeasuredPool, _Pool, create_engine
 from flowforge_shared.logging import JsonFormatter
 from flowforge_shared.metrics import Metrics
 
@@ -348,6 +349,16 @@ async def test_a_task_has_the_unit_of_its_own_transaction(worker: str) -> None:
     found = await scrape(worker)
     assert found["flowforge_db_statement_seconds_count[claim]"] == 2
     assert found["flowforge_db_statement_seconds_count[load]"] == 1
+
+
+@pytest.mark.parametrize("pool", [_Pool, _MeasuredPool])
+async def test_the_pool_only_logs_problems(
+    pool: type[_Pool], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    engine = create_async_engine("postgresql+asyncpg://nowhere/x", poolclass=pool)
+    await engine.dispose()
+    assert caplog.records == []
 
 
 async def test_an_engine_without_metrics_is_the_usual_one() -> None:

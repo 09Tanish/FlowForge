@@ -125,6 +125,12 @@ class _MeasuredPool(_Pool):
         return {"used": self.checkedout(), "idle": self.checkedin(), "limit": self.size()}
 
 
+# SQLAlchemy keeps its loggers at WARNING, but names those of a pool after its class. Below that,
+# they repeat the messages of exceptions, which may contain data.
+for _pool in (_Pool, _MeasuredPool):
+    logging.getLogger(f"{__name__}.{_pool.__name__}").setLevel(logging.WARNING)
+
+
 class _MeasuredSession(Session):
     """Has the listener below once, which is much cheaper than a listener for each session."""
 

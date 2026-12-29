@@ -10,7 +10,7 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestones 2A, 2B, 2C and 2D.1 accepted. The rest is [in progress](MASTER_PROGRESS.md). | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 2 | Milestones 2A, 2B, 2C and 2D.1 accepted. The rest is [built, not accepted](MASTER_PROGRESS.md). | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
 | 3 to 5 | Built locally, not accepted | [Progress](MASTER_PROGRESS.md) |
 
 ## Works today
@@ -72,7 +72,7 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
 | 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). 2C.2 accepted, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). 2C.3 accepted, [PR 15](https://github.com/09Tanish/FlowForge/pull/15). 2C.4 accepted, [PR 16](https://github.com/09Tanish/FlowForge/pull/16). [2C as a whole](acceptance/phase-2c-acceptance.md) accepted, switched off. 2C.5 accepted, [PR 17](https://github.com/09Tanish/FlowForge/pull/17). |
-| 2D Observability and reliability | Metrics, timeline of a run, bottlenecks, limits, long tests, backup | **Architecture accepted**: [decision 0013](decisions/0013-observability-and-reliability.md), [PR 18](https://github.com/09Tanish/FlowForge/pull/18). 2D.1 accepted on 2026-12-28. 2D.2 to 2D.5 in progress. |
+| 2D Observability and reliability | Metrics, timeline of a run, bottlenecks, limits, long tests, backup | **Architecture accepted**: [decision 0013](decisions/0013-observability-and-reliability.md), [PR 18](https://github.com/09Tanish/FlowForge/pull/18). 2D.1 accepted on 2026-12-28. 2D.2 to 2D.5 [built and tested](MASTER_PROGRESS.md), not accepted. |
 | 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
 
 ### Milestone 2D.1, metrics

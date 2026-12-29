@@ -60,7 +60,7 @@ How much is new: 11 of 20 scenarios need new tests or longer ones. R7, R8 and R1
 
 ## Stability over a long time
 
-**Status of all four: NOT RUN.** So nothing is claimed about long operation. The longest test that ever ran is [a few minutes](../benchmarks/phase-2c5.md).
+**Status:** see the [results](../benchmarks/phase-2d5.md#endurance). The 24 hours: NOT RUN. Nothing is claimed about a longer operation than the longest test that passed.
 
 | | Short | Development | Overnight | Extended |
 | --- | --- | --- | --- | --- |
@@ -91,5 +91,6 @@ The disk space is calculated: 200 steps per second for this machine, the share a
 | Backlog after an outage | Not worked off after twice the duration of the outage |
 
 Memory needs care: Python doesn't give everything back, and the caches fill up to [50,000 steps](execution-engine.md#the-cache). So the first 10 % don't count.
+That isn't enough for 30 minutes: the caches need 10 to 20. The tests therefore run with caches of a tenth (`--cached-steps 5000`), which are full after a minute. The limits stay the same, and a real leak shows sooner.
 
 The report has the seed, commit, machine, all breakdowns with their times, and the raw values as `.jsonl`, like the benchmarks today. **A test that was interrupted counts as NOT RUN**, not as a shorter PASS.

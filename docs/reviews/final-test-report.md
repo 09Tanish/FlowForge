@@ -17,9 +17,10 @@ PASS means that the command ran completely and ended with 0.
 | Recovery in the browser, switch open for the test | `E2E_RECOVERY=1 npm test` | PASS, 5 |
 | Errors in the logs of that system | search for `ERROR` and `CRITICAL` | 0 |
 | Demonstrations | `demonstrate`, `deliver`, `distribute`, `retry`, `recover` | PASS. The last two failed first: their own script gave the API an argument that it takes as a command since Phase 5. Corrected, and run again. |
-| Known vulnerabilities in images, high or critical | Trivy 0.77.0 | None in our libraries. The web image has one with a correction, `busybox` ([F-16](../TECHNICAL_DEBT.md)). The Python images have 16 without one. |
+| Known vulnerabilities in images, high or critical | Trivy 0.77.0 | None in our libraries. After the correction of `busybox`, none in the web image. The Python images have 16 without a correction, and Caddy has 8: [F-16](../TECHNICAL_DEBT.md#f-16-known-vulnerabilities-in-the-container-images). |
 
 The first complete attempt found two unit tests that described the old connection pool. They were corrected, and everything above ran after that.
+After it, three small things changed: the level of a logger, the script of the demonstrations, and the images' packages of Alpine. For these, the unit tests, the types, the affected integration tests and the start of the production setup were run again, not everything.
 
 ## Longer tests
 
@@ -27,8 +28,8 @@ The first complete attempt found two unit tests that described the old connectio
 | --- | --- |
 | [20 scenarios with breakdowns](../benchmarks/phase-2d4.md) | 18 PASS, 2 FAIL with findings |
 | [Speed](../benchmarks/phase-2d3.md) | One large run 67 % faster with 4 workers |
-| [Backup and restore](../benchmarks/phase-2d5.md) | See the page |
-| [Endurance: 30 minutes, 2 hours, 8 hours](../benchmarks/phase-2d5.md) | See the page |
+| [Backup and restore](../benchmarks/phase-2d5.md#backup) | PASS: 100,001 runs saved in 18 seconds, restored and compared in 67 |
+| [Endurance](../benchmarks/phase-2d5.md#endurance) | 30 minutes PASS, 2 hours PASS. 8 hours: see the page |
 
 ## Not tested
 

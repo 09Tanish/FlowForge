@@ -18,7 +18,9 @@ The conditions are those of the [plan](../architecture/phase-2d-readiness.md#mil
 | 2D.3 | Trials for one large run, kept only with 30 % gain | PASS: +67 %, nothing else provably slower | [Benchmark](../benchmarks/phase-2d3.md) |
 | 2D.4 | All 20 scenarios PASS or have a finding with a number | PASS: 18 pass, R18 only on a quiet machine (F-26). R13 is F-25, R19 is proposal 0015. | [Results](../benchmarks/phase-2d4.md) |
 | 2D.4 | Dashboards and alerts as files | PASS | [Monitoring](../development/monitoring.md), `alerts.test.yml` |
-| 2D.5 | 30 minutes, 2 hours and 8 hours | See the benchmark | [Benchmark](../benchmarks/phase-2d5.md) |
+| 2D.5 | 30 minutes | PASS. The first attempt failed because of full caches, not a leak. | [Benchmark](../benchmarks/phase-2d5.md#endurance) |
+| 2D.5 | 2 hours | PASS | [Benchmark](../benchmarks/phase-2d5.md) |
+| 2D.5 | 8 hours | **NOT RUN to its end yet** | [Command](../benchmarks/phase-2d5.md#the-8-hours) |
 | 2D.5 | Backup restored on another server | PASS | `test_backup.py`, [100,001 runs](../benchmarks/phase-2d5.md#backup) |
 
 ## Questions for the owner

@@ -12,15 +12,15 @@ Checkpoint of the continuous run. The commit is the newest one of `work/flowforg
 
 ## Done
 
-2D.1 (accepted), 2D.2, 2D.4, backup, 2E, 3, 4 and 5 are built and tested locally.
+2D.1 (accepted), 2D.2 to 2D.5 except the 8 hours, 2E, 3, 4 and 5 are built and tested locally: [test report](docs/reviews/final-test-report.md).
+
+No test fails except the two scenarios with a finding, R13 (F-25) and R19 (proposal 0015).
 
 ## Next
 
-1. 2D.3: measure [several steps in one transaction](docs/IMPLEMENTATION_DECISIONS.md#d-6-several-steps-of-one-run-in-one-transaction-2d3) on a quiet machine, write `docs/benchmarks/phase-2d3.md`, merge.
-2. Complete regression on the merged branch: unit, integration, with metrics forced on, web, end-to-end, demonstrations.
-3. 2D.5: the tests of 30 minutes, 2 hours and 8 hours, and R4, R5, R14 with 10 minutes.
-4. `apk upgrade` for `busybox` (F-16), if `dl-cdn.alpinelinux.org` can be reached.
-5. Bundle, final report.
+1. The [test of 8 hours](docs/benchmarks/phase-2d5.md#the-8-hours), if its result isn't there yet. Then write it into the benchmark, the [draft for the acceptance of 2D](docs/acceptance/phase-2d-acceptance.md), the progress and the test report.
+2. The owner's [decisions](docs/REMAINING_WORK.md#for-the-owner).
+3. When GitHub Actions are allowed again: push, create the [pull request](docs/reviews/pull-request-draft.md), watch CI.
 
 ## Rules of this run
 

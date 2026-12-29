@@ -10,10 +10,21 @@ x-environment: &environment
 
 services:
   # Only the proxy can be reached from outside.
+  # The base images don't have all corrections of Alpine yet.
   postgres:
+    image: ${COMPOSE_PROJECT_NAME}-postgres
+    build:
+      dockerfile_inline: |
+        FROM postgres:17.12-alpine
+        RUN apk upgrade --no-cache
     ports: !reset []
     security_opt: ["no-new-privileges:true"]
   redis:
+    image: ${COMPOSE_PROJECT_NAME}-redis
+    build:
+      dockerfile_inline: |
+        FROM redis:8.12.2-alpine
+        RUN apk upgrade --no-cache
     ports: !reset []
     security_opt: ["no-new-privileges:true"]
 
@@ -53,7 +64,11 @@ services:
         NEXT_PUBLIC_API_URL: https://${SITE_ADDRESS:?the name of the server, such as flowforge.example.com}
 
   proxy:
-    image: caddy:2.11.9-alpine
+    image: ${COMPOSE_PROJECT_NAME}-proxy
+    build:
+      dockerfile_inline: |
+        FROM caddy:2.11.9-alpine
+        RUN apk upgrade --no-cache
     restart: unless-stopped
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]

@@ -20,7 +20,7 @@ Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-rel
 | **The switch for retries is opened** | Nobody starts backups regularly. The [script](architecture/backup-restoration.md#the-script) exists since 2D.5. | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
 | **Several people use it** | Policy for retention, sensitive data and credentials | The owner's condition since decision 0007. [Proposal 0018](decisions/0018-retention.md) waits. |
 | **Several people use it** | `main` isn't protected | A setting for the owner, possible at any time |
-| **Production** | F-16, what is left of it | Nothing with a correction in our own code. The base images have to be renewed. |
+| **Production** | F-16, what is left of it | Nothing in our own code. Caddy needs a newer release, because the internet reaches it. |
 | **Production** | Handlers can't be stopped, foreign code isn't isolated | Connectors [end by themselves](development/connectors.md). Before the first client library that can't, or code of users |
 | **Production** | Windows never tried, no review by another person | The review is worth more the earlier it comes |
 
@@ -68,19 +68,21 @@ fine for local development, but a policy has to be approved **before a deploymen
 
 ### F-16 Known vulnerabilities in the container images
 
-Scanned again on 2026-12-28 with Trivy 0.77.0, only high and critical ones, each counted once.
+Scanned again on 2026-12-29 with Trivy 0.77.0, only high and critical ones, each counted once.
 
-| Image | 2026-12-22 | 2026-12-28, after the correction | What is left |
+| Image | 2026-12-22 | 2026-12-29, after the corrections | What is left |
 | --- | --- | --- | --- |
 | API, engine, scheduler | 21 high in the API, the others not scanned | **16 high** in each | Packages of Debian. None has a correction. |
-| Web | 24 high | **1 high** | `busybox` of Alpine: CVE-2026-124747 |
-| PostgreSQL 17.12 | 1 critical, 30 high | The same files, **but `gosu` isn't used any more**, because the container starts as `postgres` | `busybox`. The rest is in `gosu`, which still lies there. |
-| Redis 8.12.2 | 3 high | The same | `busybox` |
+| Web | 24 high | **None** | |
+| PostgreSQL 17.12 | 1 critical, 30 high | In production only `gosu`, **which isn't used any more**, because the container starts as `postgres` | 1 critical, 29 high in a file that nothing starts |
+| Redis 8.12.2 | 3 high | In production **none** | |
+| Caddy 2.11.9, production only | Not used yet | **8 high** | Inside the program: 5 in Go itself, 3 in its libraries. Most of them can stop a server with crafted input. They need a new release of Caddy, and none was available. |
 
-- **Corrected:** `pip` and `npm` aren't in the final images any more. CI stops if a library in our lock files or images has a serious vulnerability with a correction. Not run on GitHub yet.
+- **Corrected:** `pip` and `npm` aren't in the final images any more. The web image and the production images of PostgreSQL, Redis and Caddy install the corrections of Alpine when they are built. That needs one of Alpine's servers, and the build stops without it.
+- **During development**, PostgreSQL and Redis still use the published images, with the gap in `busybox` (CVE-2026-124747). They listen on `127.0.0.1` only.
+- CI stops if a library in our lock files or images has a serious vulnerability with a correction. Not run on GitHub yet.
 - **None is in a dependency of FlowForge**, as before: `trivy fs` finds nothing from medium upwards.
-- **Left:** the tags of all base images are the newest ones. For `busybox` a corrected package exists, but not yet an image with it. Installing it during the build needs `dl-cdn.alpinelinux.org`, which couldn't be reached here.
-  Update the base images before any deployment, and scan again.
+- **Before any deployment:** look for a newer Caddy, build again, and scan again.
 - **Not checked:** whether each one can be exploited here.
 
 ### F-25 (P3) If all workers stand still at once, a lost attempt is noticed late
