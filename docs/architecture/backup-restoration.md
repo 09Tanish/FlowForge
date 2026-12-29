@@ -160,7 +160,7 @@ The switch stays `false`. After the first use of format 2 or of recovery runs, [
 | 4 | Backup and restoration with 100,000 runs, with both durations | [PASS](../benchmarks/phase-2d5.md#backup) |
 | 5 | A backup from **right before the switch** exists, and the way back with it was rehearsed | NOT RUN, on the day of the switch |
 | 6 | The dashboards or `/metrics` show retries, waiting steps and overdue ones | PASS, [dashboard 6](operational-dashboards.md#6-retries-and-recovery) |
-| 7 | The stability test over 8 hours with many retries has passed | NOT RUN, 2D.5 |
+| 7 | The stability test over 8 hours with many retries has passed | [FAIL](../benchmarks/phase-2d5.md#why-the-8-hours-failed) because of the test itself, to be repeated |
 | 8 | The owner agrees | Open |
 
 ## What a backup can't do

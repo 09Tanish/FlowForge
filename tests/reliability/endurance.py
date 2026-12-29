@@ -120,6 +120,38 @@ MIX: dict[str, tuple[float, Any, int, str]] = {
 STEPS_PER_RUN = sum(share * steps for share, _, steps, _ in MIX.values())
 
 
+def more_open(before: dict[str, dict[str, int]], after: dict[str, dict[str, int]]) -> list[str]:
+    """Threads and files that weren't open before the test.
+
+    The active orchestrator has more of them than the other one, and breakdowns change who is
+    active. So the one with more is compared with the one that had more, whatever their names are.
+    """
+    found = []
+    for what in ("threads", "files"):
+        for role in ("orchestrator", "worker"):
+            old, new = (
+                {place: p[what] for place, p in all_.items() if place.startswith(role)}
+                for all_ in (before, after)
+            )
+            if role == "orchestrator":
+                old, new = (
+                    dict(
+                        zip(
+                            ("standby orchestrator", "active orchestrator"),
+                            sorted(v.values()),
+                            strict=False,
+                        )
+                    )
+                    for v in (old, new)
+                )
+            found += [
+                f"{place} has more {what}: {old[place]}, then {count}"
+                for place, count in new.items()
+                if place in old and count > old[place]
+            ]
+    return found
+
+
 class Test:
     def __init__(self, options: argparse.Namespace, runs: Runs, stack: Stack, log: Path) -> None:
         self.options, self.runs, self.stack = options, runs, stack
@@ -466,12 +498,7 @@ class Test:
         return found
 
     def _limits(self, idle: dict[str, Any], end: dict[str, Any], since: float) -> list[str]:
-        found = []
-        for place, process in end["processes"].items():
-            before = idle["processes"].get(place)
-            for what in ("threads", "files"):
-                if before and process[what] > before[what]:
-                    found.append(f"{place} has more {what}: {before[what]}, then {process[what]}")
+        found = more_open(idle["processes"], end["processes"])
         if end.get("connections", 0) > idle["connections"]:
             found.append(f"more connections: {idle['connections']}, then {end['connections']}")
         if end.get("messages"):

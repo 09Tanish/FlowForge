@@ -20,7 +20,7 @@ The conditions are those of the [plan](../architecture/phase-2d-readiness.md#mil
 | 2D.4 | Dashboards and alerts as files | PASS | [Monitoring](../development/monitoring.md), `alerts.test.yml` |
 | 2D.5 | 30 minutes | PASS. The first attempt failed because of full caches, not a leak. | [Benchmark](../benchmarks/phase-2d5.md#endurance) |
 | 2D.5 | 2 hours | PASS | [Benchmark](../benchmarks/phase-2d5.md) |
-| 2D.5 | 8 hours | **NOT RUN to its end yet** | [Command](../benchmarks/phase-2d5.md#the-8-hours) |
+| 2D.5 | 8 hours | **FAIL**, because the test compared wrongly. To be repeated. | [Reason](../benchmarks/phase-2d5.md#why-the-8-hours-failed) |
 | 2D.5 | Backup restored on another server | PASS | `test_backup.py`, [100,001 runs](../benchmarks/phase-2d5.md#backup) |
 
 ## Questions for the owner

@@ -29,7 +29,7 @@ Load: small runs, chains, runs of 400 steps, retries, runs that fail and are con
 | 30 minutes, 2 workers, half load, caches of 50,000 steps as in the product | **FAIL** | 3,155 | 134,666 | 5 | 95 to 116 MiB, then constant | [jsonl](phase-2d5-30min-large-caches.jsonl) |
 | **30 minutes**, the same with caches of 5,000 steps | **PASS** | 2,796 | 103,673 | 5 | 95.4 MiB, +0.2 in 28 minutes | [jsonl](phase-2d5-30min.jsonl) |
 | **2 hours**, 4 workers, 70 % load, caches of 5,000 steps | **PASS** | 15,686 | 740,963 | 23 | 94.5 MiB, +3.4 in 104 minutes | [jsonl](phase-2d5-2h.jsonl) |
-| 8 hours, 4 workers, 60 % load | NOT RUN to its end yet | | | | | [Command](#the-8-hours) |
+| **8 hours**, 4 workers, 60 % load, caches of 5,000 steps | **FAIL**, because of [a wrong comparison in the test](#why-the-8-hours-failed) | 54,786 | 2,662,682 | 31 | 95.8 MiB, +6.9 in 7 hours 13 minutes | [jsonl](phase-2d5-8h.jsonl) |
 
 In all of them every run ended as it should, and each step had one result. In the 2 hours, 338 requests had no answer, because PostgreSQL was away three times for a minute. Workers, orchestrators, a frozen worker, an emptied Redis, and outages of both services took turns every 5 minutes.
 
@@ -38,6 +38,22 @@ In all of them every run ended as it should, and each step had one result. In th
 - **Memory:** one worker grew by more than 5 % for each hour and more than 20 MiB. Its caches were filling. The orchestrator stopped growing after about 48,000 steps, and the limit of a cache is 50,000. With caches of a tenth, memory stays the same from the first
   minute to the last. **So nothing else grows.** A process with full caches needs about 120 MiB here, and more with other workflows: the program calculates with about 200 MiB for full caches.
 - **Files and connections:** each worker opened one more connection in the first three minutes, and none in the 27 after them. The test compared with a moment before. It now runs five minutes with the same load first, which don't count for the 30.
+
+### Why the 8 hours failed
+
+The test said: `orchestrator-b has more threads: 1, then 2`, and `more files: 7, then 12`. Nothing else was over a limit.
+
+- **The active orchestrator always has 2 threads and 12 files, the other one 1 and 7**, in the samples from the first to the last minute, apart from outages and moments of a change. It leads and sends, so it has more connections.
+- Seven planned breakdowns killed the active one, and each time the other took over. After an odd number of them, `orchestrator-b` was active instead of `orchestrator-a`. The test compared each name with itself. The 2 hours had an even result by chance.
+- The test now compares the active one with the active one, and the other with the other. No limit changed, and [a test](../../tests/integration/test_endurance_check.py) shows that real growth is still found. With that comparison the recorded values of the 8 hours have no problem.
+
+**The result stays FAIL until a complete test of 8 hours passes with the corrected comparison.** What it showed otherwise:
+
+- Every run ended as it should. 300 of them were replayed from their events, and 6,828 effects outside were compared.
+- The speed was the same at the end: 93.3 steps per second in the first tenth, 92.3 in the last.
+- 17 attempts were lost, all around breakdowns, and repeated. 1,151 requests had no answer, while PostgreSQL was away.
+- **Workers grew slowly but steadily, by about 1 MiB an hour**, also with constant caches. That is about 1 % an hour, and the limit is 5 %. Its cause isn't known. At that rate it would be about 160 MiB more after a week, which wasn't measured.
+- During the test, small tests and checks of the source ran beside it on the same machine.
 
 ### The 8 hours
 

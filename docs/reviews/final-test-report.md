@@ -29,7 +29,7 @@ After it, three small things changed: the level of a logger, the script of the d
 | [20 scenarios with breakdowns](../benchmarks/phase-2d4.md) | 18 PASS, 2 FAIL with findings |
 | [Speed](../benchmarks/phase-2d3.md) | One large run 67 % faster with 4 workers |
 | [Backup and restore](../benchmarks/phase-2d5.md#backup) | PASS: 100,001 runs saved in 18 seconds, restored and compared in 67 |
-| [Endurance](../benchmarks/phase-2d5.md#endurance) | 30 minutes PASS, 2 hours PASS. 8 hours: see the page |
+| [Endurance](../benchmarks/phase-2d5.md#endurance) | 30 minutes PASS, 2 hours PASS. 8 hours **FAIL** because of [a wrong comparison in the test](../benchmarks/phase-2d5.md#why-the-8-hours-failed). It is repeated. |
 
 ## Not tested
 

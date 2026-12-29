@@ -81,7 +81,7 @@ The disk space is calculated: 200 steps per second for this machine, the share a
 | Measured every 15 s | It fails if |
 | --- | --- |
 | Memory of each process | The line through the values after the first 10 % rises by more than 5 % for each hour of the test, and by more than 20 MiB as a whole |
-| Threads, open files, connections | Higher at the end without load than at the start without load |
+| Threads, open files, connections | Higher at the end without load than at the start without load. The active orchestrator is compared with the one that was active, whatever its name. |
 | Messages in the stream | More than twice the backlog, or not 0 at the end |
 | Size of the database | More than 20 % above what the number of steps explains |
 | Healthy workers | Below the number that is running, for more than 30 s |
