@@ -23,5 +23,6 @@
 | ☐ 15 | Continue a failed run | Only with `API_RETRIES_ENABLED=true`, which **stays off** without your separate approval | `continues a cancelled run, only with the keyboard` |
 | ☐ 16 | Users and credentials | **Users**, **Credentials**, **Audit log** | `creates and disables a user, and notes it in the audit log`, `stores a credential, replaces its secret and disables it` |
 | ☐ 17 | Back up and restore | The commands of the [guide](../architecture/backup-restoration.md#the-script) | `test_backup.py` |
+| ☐ 18 | Remove the data of a run | As an administrator, open a run that has ended: **Remove the data** | `test_retention.py`, a unit test of the page |
 
 Only Chromium was tested. Not tested: other browsers, screen readers, real external services, a real server.

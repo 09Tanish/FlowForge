@@ -17,4 +17,4 @@ PENDING, IN PROGRESS, IMPLEMENTED (built), VERIFIED (its checks passed), BLOCKED
 | 4 Integrations | VERIFIED with local services. **Real ones: NOT RUN.** | [Connectors](architecture/connectors.md), [decision 0016](decisions/0016-connectors.md), `test_integrations.py`, [screenshots](demonstrations/phase-4/) |
 | 5 Security | VERIFIED | [Security](architecture/security.md), [decision 0017](decisions/0017-sign-in-and-roles.md), `test_sign_in.py` |
 | 5 Production readiness | IMPLEMENTED, tried locally | [Deployment](development/deployment.md#what-was-tried) |
-| 5 Retention | IMPLEMENTED: its own tests pass, the complete regression after it is NOT RUN yet | [Design](architecture/retention.md), [decision 0018](decisions/0018-retention.md), **accepted by the owner on 2026-12-29**, `test_retention.py` |
+| 5 Retention | VERIFIED: [complete regression](reviews/final-test-report.md) | [Design](architecture/retention.md), [decision 0018](decisions/0018-retention.md), **accepted by the owner on 2026-12-29**, `test_retention.py` |
