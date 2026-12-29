@@ -24,7 +24,7 @@ PASS means that the command ran completely and ended with 0.
 
 ## The test that failed
 
-`test_one_large_run_that_is_always_in_use` with 8 workers demands that a lost attempt is noticed within 6 seconds. Four took 6.9 to 10.2 seconds. At that time, its 9 processes and the other half of the tests shared 4 cores.
+`test_one_large_run_that_is_always_in_use` with 8 workers demands that a lost attempt is noticed within 5 seconds. Four took 6.9 to 10.2 seconds. At that time, its 9 processes and the other half of the tests shared 4 cores.
 Without the other half it passed 5 of 5 times, once of them with metrics. The limit wasn't changed. It shows that the time isn't kept on an overloaded machine: nothing was lost, but it was late.
 
 ## Longer tests
