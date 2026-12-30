@@ -144,7 +144,7 @@ Only all of them together take long, because 200,000 steps are written one run a
 | --- | --- | --- |
 | F-10: the first readiness check could take 4 seconds against a limit of 2 | A check ends in time, whatever its connection does | `test_a_check_ends_in_time_although_its_connection_does_not` |
 | F-11: a status without a name in the standard became a 500 | It keeps its status | `test_an_unusual_status_stays_as_it_is` |
-| F-12: CI didn't lint `tests/e2e`, didn't audit dependencies, and named actions by tag | All three since 2E and Phase 5 | `ci.yml`. Its commands ran locally. **Not run on GitHub**, because nothing is pushed. |
+| F-12: CI didn't lint `tests/e2e`, didn't audit dependencies, and named actions by tag | All three since 2E and Phase 5 | `ci.yml`. [Passed on GitHub](https://github.com/09Tanish/FlowForge/pull/19) on 2026-12-30. |
 | Nobody was warned about the limit of connections | An alert, and the numbers since 2D.1 | `alerts.test.yml` |
 | Redis had no limit for its memory | 256 MB with `noeviction`: sending fails and is repeated, nothing is removed | `test_redis_is_full_for_a_while`, 5 of 5 |
 | Two connections that ended in a row made a step fail for good, because the pool reported them like a mistake in the program | Reported as an outage, so the step is tried again | `test_connections_that_end_again_and_again_are_an_outage`, `test_everything_at_once` with 8 repetitions |

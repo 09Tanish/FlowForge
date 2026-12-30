@@ -14,7 +14,7 @@ in the core, 2C.2, their execution, 2C.3, the list of failures with reviews, and
 `docs/acceptance/phase-2c-acceptance.md`. The architecture of 2D is accepted, with O-1 to O-12:
 `docs/decisions/0013-observability-and-reliability.md`. 2D as a whole is accepted with documented limitations: `docs/acceptance/phase-2d-acceptance.md`.
 **On 2026-12-28 the owner authorized the local implementation of everything up to Phase 5 in one go**, on the branch `work/flowforge-complete`: `docs/MASTER_PROGRESS.md`,
-`docs/REMAINING_WORK.md`, and the provisional choices in `docs/IMPLEMENTATION_DECISIONS.md`. Nothing of it is accepted by being built: 2E and Phases 3 to 5 aren't. Don't push and don't start GitHub Actions.
+`docs/REMAINING_WORK.md`, and the provisional choices in `docs/IMPLEMENTATION_DECISIONS.md`. Nothing of it is accepted by being built: 2E and Phases 3 to 5 aren't. It is in [PR 19](https://github.com/09Tanish/FlowForge/pull/19). Each push there starts GitHub Actions and uses the owner's quota.
 `docs/decisions/0012-fairness-after-an-outage.md`, fairness between new runs and very many due retries, is built as 2C.5. Both are accepted. **`API_RETRIES_ENABLED` stays `false` by
 default** until the owner approves opening it. The acceptance of 2C didn't do that. F-24 is corrected and accepted: `docs/reviews/f24-lock-starvation.md`.
 Phase 1 was accepted with PR 8: see `docs/acceptance/phase-1-acceptance.md`.

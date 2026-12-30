@@ -4,7 +4,7 @@ Checkpoint of the continuous run. The commit is the newest one of `work/flowforg
 
 | | |
 | --- | --- |
-| Branch | `work/flowforge-complete`, from `5a0b0d5`. Not pushed: no quota for GitHub Actions. |
+| Branch | `work/flowforge-complete`, from `5a0b0d5`. Pushed on 2026-12-30 with the owner's permission: [PR 19](https://github.com/09Tanish/FlowForge/pull/19), all eight CI jobs passed on `4c6a7bd`. |
 | State of each part | [docs/MASTER_PROGRESS.md](docs/MASTER_PROGRESS.md) |
 | What is missing | [docs/REMAINING_WORK.md](docs/REMAINING_WORK.md) |
 | Choices that the owner hasn't confirmed | [docs/IMPLEMENTATION_DECISIONS.md](docs/IMPLEMENTATION_DECISIONS.md), decisions 0014 to 0017, and [choices for 0018](docs/decisions/0018-retention.md#chosen-while-building-it) |
@@ -19,8 +19,8 @@ Two scenarios fail with a finding, R13 (F-25) and R19 (a locked run: proposal 00
 ## Next
 
 1. The owner's [decisions](docs/REMAINING_WORK.md#for-the-owner).
-2. When GitHub Actions are allowed again: push, create the [pull request](docs/reviews/pull-request-draft.md), watch CI.
+2. The owner's review and merge of [PR 19](https://github.com/09Tanish/FlowForge/pull/19).
 
 ## Rules of this run
 
-Don't push, don't start GitHub Actions, don't merge into `main`. `API_RETRIES_ENABLED` stays `false`. Never accept something for the owner. Never claim a test that wasn't run.
+Each push to the pull request starts GitHub Actions and uses the owner's quota: push only what it needs. Don't merge into `main`. `API_RETRIES_ENABLED` stays `false`. Never accept something for the owner. Never claim a test that wasn't run.
