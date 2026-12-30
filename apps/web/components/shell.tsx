@@ -2,6 +2,11 @@
 
 import {
   Anvil,
+  CalendarClock,
+  KeyRound,
+  Webhook,
+  ScrollText,
+  Users,
   LayoutDashboard,
   ListChecks,
   Menu,
@@ -15,16 +20,26 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { AccountMenu } from "@/components/account-menu";
 import { StatusLabel } from "@/components/status-label";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { useSession } from "@/lib/session";
 import { useSystemStatus, type State } from "@/lib/system-status";
 
 const ROUTES = [
   { href: "/", label: "Dashboard", Icon: LayoutDashboard },
   { href: "/workflows", label: "Workflows", Icon: Workflow },
   { href: "/executions", label: "Executions", Icon: ListChecks },
+  { href: "/schedules", label: "Schedules", Icon: CalendarClock },
+  { href: "/webhooks", label: "Webhooks", Icon: Webhook },
   { href: "/failures", label: "Failures", Icon: TriangleAlert },
+  { href: "/credentials", label: "Credentials", Icon: KeyRound },
   { href: "/settings", label: "Settings", Icon: Settings },
+];
+
+const ADMIN_ROUTES = [
+  { href: "/users", label: "Users", Icon: Users },
+  { href: "/audit", label: "Audit log", Icon: ScrollText },
 ];
 
 const API_WORDS: Record<State, string> = {
@@ -62,10 +77,12 @@ function Navigation({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
+  const session = useSession();
+  const admin = session.state === "signed_in" && session.role === "admin";
   return (
     <nav aria-label="Main">
       <ul className="grid gap-1">
-        {ROUTES.map(({ href, label, Icon }) => {
+        {[...ROUTES, ...(admin ? ADMIN_ROUTES : [])].map(({ href, label, Icon }) => {
           const current = href === "/" ? pathname === "/" : pathname.startsWith(href);
           return (
             <li key={href}>
@@ -152,7 +169,8 @@ export function Shell({ children }: { children: ReactNode }) {
               <StatusLabel state={api}>{API_WORDS[api]}</StatusLabel>
               <StatusLabel state={overall}>{SYSTEM_WORDS[overall]}</StatusLabel>
             </div>
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-2">
+              <AccountMenu />
               <ThemeToggle />
             </div>
           </div>
@@ -162,7 +180,10 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
         </header>
-        <main id="content" className="w-full max-w-6xl flex-1 px-4 py-8 md:px-8">
+        <main
+          id="content"
+          className="w-full max-w-6xl flex-1 px-4 py-8 has-[[data-wide]]:max-w-none md:px-8"
+        >
           {children}
         </main>
       </div>

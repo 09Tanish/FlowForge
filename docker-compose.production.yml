@@ -1,0 +1,105 @@
+# One server for real use, behind HTTPS. Read docs/development/deployment.md first.
+# docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml up -d --build --wait
+
+x-restricted: &restricted
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-environment: &environment
+  ENVIRONMENT: production
+
+services:
+  # Only the proxy can be reached from outside.
+  # The base images don't have all corrections of Alpine yet.
+  postgres:
+    image: ${COMPOSE_PROJECT_NAME}-postgres
+    build:
+      dockerfile_inline: |
+        FROM postgres:17.12-alpine
+        RUN apk upgrade --no-cache
+    ports: !reset []
+    security_opt: ["no-new-privileges:true"]
+  redis:
+    image: ${COMPOSE_PROJECT_NAME}-redis
+    build:
+      dockerfile_inline: |
+        FROM redis:8.12.2-alpine
+        RUN apk upgrade --no-cache
+    ports: !reset []
+    security_opt: ["no-new-privileges:true"]
+
+  migrate:
+    <<: *restricted
+    environment: &api-environment
+      <<: *environment
+      CORS_ORIGINS: https://${SITE_ADDRESS:?the name of the server, such as flowforge.example.com}
+      API_COOKIE_SECURE: "true"
+      # The API has no port of its own here, so the address always comes from the proxy, which
+      # replaces what a client claims.
+      FORWARDED_ALLOW_IPS: "*"
+
+  api:
+    <<: *restricted
+    ports: !reset []
+    environment: *api-environment
+
+  orchestrator:
+    <<: *restricted
+    environment: *environment
+
+  worker:
+    <<: *restricted
+    environment: *environment
+
+  scheduler:
+    <<: *restricted
+    profiles: !reset []
+    environment:
+      <<: *environment
+      # The policy that the owner approved: docs/architecture/retention.md
+      RETENTION_ENABLED: "true"
+
+  web:
+    <<: *restricted
+    ports: !reset []
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: https://${SITE_ADDRESS:?the name of the server, such as flowforge.example.com}
+
+  proxy:
+    image: ${COMPOSE_PROJECT_NAME}-proxy
+    build:
+      dockerfile_inline: |
+        FROM caddy:2.11.9-alpine
+        RUN apk upgrade --no-cache
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?the name of the server, such as flowforge.example.com}
+    # The same limit as in docker-compose.yml, whose anchors don't reach this file.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./infrastructure/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+volumes:
+  # The certificates. Without them, Caddy has to ask for new ones, which is limited in number.
+  proxy-data:

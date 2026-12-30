@@ -3,14 +3,15 @@
 **Phases 0 and 1 are accepted. Phase 2 is in progress**: milestones 2A, reliable delivery through Redis, and 2B, distributed workers, are
 accepted. So is [2C as a whole](acceptance/phase-2c-acceptance.md), retries and failed runs: 2C.1, the rules, 2C.2, their execution, 2C.3, the list of failures with reviews, and 2C.4,
 recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and recovery runs are switched off.** Only the owner decides when that changes.
-**The architecture of 2D is accepted. Nothing of it is built**, and 2D.1 waits for its approval.
+**[2D as a whole](acceptance/phase-2d-acceptance.md)**, observability and reliability, was accepted on 2026-12-29 with documented limitations. Metrics are switched off by default.
+**Everything up to Phase 5 is being implemented locally**, as the owner asked on 2026-12-28. The state of each part is in the [progress](MASTER_PROGRESS.md).
 
 | Phase | State | Evidence |
 | --- | --- | --- |
 | 0 | Accepted on 2026-12-22, `main` at `e78d2cd` | [Acceptance record](acceptance/phase-0-acceptance.md) |
 | 1 | Accepted with the merge of [PR 8](https://github.com/09Tanish/FlowForge/pull/8) | [Acceptance record](acceptance/phase-1-acceptance.md), [final audit](reviews/phase-1-final-audit.md) |
-| 2 | Milestones 2A, 2B and 2C accepted. 2D is planned, not built. 2E not started. | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
-| 3 to 5 | Not started | [Roadmap](ROADMAP.md) |
+| 2 | Milestones 2A to 2D accepted. 2E is [built, not accepted](MASTER_PROGRESS.md). | [Below](#phase-2), [roadmap](ROADMAP.md#phase-2) |
+| 3 to 5 | Built locally, not accepted | [Progress](MASTER_PROGRESS.md) |
 
 ## Works today
 
@@ -37,19 +38,32 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 
 ## Built, but switched off
 
+- **[Metrics](architecture/metrics.md)**: 72 of them for Prometheus, on a port of their own. A [second Compose file](development/monitoring.md) switches them on.
 - **Automatic retries of failed steps, and deadlines for runs**, for workflows in format 2. See the [demonstrations](demonstrations/phase-2c2.md). They stay off
   [until the owner opens the switch](architecture/phase-2c-readiness.md#the-switch), which needs [evidence for the backup](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) first. No built-in node has temporary failures, so they become
   useful with the connectors of Phase 4.
 - **[Recovery runs](architecture/linked-recovery.md)**, which continue a failed or cancelled run without repeating what succeeded. See the [demonstrations](demonstrations/phase-2c4.md). The
   interface shows what would happen, and says that it is switched off.
 
-## Doesn't exist yet
+## Built since then, not accepted
 
-- The scheduler.
-- An editor. Creating, starting and cancelling happen through the API.
-- Nodes that reach other services or execute code.
-- Sign-in and access control.
-- Metrics, dashboards and deployment. Metrics and prepared dashboards are [planned](decisions/0013-observability-and-reliability.md) for 2D.
+| Part | Where |
+| --- | --- |
+| Timeline of each run, structured events in the log | [Slow runs](development/slow-runs.md) |
+| Dashboards and alert rules | [Monitoring](development/monitoring.md) |
+| Backup with restoration and comparison | [Backup](architecture/backup-restoration.md) |
+| Schedules | [Scheduling](architecture/scheduling.md), [decision 0014](decisions/0014-scheduling.md) |
+| Visual editor, versions, starting and watching runs | [Builder](development/builder.md) |
+| HTTP and data nodes, credentials, webhooks | [Connectors](architecture/connectors.md), [decision 0016](decisions/0016-connectors.md) |
+| Sign-in, roles, users, audit log, limits | [Security](architecture/security.md), [decision 0017](decisions/0017-sign-in-and-roles.md) |
+| Deleting old data, removing the data of a run | [Deleting old data](architecture/retention.md), [decision 0018](decisions/0018-retention.md) |
+| Files for one server with HTTPS | [Deployment](development/deployment.md) |
+
+## Doesn't exist
+
+- Nodes that execute code, and connectors for single products.
+- Rights for single workflows, teams, a second factor.
+- A deployment. The files were only tried locally.
 
 ## Phase 2
 
@@ -58,8 +72,15 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 | 2A Reliable delivery | F-17 corrected, message contract, dispatcher with reconciliation, consumer group, claim by message, recovery from every loss in Redis | Accepted, [PR 9](https://github.com/09Tanish/FlowForge/pull/9) |
 | 2B Distributed workers | Slow engines corrected, orchestrator and workers as separate processes, one active orchestrator, registry and heartbeats, limits, graceful shutdown, operations API | Accepted, [PR 10](https://github.com/09Tanish/FlowForge/pull/10) |
 | 2C Retries and failed runs | Retry policies, waiting steps, list of failures, recovery runs, workflow format 2 | Architecture accepted: [decision 0011](decisions/0011-retries-and-terminal-failures.md). 2C.1 accepted, [PR 13](https://github.com/09Tanish/FlowForge/pull/13). 2C.2 accepted, [PR 14](https://github.com/09Tanish/FlowForge/pull/14). 2C.3 accepted, [PR 15](https://github.com/09Tanish/FlowForge/pull/15). 2C.4 accepted, [PR 16](https://github.com/09Tanish/FlowForge/pull/16). [2C as a whole](acceptance/phase-2c-acceptance.md) accepted, switched off. 2C.5 accepted, [PR 17](https://github.com/09Tanish/FlowForge/pull/17). |
-| 2D Observability and reliability | Metrics, timeline of a run, bottlenecks, limits, long tests, backup | **Architecture accepted**: [decision 0013](decisions/0013-observability-and-reliability.md), [PR 18](https://github.com/09Tanish/FlowForge/pull/18). Nothing built, 2D.1 not started. |
-| 2E | See the [roadmap](ROADMAP.md#phase-2) | Not started |
+| 2D Observability and reliability | Metrics, timeline of a run, bottlenecks, limits, long tests, backup | **Architecture accepted**: [decision 0013](decisions/0013-observability-and-reliability.md), [PR 18](https://github.com/09Tanish/FlowForge/pull/18). 2D.1 accepted on 2026-12-28. [2D as a whole](acceptance/phase-2d-acceptance.md) accepted on 2026-12-29, with documented limitations. Not pushed yet. |
+| 2E | See the [roadmap](ROADMAP.md#phase-2) | [Built and tested](MASTER_PROGRESS.md), not accepted |
+
+### Milestone 2D.1, metrics
+
+- **Accepted on 2026-12-28**, with its [documented limitations](reviews/phase-2d1-acceptance-report.md). Not pushed: the quota of GitHub Actions was used up, so every job of the CI ran locally.
+- [How it works](architecture/metrics.md), [catalogue](architecture/metrics-catalogue.md), [guide](development/monitoring.md), [test of each metric](reviews/phase-2d1-metric-tests.md),
+  [verification](reviews/phase-2d1-verification.md), [benchmark](benchmarks/phase-2d1.md).
+- No migration, no change of the API, of the messages in Redis or of the rules of execution. New: `prometheus-client`, `METRICS_PORT`, `METRICS_HOST`, `docker-compose.monitoring.yml`, and a limit for the logs of containers.
 
 ### Milestone 2D, architecture
 
@@ -229,4 +250,4 @@ The architecture is recorded in [decisions](decisions/README.md) 0002 to 0008.
 
 ## Open findings
 
-5 findings are open: F-10 to F-12, F-14 and F-16. F-17 was corrected in milestone 2A, and F-24 before 2C.1. See [technical debt](TECHNICAL_DEBT.md).
+3 findings are open: F-14, F-16 (only what the base images bring) and F-25. F-17 was corrected in milestone 2A, and F-24 before 2C.1. See [technical debt](TECHNICAL_DEBT.md).

@@ -9,10 +9,12 @@ import pytest
 from engines import Parts, Runs, chain, fan_out, running
 from outages import Gate, OwnRedis
 from processes import Cluster, Member, eventually
+from redis.exceptions import ResponseError
 
 from flowforge_engine.config import EngineSettings
 from flowforge_engine.leadership import Leadership, Term
 
+SUCCEEDED = "SELECT count(*) FROM steps WHERE state = 'succeeded'"
 ACTIVE = "Became the active orchestrator"
 OVER = "No longer the active orchestrator"
 SESSIONS = "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'flowforge-leadership'"
@@ -230,6 +232,28 @@ async def test_redis_restarts_while_steps_are_sent(
         await asyncio.to_thread(own_redis.start)
         await finish_all(runs, run_ids)
         assert await number(runs, HOLDERS) == 1
+
+
+async def test_redis_is_full_for_a_while(
+    gated_settings: EngineSettings, runs: Runs, own_redis: OwnRedis
+) -> None:
+    """Nothing can be sent, but nothing is lost, and no process ends."""
+    run_ids = [await runs.submit(fan_out(100)) for _ in range(3)]
+    async with running(gated_settings):
+        await runs.wait_for_step(run_ids[0], "s00020", "succeeded")
+        await own_redis.client.config_set("maxmemory", 1)
+        try:
+            with pytest.raises(ResponseError, match="maxmemory"):
+                await own_redis.client.set("one", "more")
+            before = -1
+            while before != (now := await number(runs, SUCCEEDED)):  # What was sent already.
+                before = now
+                await asyncio.sleep(1)
+            assert before < 303
+            assert await number(runs, HOLDERS) == 1
+        finally:
+            await own_redis.client.config_set("maxmemory", 0)
+        await finish_all(runs, run_ids)
 
 
 async def test_two_active_dispatchers_only_waste_messages(

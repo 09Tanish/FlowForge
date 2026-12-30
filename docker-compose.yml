@@ -14,13 +14,22 @@ x-redis-environment: &redis-environment
   REDIS_PORT: 6379
   REDIS_PASSWORD: ${REDIS_PASSWORD:?copy .env.example to .env}
 
+x-vault-environment: &vault-environment
+  CREDENTIALS_KEY: ${CREDENTIALS_KEY:-}
+  CREDENTIALS_OLD_KEY: ${CREDENTIALS_OLD_KEY:-}
+
 x-api-environment: &api-environment
-  <<: [*common-environment, *redis-environment]
+  <<: [*common-environment, *redis-environment, *vault-environment]
   CORS_ORIGINS: ${CORS_ORIGINS:-}
   API_RETRIES_ENABLED: ${API_RETRIES_ENABLED:-false}
+  API_AUTH_ENABLED: ${API_AUTH_ENABLED:-true}
+  API_AUTH_SECRET: ${API_AUTH_SECRET:?copy it from .env.example to .env}
+  API_COOKIE_SECURE: ${API_COOKIE_SECURE:-true}
+  API_REQUESTS_PER_MINUTE: ${API_REQUESTS_PER_MINUTE:-1200}
 
 x-engine-environment: &engine-environment
-  <<: [*common-environment, *redis-environment]
+  <<: [*common-environment, *redis-environment, *vault-environment]
+  CONNECTOR_ALLOWED_PRIVATE_HOSTS: ${CONNECTOR_ALLOWED_PRIVATE_HOSTS:-}
   DATABASE_POOL_SIZE: ${ENGINE_DATABASE_POOL_SIZE:-7}
   ENGINE_CONCURRENCY: ${ENGINE_CONCURRENCY:-4}
   ENGINE_MAX_ACTIVE_RUNS: ${ENGINE_MAX_ACTIVE_RUNS:-1000}
@@ -34,6 +43,14 @@ x-engine-environment: &engine-environment
   ENGINE_RECONCILE_SECONDS: ${ENGINE_RECONCILE_SECONDS:-30}
   ENGINE_REDELIVERY_SECONDS: ${ENGINE_REDELIVERY_SECONDS:-10}
 
+# Docker keeps everything by default, until the disk is full. 50 MB hold roughly 200,000 of our
+# lines for each container, and all containers of the usual start together stay below 400 MB.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 # One image with two roles. PostgreSQL holds the runs, and Redis only delivers the steps.
 x-engine: &engine
   image: ${COMPOSE_PROJECT_NAME}-engine
@@ -44,6 +61,7 @@ x-engine: &engine
   # Longer than ENGINE_SHUTDOWN_SECONDS and the 6 seconds that everything around it may take:
   # docs/architecture/graceful-shutdown.md
   stop_grace_period: 20s
+  logging: *logging
   depends_on:
     migrate:
       condition: service_completed_successfully
@@ -55,7 +73,9 @@ x-engine: &engine
 services:
   postgres:
     image: postgres:17.12-alpine
+    user: postgres # So gosu, a start-up helper with known vulnerabilities, is never used.
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?copy .env.example to .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
@@ -74,9 +94,16 @@ services:
   redis:
     image: redis:8.12.2-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?copy .env.example to .env}
-    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDISCLI_AUTH\""]
+    # If it is full, sending fails and is tried again. Removing messages by itself would lose them.
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+        --requirepass "$$REDISCLI_AUTH"
     user: redis
     ports:
       - "127.0.0.1:${REDIS_PORT:-6380}:6379"
@@ -95,6 +122,7 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     command: ["alembic", "upgrade", "head"]
+    logging: *logging
     environment: *api-environment
     depends_on:
       postgres:
@@ -106,6 +134,7 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
+    logging: *logging
     environment: *api-environment
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -134,12 +163,35 @@ services:
       <<: *engine-environment
       ENGINE_ROLE: worker
 
+  # Creates the runs of schedules, only with: docker compose --profile scheduling up
+  # It needs no Redis. Several may run.
+  scheduler:
+    profiles: ["scheduling"]
+    image: ${COMPOSE_PROJECT_NAME}-scheduler
+    build:
+      context: .
+      dockerfile: services/scheduler/Dockerfile
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      <<: *common-environment
+      API_RETRIES_ENABLED: ${API_RETRIES_ENABLED:-false}
+      SCHEDULER_POLL_SECONDS: ${SCHEDULER_POLL_SECONDS:-5}
+      RETENTION_ENABLED: ${RETENTION_ENABLED:-false}
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
   web:
     build:
       context: ./apps/web
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     restart: unless-stopped
+    logging: *logging
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

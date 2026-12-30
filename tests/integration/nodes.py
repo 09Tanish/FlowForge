@@ -34,7 +34,14 @@ class Script(NodeSettings):
     seconds: float = 0  # Before anything else.
 
 
+class Seconds(NodeSettings):
+    seconds: float = 0
+
+
+# Leaves no line, for tests with very many steps that take time.
+WAIT = NodeType("test.wait", 1, "Waits", settings=Seconds, repeatable=True)
 TYPES = (
+    WAIT,
     NodeType("test.call", 1, "Reads", settings=Script, repeatable=True, failures=SERVICE),
     NodeType("test.charge", 1, "Has effects", settings=Script, failures=SERVICE),
 )
@@ -79,7 +86,11 @@ class Outside:
                 raise NodeError(FailureCode(what), "The service said no.")
             return {"main": {"start": number}}
 
-        return {(kind.name, kind.version): run for kind in TYPES}
+        def wait(task: Task) -> Mapping[str, Any]:
+            time.sleep(task.settings.seconds)
+            return {"main": None}
+
+        return {(k.name, k.version): wait if k is WAIT else run for k in TYPES}
 
 
 def call(

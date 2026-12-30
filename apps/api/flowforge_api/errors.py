@@ -71,6 +71,13 @@ class ApiError(HTTPException):
         self.issues = [IssueDetail.of(issue) for issue in issues]
 
 
+def _name(status: int) -> str:
+    try:
+        return HTTPStatus(status).name.lower()
+    except ValueError:  # Python doesn't know every number that is allowed.
+        return "error"
+
+
 def error_response(  # noqa: PLR0913 - everything after the message is optional
     status: int,
     message: str,
@@ -82,7 +89,7 @@ def error_response(  # noqa: PLR0913 - everything after the message is optional
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     detail = ErrorDetail(
-        code=code or HTTPStatus(status).name.lower(),
+        code=code or _name(status),
         message=message,
         request_id=request_id_var.get(),
         fields=fields,
@@ -102,6 +109,7 @@ async def _handle_http_error(_: Request, error: Exception) -> JSONResponse:
             code=error.code,
             issues=error.issues or None,
             nodes=error.nodes or None,
+            headers=dict(error.headers or {}) or None,
         )
     return error_response(
         error.status_code, str(error.detail), headers=dict(error.headers or {}) or None

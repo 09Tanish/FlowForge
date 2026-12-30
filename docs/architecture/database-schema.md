@@ -1,7 +1,7 @@
 # Database schema
 
-Nine tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
-to `0007` create it. A test compares every column, constraint and index of the two. The reasons are in
+Sixteen tables in PostgreSQL. The code is `packages/shared/flowforge_shared/tables.py`, and the migrations `0002`
+to `0011` create it. A test compares every column, constraint and index of the two. The reasons are in
 [decision 0007](../decisions/0007-persistence.md).
 
 ```mermaid
@@ -16,6 +16,12 @@ erDiagram
   runs ||--|{ run_events : "recorded"
   steps |o--o{ run_events : "is named in"
   runs ||--o| run_reviews : "was looked at in"
+  workflow_versions ||--o{ schedules : "is pinned by"
+  schedules ||--o{ schedule_occurrences : "handled"
+  runs |o--o| schedule_occurrences : "was created by"
+  workflows ||--o{ webhooks : "is started by"
+  users ||--o{ user_sessions : "signed in with"
+  users |o--o{ audit_log : "did"
 
   workflows {
     uuid id PK
@@ -129,6 +135,10 @@ Each fact has one home, so two tables can't disagree about it.
 | When did an attempt begin and end, and how? | `step_attempts` |
 | In which order did things happen? | `run_events`. The core can derive the state from it, which is how a process [catches up](execution-engine.md#the-cache). If the two ever disagreed, `runs` and `steps` would count. |
 | What did people do about a failure? | `run_reviews`. For people only: nothing is decided from it. |
+| When does a workflow run by itself? | `schedules` |
+| Who may sign in, and in which browsers did they? | `users`, `user_sessions` |
+| Who changed what? | `audit_log` |
+| Which times of a schedule were handled, and with what result? | `schedule_occurrences` |
 | Which workers are there? | `workers`. For people only: nothing is decided from it, apart from [whether another worker knows a type of node](distributed-claiming.md#workers-that-differ). |
 
 `workflows.name` and `workflow_versions.name` are generated columns: PostgreSQL copies them from the documents, so
@@ -176,12 +186,13 @@ also by hand.
 | Unique | `(workflow_id, idempotency_key)`: one run for each request, however often it is repeated. `recovers_run_id`: each run is continued once. |
 | Checks | `state` is one of the core's run states. `finished_at` is set exactly when the run has ended. `parked`: only while it is running. `error_code`: only `deadline_exceeded`, and only if it has failed. `recovery`: both links and no key, or a key and no links. |
 | Triggers | The [links](recovery-lineage.md#why-it-is-a-chain) lead to a run that has ended, and never change. Only an engine that [knows recovery runs](linked-recovery.md#old-processes) may execute one. |
-| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs that aren't parked, by the last claim. `deadline`: `deadline_at` of running runs. `failed`: `(finished_at, id)` of failed runs, for the [list of failures](../api/failures.md). `origin`: `(origin_run_id, created_at, id)` of recovery runs. |
+| Indexes | `(created_at, id)`, `(workflow_id, created_at, id)` and `(state, created_at, id)` for the lists. `claim`: running runs that aren't parked, by the last claim. `deadline`: `deadline_at` of running runs. `failed`: `(finished_at, id)` of failed runs, for the [list of failures](../api/failures.md). `origin`: `(origin_run_id, created_at, id)` of recovery runs. `finished_at`: `(finished_at, id)` of ended runs, for the deletion. |
 | Written by | Creating a run, every event that changes its state, and every claim |
-| Kept | Until someone deletes it. Nothing deletes runs yet. |
+| Kept | Until it is [old enough](retention.md), if that is switched on |
 
 `started_at` and `finished_at` are null until then. `claimed_at` is when a step of the run was last claimed. It decides
 [whose turn it is](task-claiming.md#order-and-fairness), and nothing else. `deadline_at` is null if the workflow has no [deadline](retry-scheduling.md#deadlines).
+`emptied_at` is when an administrator [removed its input and outputs](retention.md#removing-the-data-of-one-run): only after the end.
 `parked` is true while the run [only waits for a retry](retry-scheduling.md#parked-runs).
 
 ### `steps`
@@ -260,6 +271,63 @@ What people did about a [failed run](../api/failures.md#reviews). **No row means
 
 That the run has failed is checked by the API, not by the table.
 
+### `schedules`
+
+When a [schedule](scheduling.md) runs a pinned version, with which input and rules.
+
+| | |
+| --- | --- |
+| Primary key | `id` |
+| Foreign key | `(workflow_id, workflow_version)` → `workflow_versions`, deletion refused |
+| Checks | Exactly one of `cron` and `interval_seconds`, which is at least 60. `missed`, `overlap` and `paused_reason` are known values. `enabled` exactly without a `paused_reason`, and with a `next_at`. A deleted one isn't enabled. |
+| Indexes | `due`: `next_at` of enabled schedules. `(created_at, id)` and `(workflow_id, created_at, id)` for the lists. |
+| Written by | The API, and the scheduler, which locks the row first |
+| Kept | For good. Deleting only sets `deleted_at`. |
+
+### `schedule_occurrences`
+
+| | |
+| --- | --- |
+| Primary key | `(schedule_id, due_at)`, so each time is handled once |
+| Foreign keys | `schedule_id` → `schedules`, `run_id` → `runs`, both deleted with them |
+| Checks | `outcome` is known. `run_id` exactly for `run_created`. `reason` exactly for `refused`. `missed` isn't negative. |
+| Unique | `run_id` |
+| Written by | Only the scheduler |
+| Kept | As long as the run, or [90 days](retention.md) without one, if that is switched on |
+
+### `credentials`
+
+| | |
+| --- | --- |
+| Columns | `id`, `name`, `kind`, `header` (only `api_key`), `secret` (encrypted, erased when disabled), `allowed_hosts`, `created_at`, `updated_at`, `disabled_at` |
+| Constraints | Known kinds. A header only for `api_key`. A secret exactly while it isn't disabled |
+| Indexes | `(created_at, id)` for the list |
+
+### `webhooks`
+
+| | |
+| --- | --- |
+| Columns | `id`, `workflow_id`, `name`, `secret` (encrypted), `enabled`, `max_body_bytes`, `created_at`, `updated_at`, `last_received_at` |
+| Foreign keys | `workflow_id` → `workflows`, restricted |
+| Indexes | `(created_at, id)` for the list, `workflow_id` |
+
+Deliveries have no table: each one is a run with the idempotency key `hook:<webhook>:<delivery>`.
+
+### `users`, `user_sessions` and `audit_log`
+
+[Who may sign in, and what they changed](security.md).
+
+| | |
+| --- | --- |
+| Primary keys | `id`, in `audit_log` a number that grows |
+| Foreign keys | `user_id` → `users`, which refuses to delete a user |
+| Unique | `users.name`, in small letters |
+| Checks | `role` is viewer, operator, editor or admin |
+| Written by | Only the API, and its command `create-admin`. `audit_log` in the transaction of the change, so that neither exists without the other. |
+| Kept | Users for good. [Sessions 30 days, the log 1 year](retention.md), if that is switched on. |
+
+Passwords are saved only with scrypt, and tokens only as SHA-256.
+
 ### `workers`
 
 The [registry](worker-registry.md) of the worker processes.
@@ -293,6 +361,8 @@ The [registry](worker-registry.md) of the worker processes.
 | `0005` | [Retries and deadlines](retry-scheduling.md#database): new columns, values and indexes. No existing row changes its contents. **Its downgrade refuses if anything of format 2 exists**, says what, and changes nothing. Otherwise it only loses the final reasons. |
 | `0006` | `run_reviews`, three indexes and statistics for the [list of failures](../api/failures.md). No existing table gets a column. **Its downgrade refuses if there are reviews**, says how many, and changes nothing. |
 | `0007` | [Recovery runs](recovery-lineage.md#migration-0007): links, the state `reused`, triggers. No existing row changes. **Its downgrade refuses if there are recovery runs**, says how many, and changes nothing. |
+| `0008` | [Schedules](scheduling.md) and their occurrences. **Its downgrade refuses while there is a schedule.** |
+| `0009` | [Credentials](../api/credentials.md) and [webhooks](../api/webhooks.md). **Its downgrade refuses while there is one.** |
 
 Each upgrade runs in one transaction behind a lock, so it happens completely or not at all, and several at once
 wait for each other. An upgrade from `0001` keeps other tables and data.

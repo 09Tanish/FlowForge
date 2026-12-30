@@ -7,7 +7,7 @@ a worker that can't execute the node. If its value is "older release", the proce
 such a node, so it can't read a workflow that has one. With NOT_REPEATABLE, the contract of the node
 says that it must not be repeated. With FREEZE, the process doesn't end at the
 point but stands still there, once, until it gets SIGCONT. With
-WITH_TEST_NODES, it also knows the nodes of nodes.py.
+WITH_TEST_NODES, it also knows the nodes of nodes.py. CACHED_STEPS is the size of its caches.
 """
 
 import asyncio
@@ -119,6 +119,8 @@ if __name__ == "__main__":
     _, chosen, target, path = sys.argv
     configure_logging()
     known = {name: BUILTIN_TYPES.latest(name) for name in BUILTIN_TYPES.names}
+    if "CACHED_STEPS" in os.environ:
+        storage.Cache.__init__.__defaults__ = (int(os.environ["CACHED_STEPS"]),)
     if "WITH_TEST_NODES" in os.environ:
         known |= {kind.name: kind for kind in TYPES}
     if os.environ.get("WITHOUT_PASS_THROUGH") == "older release":

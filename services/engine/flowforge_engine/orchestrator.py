@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import exists, func, select, text
+from sqlalchemy import exists, extract, func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +37,7 @@ from flowforge_shared.runs import (
     expire_run,
     load_locked_run,
     lock_run,
+    node_type,
     recover_run,
     save_event,
     wake_runs,
@@ -105,6 +106,7 @@ class Orchestrator:
         self._checked_until: UUID | None = UUID(int=0)
         self._parked_checked = False
         self._tidy_at = 0.0
+        self._is_short = False  # Of connections to PostgreSQL.
         # Runs that had their turn without success, and since when there are any.
         self._had_turn: set[UUID] = set()
         self._first_turn_at = datetime.min.replace(tzinfo=UTC)
@@ -139,6 +141,9 @@ class Orchestrator:
         """Only people need it, so a problem with it must not keep the runs waiting."""
         try:
             await registry.tidy(self.storage)
+            self._is_short = await registry.check_connections(
+                self.storage, was_short=self._is_short
+            )
         except Exception as error:
             if is_unavailable(error):
                 raise
@@ -150,7 +155,7 @@ class Orchestrator:
             return False
         if not self._parked_checked:
             await self._check_parked()
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("recover") as session:
             run = (
                 await session.execute(
                     select(Run.id, Run.workflow_id, Run.workflow_version)
@@ -181,13 +186,13 @@ class Orchestrator:
 
         Every event saves it together with the steps, so that normally nothing is found.
         """
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("recover") as session:
             wrong = [
                 *await session.scalars(WRONGLY_PARKED),
                 *await session.scalars(WRONGLY_ACTIVE),
             ]
         for run_id in wrong:
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("recover") as session:
                 with blaming(run_id):
                     corrected = await correct_parked(session, run_id)
             if corrected:
@@ -202,7 +207,7 @@ class Orchestrator:
             Run.id.not_in([*self._overdue, *self._cannot_expire]),
         )
         search = select(Run.id).where(*is_overdue).order_by(Run.deadline_at).limit(1)
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("expire") as session:
             run_id = await session.scalar(search)
             if run_id is None:
                 return False
@@ -235,7 +240,7 @@ class Orchestrator:
         A parked run becomes active by this, so it needs a place like a new one.
         """
         others = [*self._overdue, *self.storage.aside]
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("wake") as session:
             values = {"others": others, "limit": MAX_WOKEN_TOGETHER}
             due = (await session.execute(DUE, values)).all()
             if not due:
@@ -298,9 +303,10 @@ class Orchestrator:
         run_id = next(iter(self._overdue))
         in_vain = self._overdue.pop(run_id)
         try:
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("wake") as session:
                 await self._limit_waiting(session, again=in_vain)
-                await session.execute(select(Run.id).where(Run.id == run_id).with_for_update())
+                with self.storage.monitor.locking():
+                    await session.execute(select(Run.id).where(Run.id == run_id).with_for_update())
                 expired = await self._expire(session, run_id)
                 woken = [] if expired else await wake_runs(session, [run_id], MAX_WOKEN_TOGETHER)
         except DBAPIError as error:
@@ -320,7 +326,7 @@ class Orchestrator:
         # only wait for a retry don't count, because nobody has to do anything for them.
         running = select(Run.id).where(Run.state == RunState.RUNNING, ~Run.parked).order_by(Run.id)
         one_too_many = running.offset(self.storage.settings.engine_max_active_runs - 1).limit(1)
-        async with self.storage.transaction() as session:
+        async with self.storage.transaction("start") as session:
             run = (
                 await session.execute(
                     select(Run.id, Run.workflow_id, Run.workflow_version)
@@ -340,7 +346,6 @@ class Orchestrator:
             self.storage.keep_when_committed(session, saved)
         self._parked_ahead -= 1
         self.storage.dispatch.set()
-        logger.info("Run started", extra={"run_id": run.id})
         return True
 
     async def end_next_lost_attempt(self) -> bool:
@@ -370,7 +375,7 @@ class Orchestrator:
         run = None
         ended: list[tuple[str, int, GivenUp | None]] = []
         try:
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("recover") as session:
                 run = (await session.execute(next_run)).one_or_none()
                 if run is None or (self._had_turn and run.lost_at > self._first_turn_at):
                     self._in_use &= self._had_turn
@@ -379,26 +384,29 @@ class Orchestrator:
                 if not self._had_turn:
                     self._first_turn_at = run.now
                 await self._limit_waiting(session, again=run.id in self._in_use)
-                await session.execute(select(Run.id).where(Run.id == run.id).with_for_update())
+                with self.storage.monitor.locking():
+                    await session.execute(select(Run.id).where(Run.id == run.id).with_for_update())
                 self._in_use.discard(run.id)
                 # Only what is seen now counts. During the wait, an attempt may have ended or been
                 # renewed. The run is locked first, as everywhere, so that nothing can deadlock.
+                late = func.clock_timestamp() - StepAttempt.lease_expires_at
                 attempts = (
                     await session.execute(
-                        select(StepAttempt.node_id, StepAttempt.attempt)
+                        select(StepAttempt.node_id, StepAttempt.attempt, extract("epoch", late))
                         .where(StepAttempt.run_id == run.id, *is_lost)
                         .order_by(StepAttempt.node_id)
                         .limit(MAX_ENDED_TOGETHER)
                         .with_for_update()
                     )
                 ).all()
+                seen_at = monotonic()
                 if not attempts:
                     self._had_turn.add(run.id)
                     return True
                 with blaming(run.id):
                     plan = await self.storage.plan(session, run.workflow_id, run.workflow_version)
                     saved = await load_locked_run(session, run.id, self.storage.states.get, plan)
-                    for node, attempt in attempts:
+                    for node, attempt, *_ in attempts:
                         given_up = self._why_not_again(plan, saved.execution, node)
                         if given_up:
                             failed = StepFailed(node, attempt)
@@ -420,11 +428,22 @@ class Orchestrator:
             self.storage.monitor.report(Happened.RECOVERY_POSTPONED, about={"run_id": run.id})
             return True
         self.storage.dispatch.set()
+        until_saved = monotonic() - seen_at
+        overdue = {node: float(late_by) + until_saved for node, _, late_by in attempts}
+        for seconds in overdue.values():
+            self.storage.monitor.observe("flowforge_loss_detection_seconds", seconds)
         for node, attempt, given_up in ended:
+            kind = node_type(plan, node)
+            self.storage.monitor.count("flowforge_attempts_lost_total", node_type=kind)
             self.storage.monitor.report(
                 Happened.ATTEMPT_LOST,
                 given_up[0].code if given_up else "repeated",
-                {"run_id": run.id, "node_id": node, "attempt": attempt},
+                {
+                    "run_id": run.id,
+                    "node_id": node,
+                    "attempt": attempt,
+                    "overdue_ms": round(overdue[node] * 1000),
+                },
             )
         return True
 

@@ -102,4 +102,4 @@ def main(role: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv.pop(1))  # The API would take it as a command of its own.

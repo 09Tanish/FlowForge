@@ -4,6 +4,7 @@
 !apps/api/pyproject.toml
 !services/engine/pyproject.toml
 !services/engine/flowforge_engine
+!services/scheduler/pyproject.toml
 !packages/core/pyproject.toml
 !packages/core/flowforge_core
 !packages/shared/pyproject.toml

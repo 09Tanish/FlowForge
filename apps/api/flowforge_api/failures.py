@@ -204,8 +204,9 @@ async def save_review(request: Request, run_id: UUID) -> ReviewResponse:
         message = "An open failure has no note. Choose another status, or send it without the note."
         raise ApiError(422, "note_not_allowed", message)
     async with transaction(request) as session:
-        # Without a lock, because a failed run never changes again.
-        if not await session.scalar(select(Run.id).where(Run.id == run_id, Run.state == "failed")):
+        # A failed run never changes again, but it may be deleted in this moment.
+        failed = select(Run.id).where(Run.id == run_id, Run.state == "failed")
+        if not await session.scalar(failed.with_for_update(read=True, key_share=True)):
             raise _failure_not_found()
         updated_at = None
         if is_open:

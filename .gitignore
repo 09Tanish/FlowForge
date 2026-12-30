@@ -4,6 +4,9 @@
 !.env.example
 docker-compose.override.yml
 
+# All inputs and outputs in plain text
+backups/
+
 # Python
 __pycache__/
 *.py[cod]

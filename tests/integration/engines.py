@@ -13,6 +13,7 @@ from helpers import START, edge, pages, published, start
 from httpx import AsyncClient
 from pytest import MonkeyPatch
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from flowforge_core.builtin import BUILTIN_TYPES
@@ -322,9 +323,22 @@ async def queued[T](runs: Runs, action: Coroutine[Any, Any, T], place: int = 1) 
 
 
 async def expire(runs: Runs) -> None:
-    await runs.rows(
+    """End every lease.
+
+    Unlike FlowForge, this doesn't lock the runs first. So it may deadlock with a worker that saves
+    several results. PostgreSQL then ends one of the two, and this tries again.
+    """
+    query = (
         "UPDATE step_attempts SET lease_expires_at = now() - interval '1 s' WHERE outcome IS NULL"
     )
+    while True:
+        try:
+            await runs.rows(query)
+        except OperationalError as error:
+            if "deadlock detected" not in str(error):
+                raise
+        else:
+            return
 
 
 async def hide_type(

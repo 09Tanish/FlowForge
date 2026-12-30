@@ -8,7 +8,7 @@
 | Orchestrator | Implemented, a process. [One is active.](dispatcher-ownership.md) | Starts runs, wakes steps whose retry is due, ends runs at their deadline, gives up attempts of workers that disappeared, marks silent workers | Execute steps |
 | Dispatcher | Implemented, in the orchestrator's process | Sends ready steps to Redis, and sends them again if nobody claims them. Limits the backlog and shares it fairly. | Decide which steps are ready |
 | Worker | Implemented, [any number of processes](distributed-workers.md) | Receives messages, claims the steps in PostgreSQL, executes them, records the results and reports how it is doing | Contain rules about what follows. The core decides that. |
-| Scheduler | Planned, milestone 2E | Creates runs at their scheduled time | Execute or order steps |
+| Scheduler | Implemented, optional, not yet accepted. [Any number of processes](scheduling.md). | Creates runs at their scheduled time, directly in PostgreSQL. Pauses schedules of archived workflows. [Deletes old data](retention.md), if that is switched on. | Execute or order steps, or use Redis |
 
 ## Communication
 

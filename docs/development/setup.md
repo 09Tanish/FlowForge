@@ -25,7 +25,21 @@ docker compose up --build --scale worker=4
 
 What they are doing is at http://localhost:8000/api/v1/operations. See the [operations API](../api/operations.md).
 
-**If you ran an earlier version**, add `--remove-orphans` once. The service `engine` has become `orchestrator` and `worker`, and Compose doesn't
+[Schedules](../api/schedules.md) create runs only while the [scheduler](../architecture/scheduling.md) runs. It isn't part
+of the usual start:
+
+```bash
+docker compose --profile scheduling up --build
+```
+
+**Create the first user** once the containers run. It asks for a password, which has to be replaced at the first
+sign-in:
+
+```bash
+docker compose exec api python -m flowforge_api create-admin maria
+```
+
+**If you ran an earlier version**, copy the new settings from `.env.example` to `.env`, and add `--remove-orphans` once. The service `engine` has become `orchestrator` and `worker`, and Compose doesn't
 remove the old container by itself.
 
 ## Settings
@@ -39,13 +53,21 @@ remove the old container by itself.
 | `NEXT_PUBLIC_API_URL` | Where the browser finds the API. Rebuild after changing it. |
 | `POSTGRES_*`, `REDIS_*` | Connection details. In containers, host and port are set by Compose. |
 | `API_RETRIES_ENABLED` | Accepts workflows in format 2, with retries and a deadline, and continues failed runs. `false`, and [should stay so](../KNOWN_ISSUES.md) until it is released. |
+| `API_AUTH_ENABLED`, `API_AUTH_SECRET`, `API_COOKIE_SECURE`, `API_REQUESTS_PER_MINUTE` | Sign-in and limits. See [security](../architecture/security.md#settings). |
+| `SCHEDULER_POLL_SECONDS` | The longest pause of the scheduler, at most 5 seconds. See [scheduler](../../services/scheduler/README.md). |
+| `RETENTION_ENABLED` | `true`: the scheduler [deletes old data](../architecture/retention.md). Default `false`. |
+| `CREDENTIALS_KEY`, `CREDENTIALS_OLD_KEY` | Encrypt [credentials](../api/credentials.md#the-key) and webhook secrets. Empty: both are off. |
+| `CONNECTOR_ALLOWED_PRIVATE_HOSTS` | Hosts in private or local networks that [HTTP nodes](../architecture/connectors.md#what-may-be-reached) may reach. Empty: none. |
 | `ENGINE_*` | See [execution engine](../architecture/execution-engine.md#settings). Those of the delivery through Redis are in [Redis delivery](../architecture/redis-delivery.md#settings). `.env.example` lists what Compose passes on. |
 | `ENGINE_DATABASE_POOL_SIZE` | Connections of each worker to PostgreSQL. Outside Docker it is `DATABASE_POOL_SIZE`. PostgreSQL accepts 100 [from all processes together](../architecture/distributed-workers.md#limits-of-everything). |
 | `DEPENDENCY_TIMEOUT_SECONDS` | Limit for each connection attempt, each command to Redis as a whole, each readiness check and closing a connection. Default 2. |
 | `DATABASE_TIMEOUT_SECONDS` | Limit for one transaction of the API or the engine in PostgreSQL, including waiting for a lock. Default 10. |
 | `SHUTDOWN_TIMEOUT_SECONDS` | Time for open requests to finish. Default 10. |
+| `METRICS_PORT`, `METRICS_HOST` | Where a process outside Docker shows its numbers. No port: switched off. See [monitoring](monitoring.md). |
+| `PROMETHEUS_PORT` | Port of Prometheus on your machine, if you start it. See [monitoring](monitoring.md). |
+| `GRAFANA_PORT` | The same for Grafana |
 
-Compose doesn't pass on the last three, so containers use the defaults. If you change `WEB_PORT`, also
+Compose doesn't pass on the three limits in seconds and `METRICS_*`, so containers use the defaults. If you change `WEB_PORT`, also
 change `CORS_ORIGINS`. If you change `API_PORT`, also change `NEXT_PUBLIC_API_URL`.
 
 PostgreSQL reads its password only when its volume is first created. Changing `POSTGRES_PASSWORD` later
@@ -89,6 +111,12 @@ ENGINE_ROLE=orchestrator uv run --env-file .env python -m flowforge_engine
 
 ```bash
 ENGINE_ROLE=worker ENGINE_WORKER_NAME=first uv run --env-file .env python -m flowforge_engine
+```
+
+Scheduler, only for [schedules](../api/schedules.md):
+
+```bash
+uv run --env-file .env python -m flowforge_scheduler
 ```
 
 Web, from `apps/web`:

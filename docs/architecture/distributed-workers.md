@@ -113,8 +113,9 @@ Nothing grows with the amount of work, only with the number of workers.
 | Connections to PostgreSQL, for each worker | `ENGINE_DATABASE_POOL_SIZE` | 7: one for each place, and one each to claim, to renew and to report |
 | Connections of the orchestrator | Fixed | 4: starting and waking, recovery and queueing for busy runs, the dispatcher, the leadership |
 | Connections of the API | `DATABASE_POOL_SIZE` | 15 |
+| Connections of each [scheduler](scheduling.md), if it runs | `DATABASE_POOL_SIZE` | 1 |
 
-**PostgreSQL accepts 100 connections by default.** With the defaults that is enough for 11 workers: 11 × 7 + 4 + 15 = 96. For more, raise
+**PostgreSQL accepts 100 connections by default.** With the defaults that is enough for 11 workers: 11 × 7 + 4 + 15 = 96, and 97 with a scheduler. For more, raise
 `max_connections`, or lower `ENGINE_DATABASE_POOL_SIZE`. A smaller pool only makes steps wait for a connection. A test runs
 workers with more steps than connections.
 

@@ -1,6 +1,6 @@
 # Following one run through all processes
 
-**Planned for Phase 2D. Not built.** It belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), accepted on 2026-12-27.
+**The [timeline](#the-timeline-of-a-run) and the [logs](#structured-logs) were built in 2D.2. OpenTelemetry isn't.** It belongs to [decision 0013](../decisions/0013-observability-and-reliability.md), accepted on 2026-12-27.
 
 ## The proposal in short
 
@@ -12,7 +12,7 @@
 
 | Identity | Example | Made by | Lives in | Used for |
 | --- | --- | --- | --- | --- |
-| Request ID | `X-Request-ID` | The caller or the API | Logs of the API | From a request to its run. **Missing today**, see [below](#the-missing-link-from-the-request) |
+| Request ID | `X-Request-ID` | The caller or the API | Logs of the API | From a request to its run. See [below](#the-missing-link-from-the-request) |
 | Run ID | UUID | API | Everywhere | **The main identity.** Each run is one trace. |
 | Step and attempt | `charge`, 2 | Core | PostgreSQL, message, logs | One attempt is one span |
 | Worker | UUID of the process | Worker | `lease_owner`, registry, logs | Which process executed it |
@@ -40,54 +40,58 @@ show that consumers of several libraries begin a new trace without any error. Fl
 
 ## The timeline of a run
 
-**New, only reads, no new table: `GET /runs/{run_id}/timeline`**, page by page like the [events](../api/runs.md).
+**`GET /runs/{run_id}/timeline`** only reads, and needs no table of its own. [Its fields](../api/runs.md#timeline), [how to use it](../development/slow-runs.md), [how fast it is](../benchmarks/phase-2d2.md).
 
 | Phase | From | To | Stored today? |
 | --- | --- | --- | --- |
 | Waiting for a place | `runs.created_at` | `runs.started_at` | Yes |
-| Waiting to be sent | `steps.ready_at` | `steps.dispatched_at` | Yes, **but only of the latest attempt** |
-| Waiting for a worker | `steps.dispatched_at` | `step_attempts.started_at` | The same |
+| Waiting for a worker | `steps.ready_at` | `step_attempts.started_at` | Yes, **but only of the latest attempt** |
 | Executing | `step_attempts.started_at` | `step_attempts.finished_at` | Yes, for every attempt. It includes loading the inputs and waiting for the lock before saving. |
+| Lost | `step_attempts.started_at` | `step_attempts.finished_at` | Yes. Until the lease ended, nobody executed anything. |
 | Waiting for a retry | `step_attempts.finished_at` | event `step_retry_due` | Yes |
 
-- It answers *Why is this workflow slow?* with four sums (waiting for a place, for a worker, executing, waiting for retries) and a list of the slowest steps.
-- **What it can't show:** how the time inside "executing" is divided between the handler and FlowForge, and the waiting times of earlier attempts. Those times were measured by the worker and are then forgotten. The log entry "Step finished" keeps them, see [logging](#structured-logs).
+- It answers *Why is this workflow slow?* with one sum for each phase and a list of the slowest steps.
+- **Changed while building:** the plan had separate phases for *waiting to be sent* and *waiting for a worker*. The dispatcher writes `dispatched_at` again each time it repeats a message, so the border between them moves. Both are one phase now, and `dispatched_at` is shown.
+- Everything is read from one snapshot, so steps and attempts always belong together.
+- **What it can't show:** how the time inside "executing" is divided between the handler and FlowForge, and the waiting times of earlier attempts. Those times were measured by the worker and are then forgotten. The log entry `step_finished` keeps them, see [logging](#structured-logs).
   Saving them in PostgreSQL would need a migration and write more in each transaction, so it isn't proposed.
 - Clocks: nearly all of these times come from the clock of PostgreSQL, so different machines don't matter. Durations inside a worker use its own steady clock.
 
 ## Structured logs
 
-Every entry stays one line of JSON. **New:** a field `event` with a fixed name, so that a search doesn't depend on a sentence, and fields for durations.
+Every entry is one line of JSON. The field `event` has a fixed name, so that a search doesn't depend on a sentence.
 
-| Category | Today | Proposed `event` | Level | New fields |
-| --- | --- | --- | --- | --- |
-| Start and stop | Yes, API and engine | `process.started`, `process.stopped` | INFO | `role`, `version`, and the settings that aren't secret |
-| Publishing a workflow | **Only as a request** | `workflow.published` | INFO | `workflow_id`, `version`, `request_id`, number of steps |
-| Creating a run | **Only as a request** | `run.created` | INFO | `run_id`, `request_id`, `recovers_run_id` |
-| Start and end of a run | Yes | `run.started`, `run.finished` | INFO | `state`, `code`, `queue_ms`, `duration_ms`, `steps` |
-| End of an attempt | **Only if it failed** | `step.finished` | DEBUG, and INFO if slower than 1 second or failed | `attempt`, `worker`, `outcome`, `delivery_ms`, `local_ms`, `claim_ms`, `load_ms`, `execute_ms`, `save_ms` |
-| Registering a worker | **No** | `worker.registered` | INFO | `worker`, `places` |
-| Health of a worker | Silent ones only | `worker.silent`, `worker.stuck` | WARNING | Age of the last report |
-| Dispatching | DEBUG | `step.sent`, `messages.failed` | DEBUG, WARNING | `reason` |
-| Claims | DEBUG, refused ones INFO | `claim.accepted`, `claim.refused` | DEBUG, INFO | `reason` |
-| Lost leases | Yes | `attempt.lost`, `leases.not_renewed` | WARNING | `overdue_ms` |
-| Retries | Yes | `retry.scheduled`, `retry.due` | INFO, DEBUG | `code`, `delay_ms`, `late_ms` |
-| Cancelling | **Only as a request** | `run.cancelled` | INFO | `run_id`, `request_id` |
-| PostgreSQL and Redis | Yes, once for each outage and loop | `dependency.lost`, `dependency.back` | WARNING, INFO | `dependency`, `outage_ms` |
-| Leadership | Taking and losing it | `leader.taken`, `leader.lost` | INFO | – |
-| Exhausted resources | **No** | `pool.exhausted`, `places.exhausted` | WARNING | `used`, `limit` |
+| Category | `event` | Level | Fields besides the identities |
+| --- | --- | --- | --- |
+| Start and stop | `process_started`, `process_stopped` | INFO | `role`, `version` |
+| Publishing a workflow | `workflow_published` | INFO | `workflow_id`, `version`, `steps`, `request_id` |
+| Creating a run | `run_created` | INFO | `request_id`, `recovers_run_id` |
+| Start and end of a run, also by cancelling | `run_started`, `run_finished` | INFO | `state`, `code`, `queue_ms`, `duration_ms`, `steps`. If somebody cancelled it: `request_id`. |
+| A deadline has passed | `run_expired` | WARNING | – |
+| End of an attempt | `step_finished` | DEBUG, INFO from 1 second | `node_type`, `outcome`, `claim_ms`, `load_ms`, `execute_ms`, `save_ms` |
+| Workers | `worker_registered`, `worker_silent` | INFO, WARNING | `places`, `silent_ms` |
+| Dispatching | `message_sent`, `sending_failed` | DEBUG, WARNING | `reason` |
+| Claims | `claim_accepted`, `claim_refused` | DEBUG, INFO | `reason` |
+| Lost leases | `attempt_lost` | WARNING | `overdue_ms`, `reason` |
+| Retries | `retry_scheduled`, `retry_due` | INFO, DEBUG | `reason`, `delay_seconds` |
+| PostgreSQL and Redis | `dependency_lost`, `dependency_back` | ERROR, INFO | `dependency`, `outage_ms` |
+| Leadership | `leader_taken`, `leader_lost` | INFO | `reason` |
+| Exhausted resources | `pool_exhausted`, `places_exhausted`, `connections_short` | WARNING, INFO, WARNING | `used`, `limit`; for the last one `needed`, `limit` |
+
+Different from the plan: names have underscores, because those of 2A to 2C already had them. A failed step has the entry "Step failed" with its error, so `step_finished` stays DEBUG for it. All places in use is normal under load, so that is INFO.
+The time that a message was on its way is in the [metrics](metrics-catalogue.md) and the timeline.
 
 Rules:
 
 - **What protects data today stays:** no inputs, outputs, settings or messages of exceptions, only our frames, no secrets in the settings that are logged. A test sends a known secret through every new event and searches the output for it.
-- **Volume.** [Measured](../benchmarks/phase-2d-baseline.md#logs): a run leaves two entries, about 400 bytes together. Entries for each step would be about 300 bytes each, 3 GB for ten million steps. So they are DEBUG, except for slow and failed ones.
+- **Volume.** [Measured](../benchmarks/phase-2d-baseline.md#logs): a run leaves two entries, about 400 bytes together. Entries for each step are about 400 bytes each, 4 GB for ten million steps. So they are DEBUG, except for slow and failed ones.
 - **No sampling of logs.** A missing entry can't be told from an event that didn't happen. The level is the control.
 - **No duplicates.** The process whose transaction saved something writes the entry, after the commit. An outage is reported once for each loop, as today, and a pool or a place that is exhausted at most once a minute with the number of times.
 - **Retention isn't FlowForge's job.** It writes to standard output. Docker keeps that **without a limit** by default. Recommended is `max-size: 10m`, `max-file: 5` for each container. That is a setting of Compose, so it is a proposal for 2D.1 and not part of this document's change.
 
 ### The missing link from the request
 
-Today the access log knows the request ID and the path, but not which run came out. `run.created` closes the gap without a new column. Storing the request ID with the run would survive the end of the logs, but needs a
+The access log knows the request ID and the path, but not which run came out. `run_created` closes the gap without a new column. Storing the request ID with the run would survive the end of the logs, but needs a
 migration and stores something that a stranger chose. Not proposed.
 
 ## OpenTelemetry

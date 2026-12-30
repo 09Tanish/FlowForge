@@ -3,9 +3,9 @@
 Everything is under `/api/v1`. A running API describes itself at `/docs` and `/api/v1/openapi.json`. The
 answers below are real, shortened where marked with `…`.
 
-**There is no sign-in.** Anyone who can reach the port can read and change everything. Compose publishes it on
-`127.0.0.1` only. Don't put passwords or keys into workflows: they are stored as readable text, and FlowForge
-can't recognise them.
+**Every request needs a [sign-in](auth.md)**, in the header `Authorization: Bearer …`. The examples leave it out. Which
+[role](../architecture/security.md#roles) may do what is one table. Don't put passwords or keys into workflows: they
+are stored as readable text, and FlowForge can't recognise them.
 
 | Request | Purpose | Success |
 | --- | --- | --- |

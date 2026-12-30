@@ -112,7 +112,8 @@ def is_retryable(code: FailureCode, *, repeatable: bool) -> bool:
 class NodeError(Exception):
     """A step can't succeed. The message is shown to people, so it must never contain data."""
 
-    def __init__(self, code: FailureCode, message: str) -> None:
+    def __init__(self, code: FailureCode, message: str, *, not_before: float = 0) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.not_before = not_before  # Seconds that a service asked to be left alone.

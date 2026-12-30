@@ -637,6 +637,8 @@ async def test_failures_show_what_is_possible_and_what_was_done(runs: Runs, part
     assert found["recovery"]["obstacle"] is None
     listed = {f["run_id"]: f for f in await pages(runs.api, "/failures")}
     assert listed[second]["recovers_run_id"] == first
+    triggers = [(await runs.read(run_id))["trigger"] for run_id in (first, second)]
+    assert triggers == ["manual", "recovery"]
     assert listed[first]["recovered_by_run_id"] == second
 
 

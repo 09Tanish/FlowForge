@@ -1,10 +1,12 @@
+import asyncio
 import json
 import re
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx import AsyncClient
 
+from flowforge_api.health import _check
 from flowforge_shared.logging import configure_logging
 
 from .conftest import ORIGIN, PASSWORD
@@ -116,6 +118,16 @@ async def test_openapi_documents_every_endpoint(client: AsyncClient) -> None:
         "GET /health",
         "GET /ready",
         "GET /operations",
+        "GET /auth",
+        "GET /auth/me",
+        "PUT /auth/password",
+        "POST /auth/sign-in",
+        "POST /auth/refresh",
+        "POST /auth/sign-out",
+        "GET /users",
+        "POST /users",
+        "PATCH /users/{user_id}",
+        "GET /audit",
         "POST /workflows",
         "GET /workflows",
         "GET /workflows/{workflow_id}",
@@ -129,12 +141,36 @@ async def test_openapi_documents_every_endpoint(client: AsyncClient) -> None:
         "GET /runs",
         "GET /runs/{run_id}",
         "POST /runs/{run_id}/cancel",
+        "POST /runs/{run_id}/empty",
         "GET /runs/{run_id}/recovery",
         "POST /runs/{run_id}/recovery",
         "GET /runs/{run_id}/steps",
         "GET /runs/{run_id}/steps/{node_id}",
         "GET /runs/{run_id}/steps/{node_id}/attempts",
         "GET /runs/{run_id}/events",
+        "GET /runs/{run_id}/timeline",
+        "GET /node-types",
+        "POST /workflows/{workflow_id}/schedules",
+        "GET /schedules",
+        "POST /schedules/preview",
+        "GET /schedules/{schedule_id}",
+        "PATCH /schedules/{schedule_id}",
+        "DELETE /schedules/{schedule_id}",
+        "POST /schedules/{schedule_id}/pause",
+        "POST /schedules/{schedule_id}/resume",
+        "GET /schedules/{schedule_id}/occurrences",
+        "POST /credentials",
+        "GET /credentials",
+        "GET /credentials/{credential_id}",
+        "PUT /credentials/{credential_id}/secret",
+        "DELETE /credentials/{credential_id}",
+        "POST /workflows/{workflow_id}/webhooks",
+        "GET /webhooks",
+        "GET /webhooks/{webhook_id}",
+        "PATCH /webhooks/{webhook_id}",
+        "POST /webhooks/{webhook_id}/rotate",
+        "GET /webhooks/{webhook_id}/deliveries",
+        "POST /hooks/{webhook_id}",
         "GET /failures",
         "GET /failures/{run_id}",
         "PUT /failures/{run_id}/review",
@@ -147,3 +183,32 @@ async def test_openapi_documents_every_endpoint(client: AsyncClient) -> None:
     assert "requestBody" in schema["paths"]["/api/v1/failures/{run_id}/review"]["put"]
     assert "503" in schema["paths"]["/api/v1/ready"]["get"]["responses"]
     assert (await client.get("/docs")).status_code == 200
+
+
+async def test_a_check_ends_in_time_although_its_connection_does_not() -> None:
+    """The driver waits once more for a connection that hangs. An answer mustn't."""
+    cleaned = asyncio.Event()
+
+    async def ping() -> None:
+        try:
+            await asyncio.sleep(60)
+        finally:
+            await asyncio.sleep(0.5)
+            cleaned.set()
+
+    began = asyncio.get_running_loop().time()
+    assert await _check("postgres", ping(), 0.1) == "unavailable"
+    assert asyncio.get_running_loop().time() - began < 0.4
+    await asyncio.wait_for(cleaned.wait(), 2)
+
+
+async def test_an_unusual_status_stays_as_it_is(app: FastAPI, client: AsyncClient) -> None:
+    """F-11: a number without a name in the standard became a 500."""
+
+    @app.get("/unusual")
+    async def unusual() -> None:
+        raise HTTPException(599, "Unusual.")
+
+    response = await client.get("/unusual")
+    assert response.status_code == 599
+    assert response.json()["error"]["message"] == "Unusual."

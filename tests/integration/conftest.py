@@ -44,6 +44,8 @@ ENVIRONMENT = {
     "REDIS_HOST": "127.0.0.1",
     "REDIS_PORT": str(16380 + SLOT),
     "REDIS_PASSWORD": PASSWORD,
+    # Only test_sign_in.py signs in. The other tests are about something else.
+    "API_AUTH_ENABLED": "false",
 }
 
 
@@ -54,11 +56,12 @@ class Response:
 
 
 class Stack:
-    def __init__(self) -> None:
-        self.environment = {**os.environ, **ENVIRONMENT}
+    def __init__(self, project: str = PROJECT, **changes: str) -> None:
+        self.project = project
+        self.environment = {**os.environ, **ENVIRONMENT, **changes}
 
     def compose(self, *args: str) -> str:
-        command = ["docker", "compose", "-p", PROJECT, "--env-file", ".env.example"]
+        command = ["docker", "compose", "-p", self.project, "--env-file", ".env.example"]
         result = subprocess.run(
             [*command, *args],
             cwd=ROOT,

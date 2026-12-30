@@ -122,7 +122,7 @@ curl -X PUT http://localhost:8000/api/v1/failures/c46e4ce5-d24c-4d2d-9f33-026930
 - The request replaces the whole review. A missing `note` means an empty one.
 - The note has at most 2,000 characters. **It is stored as readable text, and everybody who reaches the API can read it.** Don't put passwords in it.
 - An `open` failure can't have a note. A request with both is refused, so that no text gets lost unnoticed.
-- The last change wins, and `updated_at` shows when it was. Who made it can't be saved, because there is no sign-in yet.
+- The last change wins, and `updated_at` shows when it was. Who made it is in the [audit log](auth.md#the-audit-log).
 - Repeating a request is harmless. Only `updated_at` changes.
 
 ## Errors

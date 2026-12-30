@@ -58,7 +58,7 @@ export function SystemMap() {
           state={postgres}
         />
         <Link state={redis} />
-        <Node icon={Layers} name="Redis" role="Not used for runs yet" state={redis} />
+        <Node icon={Layers} name="Redis" role="Carries step messages to workers" state={redis} />
       </div>
     </div>
   );

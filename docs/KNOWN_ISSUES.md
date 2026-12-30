@@ -1,9 +1,9 @@
 # Known issues and limitations
 
-- **No sign-in.** Anyone who can reach the ports can use the API. Compose publishes them on `127.0.0.1`
-  only. Don't expose FlowForge to a network before Phase 5.
-- **Workflows are created and started through the API only.** The interface shows them. All it can do is [review a failed run](api/failures.md#reviews), and continue it once the switch is open.
-- **One run executes at most about 120 steps per second**, however many workers there are, because its steps wait for each other while they are
+- **Not ready for several people.** Everybody has to [sign in](architecture/security.md), and there is an approved [policy for old and sensitive data](architecture/retention.md).
+  But the usual Compose file has no HTTPS and publishes all ports on `127.0.0.1` only. Leave it so. The [production file](development/deployment.md) has HTTPS, but was never deployed.
+- **Old data is only deleted if `RETENTION_ENABLED` is `true` and a scheduler runs.** Otherwise runs, events, occurrences of schedules and the audit log grow for good. Failed runs that nobody reviews always stay. See [deleting old data](architecture/retention.md).
+- **One run executes at most about 145 steps per second** with 4 workers on the [measured machine](benchmarks/phase-2d3.md), because its steps wait for each other while they are
   saved. Many runs together get faster with more workers. See the [measurements](benchmarks/phase-2b.md).
 - **PostgreSQL's default of 100 connections is enough for 11 workers** with the default settings: see
   [the limits](architecture/distributed-workers.md#limits-of-everything).
@@ -31,7 +31,11 @@
   names it. This needs a missing node type or damaged rows, not a crash.
 - **Workflows and inputs are stored as readable text.** FlowForge can't recognise a password in them. A
   published version can't be changed or deleted, so a secret in it stays there.
-- **Nothing deletes runs**, and an archived workflow can't be reactivated through the API.
+- **[Connectors](architecture/connectors.md) were only tried against servers of the tests**, never a real provider. They use no proxy, have no
+  OAuth, and their URL can't be built from the input. A secret that somebody writes into another setting than a credential isn't recognised.
+- **A step with an outcome that is unknown can't be given its result by hand.** If the effect happened, finish the run by hand.
+- **Nothing limits how often a [webhook](api/webhooks.md) is delivered**, apart from the signature.
+- An archived workflow can't be reactivated through the API.
 - **Automatic retries and deadlines are built, but switched off.** `API_RETRIES_ENABLED` stays `false` until the owner opens it. **Don't open it for
   data that you need**: from the first draft in format 2 on, there is no way back to an older release except a backup. See [the
   switch](architecture/phase-2c-readiness.md#the-switch).
@@ -57,7 +61,6 @@
   ESLint 10 yet. ESLint isn't part of the running app. Upgrade when the plugin does.
 - **TypeScript stays at 6.0.** `typescript-eslint` doesn't accept 6.1 or newer yet.
 - **The API address is compiled into the web image**, so each address needs its own build.
-- **No Content-Security-Policy yet.** Other basic security headers are set. Planned for Phase 5.
 - **Compose uses plain HTTP and one database user.** It is for development, not production.
 - **Image tags are exact versions but not digests**, so a rebuilt tag could differ slightly.
 - **The sidebar's collapsed state isn't remembered** after a reload.

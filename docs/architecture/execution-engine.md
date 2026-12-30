@@ -192,7 +192,7 @@ have the same values, except for the role, the name and the number of places.
 ## Limits
 
 - Without Redis no new step starts: see [0009](../decisions/0009-redis-delivery.md).
-- One run executes at most about 120 steps per second on the [measured](../benchmarks/phase-2b.md) machine, however many workers there are, because each step changes the run twice under its lock. Several runs
+- One run executes at most about 145 steps per second with 4 workers on the [measured](../benchmarks/phase-2d3.md) machine, because each step changes the run twice under its lock. Several runs
   are faster together: see the [benchmark](../benchmarks/phase-2b.md).
 - A failed step is only retried if its node has a [retry policy](retry-policy.md). That needs format 2, which is still [switched
   off](phase-2c-readiness.md#the-switch). Lost attempts are always repeated, if that can't do harm.

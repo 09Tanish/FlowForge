@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { expect, test } from "./session";
 import { API, chain, submit, submitFailing } from "./workflows";
 
 // Needs a stack with API_RETRIES_ENABLED=true: E2E_RECOVERY=1 npm test

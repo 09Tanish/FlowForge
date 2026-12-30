@@ -66,3 +66,41 @@
     outline-offset: 2px;
   }
 }
+
+/* The workflow graph in the colours of the theme. */
+.react-flow {
+  --xy-background-color: var(--canvas);
+  --xy-background-pattern-color: var(--line);
+  --xy-edge-stroke: var(--muted);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-edge-stroke-width: 1.5;
+  --xy-connectionline-stroke: var(--accent);
+  --xy-handle-background-color: var(--surface);
+  --xy-handle-border-color: var(--muted);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--canvas);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+  --xy-minimap-background-color: var(--surface);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--canvas) 70%, transparent);
+  --xy-minimap-node-background-color: var(--line);
+  --xy-edge-label-background-color: var(--surface);
+  --xy-edge-label-color: var(--bad);
+  --xy-attribution-background-color: transparent;
+}
+
+.react-flow__handle {
+  width: 11px;
+  height: 11px;
+}
+
+.react-flow__node:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 0.5rem;
+}
+
+.react-flow__edge.marked .react-flow__edge-path {
+  stroke: var(--bad);
+  stroke-dasharray: 6 4;
+}

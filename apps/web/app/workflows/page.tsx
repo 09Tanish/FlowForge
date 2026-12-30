@@ -8,9 +8,7 @@ export default function WorkflowsPage() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <header>
         <h1>Workflows</h1>
-        <p className="text-muted mt-1">
-          Read only for now. They are created and published through the API.
-        </p>
+        <p className="text-muted mt-1">Build a workflow, publish a version and run it.</p>
       </header>
       <WorkflowList />
     </div>

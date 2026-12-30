@@ -385,8 +385,8 @@ async def test_steps_woken_during_a_search_are_not_forgotten(
     seen = parts.storage.transaction
 
     @asynccontextmanager
-    async def slow() -> AsyncIterator[AsyncSession]:
-        async with seen() as session:
+    async def slow(operation: str) -> AsyncIterator[AsyncSession]:
+        async with seen(operation) as session:
             yield session
         parts.storage.has_retries = True  # What the orchestrator does at this moment.
 

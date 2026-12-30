@@ -12,11 +12,13 @@ from uuid import UUID
 from sqlalchemy import (
     ARRAY,
     JSON,
+    BigInteger,
     CheckConstraint,
     Computed,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     SmallInteger,
@@ -79,6 +81,45 @@ class ReviewStatus(StrEnum):
 
 
 MAX_NOTE_CHARACTERS = 2_000
+
+
+class Missed(StrEnum):
+    """What a schedule does with occurrences that are too late."""
+
+    SKIP = "skip"
+    LATEST = "latest"
+
+
+class Overlap(StrEnum):
+    """What a schedule does while one of its runs hasn't ended."""
+
+    ALLOW = "allow"
+    SKIP = "skip"
+
+
+class PausedReason(StrEnum):
+    BY_PERSON = "by_person"
+    WORKFLOW_ARCHIVED = "workflow_archived"
+    INVALID_VERSION = "invalid_version"
+
+
+class Outcome(StrEnum):
+    """What happened to one occurrence of a schedule."""
+
+    RUN_CREATED = "run_created"
+    SKIPPED_MISSED = "skipped_missed"
+    SKIPPED_OVERLAP = "skipped_overlap"
+    REFUSED = "refused"
+    WORKFLOW_ARCHIVED = "workflow_archived"
+
+
+class Refusal(StrEnum):
+    """Why an occurrence was refused."""
+
+    RETRIES_NOT_ENABLED = "retries_not_enabled"
+    WORKERS_OUTDATED = "workers_outdated"
+    VERSION_NOT_RUNNABLE = "version_not_runnable"
+    KEY_TAKEN = "key_taken"
 
 
 class Workflow(Base):
@@ -149,6 +190,7 @@ class Run(Base):
             "AND (recovers_run_id IS NULL) = (idempotency_key IS NOT NULL)",
             "recovery",
         ),
+        CheckConstraint("emptied_at IS NULL OR finished_at IS NOT NULL", "emptied_at"),
         # Each run is continued at most once, so that recovery runs form a chain.
         Index(
             "uq_runs_recovers_run_id",
@@ -178,6 +220,13 @@ class Run(Base):
             "deadline_at",
             postgresql_where=text("state = 'running' AND deadline_at IS NOT NULL"),
         ),
+        # For the deletion of old runs.
+        Index(
+            "ix_runs_finished_at",
+            "finished_at",
+            "id",
+            postgresql_where=text("finished_at IS NOT NULL"),
+        ),
         Index("ix_runs_failed", "finished_at", "id", postgresql_where=text("state = 'failed'")),
     )
 
@@ -202,6 +251,8 @@ class Run(Base):
     # The run that this one continues, and the first run of that chain. A trigger checks them.
     recovers_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("runs.id"))
     origin_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("runs.id"))
+    # When an administrator removed its input and its outputs.
+    emptied_at: Mapped[datetime | None] = mapped_column(Timestamp)
 
 
 class Step(Base):
@@ -430,3 +481,199 @@ class Worker(Base):
     heartbeat_at: Mapped[datetime] = mapped_column(Timestamp)
     # From then on it counts as offline, whatever the state says.
     expires_at: Mapped[datetime] = mapped_column(Timestamp)
+
+
+class Schedule(Base):
+    """When a published version runs by itself. Only the scheduler creates those runs."""
+
+    __tablename__ = "schedules"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workflow_id", "workflow_version"],
+            ["workflow_versions.workflow_id", "workflow_versions.version"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("(cron IS NULL) <> (interval_seconds IS NULL)", "cadence"),
+        CheckConstraint("interval_seconds >= 60", "interval_seconds"),
+        CheckConstraint(_one_of("missed", Missed), "missed"),
+        CheckConstraint(_one_of("overlap", Overlap), "overlap"),
+        CheckConstraint(_one_of("paused_reason", PausedReason), "paused_reason"),
+        CheckConstraint("enabled = (paused_reason IS NULL)", "enabled"),
+        CheckConstraint("enabled = (next_at IS NOT NULL)", "next_at"),
+        CheckConstraint("deleted_at IS NULL OR NOT enabled", "deleted"),
+        CheckConstraint("revision >= 1", "revision"),
+        Index("ix_schedules_due", "next_at", postgresql_where=text("enabled")),
+        Index("ix_schedules_created_at_id", "created_at", "id"),
+        Index("ix_schedules_workflow_id_created_at_id", "workflow_id", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    workflow_id: Mapped[UUID]
+    workflow_version: Mapped[int]
+    cron: Mapped[str | None] = mapped_column(Text)
+    interval_seconds: Mapped[int | None]
+    # An interval counts from here.
+    anchor_at: Mapped[datetime] = mapped_column(Timestamp)
+    time_zone: Mapped[str] = mapped_column(Text)
+    input: Mapped[dict[str, Any]] = mapped_column(JSON)
+    missed: Mapped[str] = mapped_column(Text)
+    overlap: Mapped[str] = mapped_column(Text)
+    enabled: Mapped[bool]
+    paused_reason: Mapped[str | None] = mapped_column(Text)
+    next_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    # Changes only when a person, or a pause, changes the schedule. Not with next_at.
+    revision: Mapped[int] = mapped_column(server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    # The history stays, so a deleted schedule is only hidden.
+    deleted_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class ScheduleOccurrence(Base):
+    """One occurrence that was handled. Its key makes sure that it is handled only once."""
+
+    __tablename__ = "schedule_occurrences"
+    __table_args__ = (
+        CheckConstraint(_one_of("outcome", Outcome), "outcome"),
+        CheckConstraint("(outcome = 'run_created') = (run_id IS NOT NULL)", "run_id"),
+        CheckConstraint(
+            f"(outcome = 'refused') = (reason IS NOT NULL) AND {_one_of('reason', Refusal)}",
+            "reason",
+        ),
+        CheckConstraint("missed >= 0", "missed"),
+        Index(
+            "uq_schedule_occurrences_run_id",
+            "run_id",
+            unique=True,
+            postgresql_where=text("run_id IS NOT NULL"),
+        ),
+    )
+
+    schedule_id: Mapped[UUID] = mapped_column(
+        ForeignKey("schedules.id", ondelete="CASCADE"), primary_key=True
+    )
+    due_at: Mapped[datetime] = mapped_column(Timestamp, primary_key=True)
+    outcome: Mapped[str] = mapped_column(Text)
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    reason: Mapped[str | None] = mapped_column(Text)
+    # Occurrences that were left out before this one, or with it, and never ran.
+    missed: Mapped[int] = mapped_column(server_default=text("0"))
+    missed_at_least: Mapped[bool] = mapped_column(server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+class CredentialKind(StrEnum):
+    BEARER = "bearer"
+    BASIC = "basic"
+    API_KEY = "api_key"
+
+
+class Credential(Base):
+    """A secret for a service outside. Workflows only have its ID."""
+
+    __tablename__ = "credentials"
+    __table_args__ = (
+        CheckConstraint(_one_of("kind", CredentialKind), "kind"),
+        CheckConstraint("(kind = 'api_key') = (header IS NOT NULL)", "header"),
+        CheckConstraint("(disabled_at IS NULL) = (secret IS NOT NULL)", "secret"),
+        Index("ix_credentials_created_at_id", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    header: Mapped[str | None] = mapped_column(Text)
+    # Encrypted: vault.py. Erased when the credential is disabled.
+    secret: Mapped[str | None] = mapped_column(Text)
+    allowed_hosts: Mapped[list[str]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    disabled_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class Webhook(Base):
+    """An address at which signed requests start runs of a workflow."""
+
+    __tablename__ = "webhooks"
+    __table_args__ = (
+        CheckConstraint("max_body_bytes BETWEEN 1 AND 1048576", "max_body_bytes"),
+        Index("ix_webhooks_created_at_id", "created_at", "id"),
+        Index("ix_webhooks_workflow_id", "workflow_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    workflow_id: Mapped[UUID] = mapped_column(ForeignKey("workflows.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(Text)
+    secret: Mapped[str] = mapped_column(Text)  # Encrypted: vault.py.
+    enabled: Mapped[bool]
+    max_body_bytes: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    last_received_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class Role(StrEnum):
+    """Each one may also do what those before it may."""
+
+    VIEWER = "viewer"
+    OPERATOR = "operator"
+    EDITOR = "editor"
+    ADMIN = "admin"
+
+
+class User(Base):
+    """Somebody who may sign in. A user is disabled and never deleted, because the log names it."""
+
+    __tablename__ = "users"
+    __table_args__ = (
+        UniqueConstraint("name"),
+        CheckConstraint("name = lower(name) AND length(name) BETWEEN 2 AND 64", "name"),
+        CheckConstraint(_one_of("role", Role), "role"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    password_hash: Mapped[str] = mapped_column(Text)
+    # Somebody else has chosen the password, so it has to be replaced before anything else.
+    must_change_password: Mapped[bool]
+    role: Mapped[str] = mapped_column(Text)
+    disabled_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    signed_in_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+
+
+class UserSession(Base):
+    """One browser in which somebody signed in. The token itself isn't saved, only its SHA-256."""
+
+    __tablename__ = "user_sessions"
+    __table_args__ = (Index("ix_user_sessions_user_id", "user_id"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    token_hash: Mapped[str] = mapped_column(Text)
+    # Accepted for a moment longer, because two tabs may ask at the same time.
+    previous_hash: Mapped[str | None] = mapped_column(Text)
+    renewed_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(Timestamp)
+    ended_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class AuditEntry(Base):
+    """Who changed what. Never what the content was."""
+
+    __tablename__ = "audit_log"
+    __table_args__ = (
+        Index("ix_audit_log_user_id_id", "user_id", "id"),
+        Index("ix_audit_log_target_id", "target_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    at: Mapped[datetime] = mapped_column(Timestamp, server_default=func.now())
+    # None if nobody was signed in.
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    action: Mapped[str] = mapped_column(Text)  # The name of the request, such as cancel_run.
+    target_id: Mapped[str | None] = mapped_column(Text)
+    about: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    request_id: Mapped[str | None] = mapped_column(Text)

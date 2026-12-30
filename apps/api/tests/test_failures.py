@@ -29,6 +29,7 @@ ENVIRONMENT = {
     "POSTGRES_DB": "db",
     "REDIS_HOST": "127.0.0.1",
     "REDIS_PASSWORD": PASSWORD,
+    "API_AUTH_SECRET": PASSWORD * 3,
 }
 
 FAIL_AT_STARTUP = f"""
@@ -95,7 +96,9 @@ async def test_library_errors_are_traced_to_our_code(
     assert any("test_failures.py" in frame and "query" in frame for frame in error["frames"])
     (inner,) = error["errors"]
     assert inner["type"] == "ConnectionRefusedError"
-    assert ["ping_database" in frame for frame in inner["frames"]] == [True]
+    ping, pool = inner["frames"]
+    assert "ping_database" in ping
+    assert "flowforge_shared/database.py" in pool
 
 
 def test_only_our_files_count_as_our_code() -> None:

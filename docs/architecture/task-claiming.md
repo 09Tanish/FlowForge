@@ -19,6 +19,16 @@ out of date. The code is `Worker.claim` in
 If anything fails before the commit, nothing happened, and the step is still ready. If the answer to the commit is lost, the
 step isn't executed. The next try with the same message finds out what happened.
 
+## Several steps of one run
+
+A worker with several free places takes the next messages **together**, as long as they belong to the same run. One transaction then claims all of
+them, so a large run is locked less often. Results are the same: while one waits for the lock on the run, others of the same worker and run
+[join it](transaction-boundaries.md#several-results-in-one-transaction). Only both together gain something: [45 % and more](../benchmarks/phase-2d3.md) for one large run.
+
+- Messages are used in their order. The first message of another run ends the group, so no run is put off. A group has at most as many steps as the worker has free places (4).
+- **All or none.** If one of the steps isn't as its message says, nothing is claimed, and each message is considered alone, with the rules above.
+- Each step keeps an attempt, an event and a lease of its own. A crash after the commit loses up to 4 attempts instead of one at a time. They are [recovered](crash-recovery.md) like any other.
+
 ## Order and fairness
 
 The [dispatcher](dispatch-reconciliation.md#which-steps-first) decides about the order when it sends. It takes runs by `claimed_at`,

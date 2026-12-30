@@ -11,10 +11,12 @@ wait for that: read the run again to follow it.
 | `GET /runs` | List runs, newest first. Filters: `workflow_id`, `state`. | 200 |
 | `GET /runs/{id}` | Read a run with its input | 200 |
 | `POST /runs/{id}/cancel` | End a run that is pending or running | 200 |
+| `POST /runs/{id}/empty` | [Remove its input and outputs](#remove-the-data-of-a-run). Only administrators. | 200 |
 | `GET /runs/{id}/steps` | List the state of each step, by node ID | 200 |
 | `GET /runs/{id}/steps/{node_id}` | Read a step with its attempts, inputs and outputs | 200 |
 | `GET /runs/{id}/steps/{node_id}/attempts` | List all attempts of a step, newest first | 200 |
 | `GET /runs/{id}/events` | List what happened, oldest first | 200 |
+| `GET /runs/{id}/timeline` | Where the time went, with the times of every attempt | 200 |
 
 Failed runs also have [a list of their own](failures.md), with the reasons and reviews.
 
@@ -40,6 +42,8 @@ curl -i -X POST http://localhost:8000/api/v1/workflows/07cc7517-c933-4bb7-bca3-9
   "finished_at": null,
   "deadline_at": null,
   "error_code": null,
+  "trigger": "manual",
+  "emptied_at": null,
   "step_counts": { "pending": 2 },
   "input": { "customer": "Ada" }
 }
@@ -64,6 +68,7 @@ each run you want, and **the same one when you repeat a request** because no ans
 
 `workflow_name` is the name in the version that is executed. `step_counts` has only states that occur. `deadline_at` is when the run is ended, if its workflow has a
 [deadline](../architecture/retry-scheduling.md#deadlines). `error_code` is `deadline_exceeded` if that happened. It is null if a step was the reason of the failure.
+`trigger` says what created the run: `manual` (a request), `schedule`, `webhook` or `recovery`.
 
 `GET /runs/{id}/steps` lists each step with its last attempt:
 
@@ -143,7 +148,7 @@ off](../architecture/phase-2c-readiness.md#the-switch).
 
 - `text` is JSON as text. It is **cut after 16,384 characters**, and `is_complete` is then false.
 - The newest 20 attempts and the first 20 inputs are shown. `input_count` has the real number.
-- **Anyone who can reach the API can read this data.** There is no sign-in yet.
+- **Everybody who is signed in can read this data**, with any [role](../architecture/security.md#roles).
 
 ### All attempts of a step
 
@@ -191,3 +196,81 @@ In addition to the [general ones](workflows.md#errors-have-one-shape):
 | 409 | `version_not_runnable` | The version was valid once, but this release lacks one of its node types |
 | 413 | `content_too_large` | More than 1 MiB, as sent or as stored. `1e15` is stored as `1000000000000000.0`. |
 | 422 | `unprocessable_content` | The key is missing, or a field isn't valid |
+
+## Timeline
+
+`GET /runs/{id}/timeline` answers *Why is my run slow?*: see the [guide](../development/slow-runs.md).
+
+```json
+{
+  "run_id": "599bafdd-d833-487b-9719-7565231343e0",
+  "state": "succeeded",
+  "as_of": "2026-12-28T13:00:09.100000Z",
+  "created_at": "2026-12-28T13:00:00.000000Z",
+  "started_at": "2026-12-28T13:00:00.120000Z",
+  "finished_at": "2026-12-28T13:00:04.300000Z",
+  "elapsed_ms": 4300,
+  "phases": { "place": 120, "queue": 180, "executing": 4000, "lost": 0, "retry": 0, "other": 0 },
+  "work": { "queue": 270, "executing": 7800, "lost": 0, "retry": 0 },
+  "main_phase": "executing",
+  "attempts": 6,
+  "lost_attempts": 0,
+  "retries": 0,
+  "slowest": [{ "…": "up to 10 entries like in items, the longest executions first" }],
+  "items": [
+    {
+      "node_id": "report",
+      "name": "Write the report",
+      "type": "core.pass_through",
+      "attempt": 1,
+      "phase": "finished",
+      "outcome": "succeeded",
+      "error_code": null,
+      "trigger": "manual",
+      "worker": "5b9f0a5e-6b4b-4d53-9d0f-5f0c7cf0d9b1",
+      "ready_at": "2026-12-28T13:00:00.120000Z",
+      "dispatched_at": "2026-12-28T13:00:00.130000Z",
+      "started_at": "2026-12-28T13:00:00.150000Z",
+      "finished_at": "2026-12-28T13:00:04.150000Z",
+      "retry_at": null,
+      "queue_ms": 30,
+      "executing_ms": 4000,
+      "retry_ms": null
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+- **`phases` adds up to `elapsed_ms`**, except for rounding. Each moment of the run counts once, for the most advanced thing that happened at that time, in this order:
+
+  | Phase | Meaning |
+  | --- | --- |
+  | `executing` | A worker executed a step. Includes loading its inputs, saving its result and waiting for the lock on the run. |
+  | `lost` | Only attempts were open whose worker disappeared. The time until their leases ended. |
+  | `queue` | Steps were ready, and no worker had taken one yet |
+  | `retry` | Only waiting for the time of the next attempt |
+  | `place` | Before the run was started: too many active runs, or no orchestrator |
+  | `other` | The rest, such as the moments between two steps, and waits that nobody saved |
+
+- **`work` adds up all steps**, so with parallel steps it is more than the elapsed time.
+- `main_phase` is the largest of `phases`, or null if nothing has taken any time.
+- **`null` means not known, and never zero.** When a step became ready is saved only for its latest attempt. For an earlier one it follows from the loss or the retry before it. For the first of several attempts nobody knows it.
+- `dispatched_at` is when the step was **last** sent to the workers, only for the latest attempt. Null: not sent yet, or not known. It is saved just after sending, so it can be slightly later than `started_at`, and stays null if a worker was quicker. If it is null while the step waits, the queue is full, or the orchestrator or Redis is away.
+- An entry whose `phase` isn't `finished` is still going on, and its last duration counts until `as_of`: `waiting_for_worker`, `executing` or `waiting_for_retry`.
+- Steps that wait for others, were skipped or reused have no entry. `GET /runs/{id}/steps` has them.
+- `items` comes in pages, in the order in which the attempts started. What hasn't started yet comes last. The sums are always about the whole run.
+- No inputs, outputs or messages are shown.
+
+## Remove the data of a run
+
+`POST /runs/{id}/empty` erases the input and all outputs, for data that got there by mistake. **It can't be undone**, and includes all runs that [continue each other](recovery.md) with this one.
+The answer is the run with an empty `input` and the time in `emptied_at`. Outputs are `null` from then on. States, times, events and reviews stay. Repeating it is harmless.
+[What else may contain the data](../architecture/retention.md#removing-the-data-of-one-run).
+
+| Status | Code | When |
+| --- | --- | --- |
+| 403 | `forbidden` | You aren't an administrator |
+| 404 | `run_not_found` | There is no such run |
+| 409 | `run_not_finished` | It, or a run that continues it, hasn't ended |
+| 409 | `run_in_use` | Something else uses it at this moment. Try again. |

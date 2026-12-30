@@ -33,17 +33,22 @@ class ReadinessResponse(BaseModel):
 
 
 async def _check(name: str, ping: Awaitable[None], timeout_seconds: float) -> CheckStatus:
+    """Answer in time. Dropping a connection that hangs takes the driver as long once more."""
+    task = asyncio.ensure_future(ping)
     try:
-        async with asyncio.timeout(timeout_seconds):
-            await ping
-    except Exception as error:
-        # Any failure means unavailable. The type is enough to diagnose; messages may hold secrets.
-        logger.warning(
-            "Dependency check failed",
-            extra={"dependency": name, "error_type": type(error).__name__},
-        )
-        return "unavailable"
-    return "ok"
+        done, _ = await asyncio.wait([task], timeout=timeout_seconds)
+    finally:
+        task.cancel()
+    if done and not task.cancelled() and task.exception() is None:
+        return "ok"
+    error = task.exception() if done and not task.cancelled() else TimeoutError()
+    task.add_done_callback(lambda late: late.cancelled() or late.exception())  # Nobody asks again.
+    # Any failure means unavailable. The type is enough to diagnose; messages may hold secrets.
+    logger.warning(
+        "Dependency check failed",
+        extra={"dependency": name, "error_type": type(error).__name__},
+    )
+    return "unavailable"
 
 
 @router.get("/health", summary="Is the API process alive?")

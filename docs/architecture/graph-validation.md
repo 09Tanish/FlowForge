@@ -55,6 +55,7 @@ Issues are sorted by their place in the document, then by code. The values of se
 | `unknown_failure_code` | Format 2: a retry policy names a failure that doesn't exist |
 | `failure_not_retryable` | Format 2: a retry policy names a failure that is [never tried again](failure-classification.md) |
 | `retry_without_effect` | **Warning.** Format 2: the node can't have any of the failures its policy names, or isn't tried again after them |
+| `unknown_credential` | A node names a [credential](../api/credentials.md) that doesn't exist or is disabled. Only the server checks it |
 
 ## One mistake, one issue
 

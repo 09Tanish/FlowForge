@@ -47,6 +47,10 @@ class Term:
             self.over.set()
         return not self.over.is_set()
 
+    def is_running(self) -> bool:
+        """The same, but it changes nothing, so that another thread may ask."""
+        return monotonic() < self._until and not self.over.is_set()
+
 
 class Leadership:
     def __init__(
@@ -82,7 +86,7 @@ class Leadership:
         return True
 
     async def _stay(self, connection: OwnConnection, term: Term) -> None:
-        logger.info("Became the active orchestrator")
+        logger.info("Became the active orchestrator", extra={"event": "leader_taken"})
         connection.when_closed(term.over.set)  # At once, unless the network is gone.
         leading = asyncio.ensure_future(self._lead(term))
         events = [asyncio.create_task(event.wait()) for event in (term.over, self._stopping)]
@@ -112,7 +116,8 @@ class Leadership:
             # Only then the lock is released, so that nothing overlaps after a normal stop. Every
             # transaction and every command to Redis has a time limit.
             await asyncio.wait([leading])
-            logger.info("No longer the active orchestrator", extra={"reason": reason})
+            about = {"event": "leader_lost", "reason": reason}
+            logger.info("No longer the active orchestrator", extra=about)
         await leading
 
     async def close(self) -> None:

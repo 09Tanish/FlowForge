@@ -21,10 +21,13 @@ from flowforge_engine.leadership import Leadership, Term
 from flowforge_engine.monitoring import Monitor
 from flowforge_engine.orchestrator import Orchestrator
 from flowforge_engine.registry import Registration
+from flowforge_engine.snapshot import showing_state
 from flowforge_engine.storage import Loop, Storage, show_health
 from flowforge_engine.stream import TaskStream
 from flowforge_engine.worker import Worker
+from flowforge_shared import metrics
 from flowforge_shared.database import create_engine
+from flowforge_shared.runs import close_database
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +53,8 @@ async def run_engine(
         finally:
             stopping.set()  # If one can't continue, then the process has to end.
 
-    results = await asyncio.gather(*map(play, roles), return_exceptions=True)
+    async with metrics.measuring(settings, settings.engine_role, version("flowforge-engine")):
+        results = await asyncio.gather(*map(play, roles), return_exceptions=True)
     for error in results:
         if error:
             raise error
@@ -60,7 +64,8 @@ async def run_orchestrator(
     settings: EngineSettings, stopping: asyncio.Event, handlers: Handlers
 ) -> None:
     """Start runs, send their steps and recover what was lost, while no other process does it."""
-    # Three loops use one connection each, and the leadership has its own.
+    # Three loops use one connection each, and the leadership has its own. If there are metrics, the
+    # snapshot borrows one for a moment.
     few = settings.model_copy(update={"database_pool_size": 3})
     database = create_engine(few, "flowforge-orchestrator")
     monitor = Monitor()
@@ -73,16 +78,14 @@ async def run_orchestrator(
         orchestrator = Orchestrator(storage, handlers)
         dispatcher = Dispatcher(storage, stream)
         listener = Loop("listener", storage, term.over)
-        await _run_while_active(
-            term,
-            {
-                Loop("orchestrator", storage, term.over): orchestrator.work,
-                Loop("recovery", storage, term.over): orchestrator.recover,
-                Loop("dispatcher", storage, term.over, storage.dispatch): dispatcher.work,
-                listener: lambda: listener.unless_stopping(dispatcher.listen()),
-            },
-            limit,
-        )
+        loops: dict[Loop, Callable[[], Awaitable[bool | None]]] = {
+            Loop("orchestrator", storage, term.over): orchestrator.work,
+            Loop("recovery", storage, term.over): orchestrator.recover,
+            Loop("dispatcher", storage, term.over, storage.dispatch): dispatcher.work,
+            listener: lambda: listener.unless_stopping(dispatcher.listen()),
+        }
+        async with showing_state(storage, stream, term):
+            await _run_while_active(term, loops, limit)
 
     leadership = Leadership(settings, stopping, lead)
 
@@ -94,7 +97,7 @@ async def run_orchestrator(
 
     loop = Loop("leadership", Storage(database, settings, monitor), stopping)
     about = {"role": "orchestrator", "version": version("flowforge-engine")}
-    logger.info("Engine started", extra=about)
+    logger.info("Engine started", extra=about | {"event": "process_started"})
     waking = asyncio.create_task(_wake_at_the_end(stopping, [loop]))
     try:
         await loop.run(lead_or_wait)
@@ -103,9 +106,10 @@ async def run_orchestrator(
         await asyncio.gather(
             _close("leadership", leadership.close(), limit),
             _close("redis", stream.close(), limit),
-            _close("postgres", database.dispose(), limit),
+            _close("postgres", close_database(database), limit),
         )
-        logger.info("Engine stopped", extra=about | {"counts": monitor.summary()})
+        extra = about | {"event": "process_stopped", "counts": monitor.summary()}
+        logger.info("Engine stopped", extra=extra)
 
 
 async def _run_while_active(
@@ -142,7 +146,8 @@ async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers
     worker = Worker(storage, handlers, loop, stream, owner)
     registration = Registration(storage, owner, handlers, lambda: worker.busy, stream.is_open)
     about = {"role": "worker", "owner": owner, "worker_name": settings.engine_worker_name}
-    logger.info("Engine started", extra=about | {"version": version("flowforge-engine")})
+    extra = about | {"event": "process_started", "version": version("flowforge-engine")}
+    logger.info("Engine started", extra=extra)
     background = [
         asyncio.create_task(work)
         for work in (
@@ -174,9 +179,11 @@ async def run_worker(settings: EngineSettings, stopping: asyncio.Event, handlers
             task.cancel()
         await _close("registry", registration.say_goodbye(), limit)
         await asyncio.gather(
-            _close("redis", stream.close(), limit), _close("postgres", database.dispose(), limit)
+            _close("redis", stream.close(), limit),
+            _close("postgres", close_database(database), limit),
         )
         extra = about | {"shutdown": outcome, "counts": storage.monitor.summary()}
+        extra |= {"event": "process_stopped"}
         logger.info("Engine stopped", extra=extra)
 
 

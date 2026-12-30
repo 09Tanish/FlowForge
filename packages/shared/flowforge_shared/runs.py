@@ -3,10 +3,13 @@
 The caller owns the transaction, so what one event changes is saved together or not at all.
 """
 
-from collections import defaultdict
-from collections.abc import Callable, Collection, Mapping
+import asyncio
+from collections import Counter, defaultdict, deque
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
+from time import monotonic
 from types import MappingProxyType
 from typing import Any
 from uuid import UUID, uuid4
@@ -25,7 +28,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from flowforge_core.failures import FailureCode, RunFailureCode
 from flowforge_core.planning import (
@@ -37,6 +40,7 @@ from flowforge_core.planning import (
     ExecutionPlan,
     RunExpired,
     StartRun,
+    StepEvent,
     StepFailed,
     StepLost,
     StepRetryDue,
@@ -58,6 +62,9 @@ from flowforge_core.planning import Step as StepStatus
 from flowforge_core.recovery import RunRecord, continue_run, steps_in_doubt
 from flowforge_core.retries import FinalReason, Retry
 from flowforge_core.states import ExecutionError, ExecutionErrorCode, RunState, StepState
+from flowforge_shared import metrics
+from flowforge_shared.database import log_when_committed, transaction
+from flowforge_shared.metric_catalogue import OTHER
 from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput
 
 _EVENT_TYPES: Mapping[type[Event], str] = {
@@ -118,6 +125,29 @@ _WAKE = text("""
         ), 'step_retry_due', node_id, attempt, clock_timestamp()
     FROM due
 """)
+# The same, for the metrics. A statement still sees the steps as they were before it.
+_WAKE_MEASURED = text(f"""{_WAKE.text}
+    RETURNING extract(epoch FROM clock_timestamp() - (
+        SELECT retry_at FROM steps
+        WHERE steps.run_id = run_events.run_id AND steps.node_id = run_events.node_id
+    ))
+""")  # noqa: S608 - only constants of this module
+# Only for the metrics: how many steps of each type were cancelled, and how many while in progress.
+_CANCELLED_TYPES = text("""
+    SELECT coalesce(node.type, 'other'), count(*), count(*) FILTER (WHERE cancelled.in_progress)
+    FROM unnest(CAST(:nodes AS text[]), CAST(:in_progress AS boolean[]))
+        AS cancelled (node_id, in_progress)
+    LEFT JOIN (
+        SELECT one ->> 'id' AS id, (one ->> 'type') || '@' || (one ->> 'type_version') AS type
+        FROM runs
+        JOIN workflow_versions versions ON versions.workflow_id = runs.workflow_id
+            AND versions.version = runs.workflow_version
+        CROSS JOIN json_array_elements(versions.definition -> 'nodes') one
+        WHERE runs.id = :run_id
+    ) node ON node.id = cancelled.node_id
+    GROUP BY 1
+""")
+CANCELLED_TYPES_SECONDS = 10.0
 
 
 # The input stays in PostgreSQL. A result stays where it is: only the run that has it is noted, so
@@ -166,6 +196,7 @@ class Failure:
     code: FailureCode
     message: str
     reference: UUID | None = None
+    not_before: float = 0  # Seconds that a service asked to be left alone.
 
 
 @dataclass(frozen=True)
@@ -204,6 +235,8 @@ async def create_run(
     rows = select(literal(run_id), nodes, literal(StepState.PENDING.value))
     await session.execute(insert(Step).from_select(["run_id", "node_id", "state"], rows))
     await session.execute(_new_event(run_id, 1, "run_created"))
+    metrics.when_committed(partial(metrics.count, "flowforge_runs_created_total", kind="new"))
+    log_when_committed(session, "Run created", event="run_created", run_id=run_id)
     return run_id
 
 
@@ -304,6 +337,12 @@ async def create_recovery_run(
     values = {"new": new, "ended": ended.id, "nodes": list(execution.steps), "states": states}
     await session.execute(_RECOVERY_STEPS, values)
     await session.execute(_new_event(new, 1, "run_created"))
+    metrics.when_committed(partial(metrics.count, "flowforge_runs_created_total", kind="recovery"))
+    metrics.when_committed(
+        lambda: _count_ended_steps(plan, ((n, step.state) for n, step in execution.steps.items()))
+    )
+    about = {"event": "run_created", "run_id": new, "recovers_run_id": ended.id}
+    log_when_committed(session, "Run created", **about)
     return True
 
 
@@ -314,7 +353,8 @@ async def lock_run(
     plan: ExecutionPlan | None = None,
 ) -> SavedRun:
     """Lock a run until the transaction ends, so that its events are decided one after another."""
-    locked = await session.scalar(select(Run.id).where(Run.id == run_id).with_for_update())
+    with metrics.locking():
+        locked = await session.scalar(select(Run.id).where(Run.id == run_id).with_for_update())
     if locked is None:
         raise RunNotFoundError
     return await load_locked_run(session, run_id, remembered, plan)
@@ -336,7 +376,10 @@ async def load_locked_run(
     if remembered and (known := remembered(run_id)):
         current = await _catch_up(session, known, plan)
         if current:
+            how = "remembered" if current is known else "caught_up"
+            metrics.count("flowforge_state_loads_total", how=how)
             return current
+    metrics.count("flowforge_state_loads_total", how="complete")
     # Its own statement: one that waits for the lock would still see the events from before.
     query = select(func.max(RunEvent.sequence)).where(RunEvent.run_id == run_id)
     sequence = await session.scalar(query) or 0
@@ -448,7 +491,11 @@ async def wake_runs(
             "nodes": [event.node for _, event in woken],
             "attempts": [event.attempt for _, event in woken],
         }
-        await session.execute(_WAKE, values)
+        if metrics.is_on():
+            lags = (await session.scalars(_WAKE_MEASURED, values)).all()
+            metrics.when_committed(partial(_count_woken, lags, monotonic()))
+        else:
+            await session.execute(_WAKE, values)
     return woken
 
 
@@ -481,6 +528,7 @@ async def save_failure(  # noqa: PLR0913 - what failed, and what only the caller
             failure.code,
             elapsed=float((await session.execute(elapsed)).scalar_one()),
             chance=chance,
+            not_before=failure.not_before,
         )
         event = (StepRetryScheduled if isinstance(follows, Retry) else StepFailed)(node, attempt)
         return (
@@ -567,6 +615,7 @@ async def save_event(  # noqa: PLR0913 - the last four belong to one kind of eve
         reason = follows if isinstance(follows, FinalReason) else None
         outcome = _OUTCOMES[type(event)]
         changes.append(_attempts_closed(run_id, [event.node], outcome, failure or lost, reason))
+        metrics.when_committed(partial(_count_attempt, plan, decision, event, failure, reason))
     changes += [
         insert(StepOutput).values(run_id=run_id, node_id=event.node, port=port, data=data)
         for port, data in outputs.items()
@@ -586,6 +635,8 @@ async def _save_end(
     running = [c.node for c in decision.transitions if c.before is StepState.RUNNING]
     if running:
         changes.append(_attempts_closed(saved.id, running, "cancelled"))
+    if isinstance(session.bind, AsyncEngine):
+        metrics.when_committed(partial(_count_cancelled_later, session.bind, saved.id, decision))
     of_run: dict[str, Any] = {"parked": False}
     if event is RunExpired:
         of_run["error_code"] = RunFailureCode.DEADLINE_EXCEEDED
@@ -601,6 +652,7 @@ async def recover_run(
         return decision, saved
     changes = _step_changes(saved.id, decision)
     of_run = _parking(plan, saved.execution, decision.execution)
+    metrics.when_committed(lambda: _count_ended_steps(plan, _ends(decision)))
     saved = await _save_together(session, saved, decision, changes, "run_recovered", **of_run)
     return decision, saved
 
@@ -657,7 +709,19 @@ async def _save_together(  # noqa: PLR0913, PLR0917 - what happened, and what fo
         changes = [*changes, update(Run).where(Run.id == saved.id).values(of_run)]
     sequence = saved.sequence + 1
     others = (change.cte(f"change_{number}") for number, change in enumerate(changes))
-    await session.execute(_new_event(saved.id, sequence, kind, step).add_cte(*others))
+    event = _new_event(saved.id, sequence, kind, step).add_cte(*others)
+    if state is not saved.execution.run:
+        # A statement still sees the run as it was before it. So nothing else changes for this.
+        since = Run.created_at if state is RunState.RUNNING else Run.started_at
+        lasted = func.extract("epoch", func.clock_timestamp() - since)
+        about = (select(what).where(Run.id == saved.id) for what in (lasted, Run.recovers_run_id))
+        found = await session.execute(event.returning(*(one.scalar_subquery() for one in about)))
+        seconds, recovers = found.one()
+        code = of_run.get("error_code")
+        metrics.when_committed(partial(_count_run, state, code, seconds, recovers))
+        _log_run(session, saved.id, decision, code, seconds)
+    else:
+        await session.execute(event)
     return SavedRun(saved.id, sequence, decision.execution)
 
 
@@ -698,3 +762,129 @@ def _new_event(
         attempt=step[1] if step else None,
         occurred_at=func.clock_timestamp(),
     )
+
+
+def node_type(plan: ExecutionPlan, node: str) -> str:
+    """The type of a step as the metrics name it."""
+    contract = plan.contracts[node]
+    return f"{contract.name}@{contract.version}"
+
+
+def _log_run(
+    session: AsyncSession, run_id: UUID, decision: Decision, code: str | None, seconds: float | None
+) -> None:
+    lasted = None if seconds is None else round(float(seconds) * 1000)
+    about: dict[str, object] = {"run_id": run_id, "steps": len(decision.execution.steps)}
+    state = decision.execution.run
+    if state is RunState.RUNNING:
+        log_when_committed(session, "Run started", event="run_started", queue_ms=lasted, **about)
+        return
+    about |= {"state": state, "code": code, "duration_ms": lasted}  # Null: it never started.
+    log_when_committed(session, "Run finished", event="run_finished", **about)
+
+
+# What follows is only called after a commit, by metrics.when_committed.
+
+
+def _count_run(
+    state: RunState, code: str | None, seconds: float | None, recovers: UUID | None
+) -> None:
+    if state is RunState.RUNNING:
+        metrics.count("flowforge_runs_started_total")
+        metrics.observe("flowforge_run_queue_seconds", float(seconds or 0))
+        return
+    code = code or ("step_failed" if state is RunState.FAILED else "none")
+    metrics.count("flowforge_runs_finished_total", state=state, code=code)
+    if seconds is not None:  # It may be cancelled before it starts.
+        metrics.observe("flowforge_run_duration_seconds", float(seconds), state=state)
+    if recovers:
+        metrics.count("flowforge_recovery_runs_finished_total", state=state)
+
+
+def _ends(decision: Decision) -> Iterable[tuple[str, StepState]]:
+    return ((change.node, change.after) for change in decision.transitions)
+
+
+def _count_ended_steps(plan: ExecutionPlan, steps: Iterable[tuple[str, StepState]]) -> None:
+    ended = Counter((node_type(plan, node), state) for node, state in steps if state.is_terminal)
+    for (kind, state), number in ended.items():
+        metrics.count("flowforge_steps_finished_total", number, node_type=kind, state=state)
+
+
+def _count_attempt(
+    plan: ExecutionPlan,
+    decision: Decision,
+    event: StepEvent,
+    failure: Failure | None,
+    reason: FinalReason | None,
+) -> None:
+    """Count the end of an attempt, and the steps that ended because of it."""
+    _count_ended_steps(plan, _ends(decision))
+    kind = node_type(plan, event.node)
+    metrics.count("flowforge_step_attempts_total", node_type=kind, outcome=_OUTCOMES[type(event)])
+    if failure and reason:
+        metrics.count(
+            "flowforge_steps_failed_total", node_type=kind, code=failure.code, reason=reason
+        )
+    elif failure:
+        metrics.count("flowforge_step_retries_total", node_type=kind, code=failure.code)
+    step = decision.execution.steps[event.node]
+    if step.retries and step.state in (StepState.SUCCEEDED, StepState.FAILED):
+        metrics.count("flowforge_retried_steps_total", node_type=kind, state=step.state)
+
+
+def _count_woken(lags: Collection[float], measured_at: float) -> None:
+    until_committed = monotonic() - measured_at
+    metrics.count("flowforge_step_retries_due_total", len(lags))
+    for lag in lags:
+        metrics.observe("flowforge_retry_lag_seconds", float(lag) + until_committed)
+
+
+_counting: set[asyncio.Task[None]] = set()  # Python itself only remembers a task weakly.
+_to_count: deque[tuple[AsyncEngine, UUID, Decision]] = deque()
+
+
+def _count_cancelled_later(engine: AsyncEngine, run_id: UUID, decision: Decision) -> None:
+    """Nobody waits for this. The cancellation is saved, and never depended on the types."""
+    _to_count.append((engine, run_id, decision))
+    if all(task.done() for task in _counting):
+        task = asyncio.create_task(_count_all_cancelled())
+        _counting.add(task)
+        task.add_done_callback(_counting.discard)
+
+
+async def _count_all_cancelled() -> None:
+    """One after another, so that very many cancellations leave the connections to the others."""
+    while _to_count:
+        await _count_cancelled(*_to_count.popleft())
+
+
+async def close_database(engine: AsyncEngine) -> None:
+    """At the end of a process. Without this, the counting could open a connection afterwards."""
+    _to_count.clear()
+    for task in _counting:
+        task.cancel()
+    await asyncio.gather(*_counting, return_exceptions=True)
+    await engine.dispose()
+
+
+async def _count_cancelled(engine: AsyncEngine, run_id: UUID, decision: Decision) -> None:
+    cancelled = {c.node: c.before is StepState.RUNNING for c in decision.transitions}
+    values = {
+        "run_id": run_id,
+        "nodes": list(cancelled),
+        "in_progress": list(cancelled.values()),
+    }
+    try:
+        async with transaction(engine, CANCELLED_TYPES_SECONDS, "snapshot") as session:
+            found = [tuple(row) for row in await session.execute(_CANCELLED_TYPES, values)]
+    except Exception:  # Only the types are missing then.
+        found = [(OTHER, len(cancelled), sum(cancelled.values()))]
+    for kind, steps, attempts in found:
+        metrics.count(
+            "flowforge_steps_finished_total", steps, node_type=kind, state=StepState.CANCELLED
+        )
+        if attempts:
+            metrics.count(
+                "flowforge_step_attempts_total", attempts, node_type=kind, outcome="cancelled"
+            )

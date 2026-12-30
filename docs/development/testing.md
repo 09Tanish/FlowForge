@@ -17,7 +17,8 @@
 | `tests/integration/test_recovery_runs.py`, `test_distributed_recovery_runs.py` | Docker | [Recovery runs](../architecture/linked-recovery.md#proof): what is reused, confirmations, chains, simultaneous requests, damaged data, lost connections, old engines, crashes |
 | `tests/integration/test_failed_runs.py` | Docker | [List of failures and reviews](../api/failures.md): filters, pages, simultaneous reviews, all attempts of a step |
 | `tests/integration/test_worker_*.py` | Docker | [Stopping in time](../architecture/graceful-shutdown.md#proof), also during outages, and the [registry](../architecture/worker-registry.md#proof) |
-| `tests/e2e` | A running stack | Startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
+| `tests/integration/test_metrics_*.py` | Docker | [Metrics](../architecture/metrics.md): every one of them compared with PostgreSQL or a known event, [listed here](../reviews/phase-2d1-metric-tests.md), and the optional Compose file |
+| `tests/e2e` | A running stack | Sign-in, roles, users and the audit log, credentials, webhooks, HTTP and data nodes, the dashboard, startup, browser-to-API calls, navigation, themes, small screens, real runs from the list to the data of a step |
 
 ## Python, from the root
 
@@ -140,16 +141,33 @@ npm test
 
 ## End-to-end
 
-From the root:
+The tests run with sign-in **on**, as `.env.example` has it. Before them, `global-setup.ts` makes an administrator of its own with
+`docker compose exec api python -m flowforge_api create-admin`, so run them where `docker compose` reaches that stack. Every test signs in
+anew, because the refresh cookie changes with each use. Use the same host name for the interface and the API (`localhost`): the cookie is
+`SameSite=Strict`. A test fails if the browser blocks anything because of the Content-Security-Policy.
+
+The tests of credentials, webhooks and HTTP nodes need two lines in `.env` before the stack starts: a `CREDENTIALS_KEY` of your own
+(see [credentials](../api/credentials.md#the-key)) and `CONNECTOR_ALLOWED_PRIVATE_HOSTS=api`. `global-setup.ts` starts a small service
+in the API's container, port 9999, which the workers call. No test calls a real service.
+
+From the root. The tests of schedules need the scheduler:
 
 ```bash
-docker compose up --build --wait
+docker compose --profile scheduling up --build --wait
 ```
 
 Then from `tests/e2e`:
 
 ```bash
 npm ci
+```
+
+```bash
+npm run lint
+```
+
+```bash
+npm run format:check
 ```
 
 ```bash

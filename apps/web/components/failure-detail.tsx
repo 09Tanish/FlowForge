@@ -1,5 +1,8 @@
 "use client";
 
+import { FORBIDDEN } from "@/lib/explain";
+import { useCan } from "@/lib/session";
+import { NeedsRole } from "@/components/needs-role";
 import Link from "next/link";
 import { useCallback, useId, useState, type FormEvent } from "react";
 import {
@@ -248,6 +251,7 @@ function ReviewForm({ id, saved, onSaved }: FormProps) {
   const status = useId();
   const note = useId();
   const shown = draft ?? saved;
+  const may = useCan("operator");
   const change = (part: Partial<Review>) => {
     setDraft({ of: saved.updated_at, ...shown, ...part });
     setState("idle");
@@ -275,72 +279,77 @@ function ReviewForm({ id, saved, onSaved }: FormProps) {
           {saved.updated_at ? `Last changed ${formatDate(saved.updated_at)}` : "Not reviewed yet"}
         </span>
       </p>
-      <form
-        onSubmit={(event) => void submit(event)}
-        className="bg-surface border-line grid gap-4 rounded-lg border p-4 text-sm"
-      >
-        {draft && draft.of !== saved.updated_at && (
-          <p role="alert" className="border-wait border-l-2 pl-3">
-            Somebody else has changed this review meanwhile: {REVIEWS[saved.status].word}.{" "}
-            {saved.note && `“${saved.note}” `}
-            Saving yours replaces it.
-          </p>
-        )}
-        <div className="grid justify-items-start gap-1">
-          <label htmlFor={status} className="font-medium">
-            Status
-          </label>
-          <select
-            id={status}
-            value={shown.status}
-            disabled={state === "saving"}
-            onChange={(event) => change({ status: event.target.value as ReviewStatus })}
-            className="border-line bg-canvas rounded-md border px-2 py-1.5"
-          >
-            {REVIEW_STATUSES.map((value) => (
-              <option key={value} value={value}>
-                {REVIEWS[value].word}
-              </option>
-            ))}
-          </select>
-          <p className="text-muted">{REVIEWS[shown.status].meaning}</p>
-        </div>
-        {shown.status === "open" ? (
-          saved.status !== "open" && <p>Saving this removes the review with its note.</p>
-        ) : (
-          <div className="grid gap-1">
-            <label htmlFor={note} className="font-medium">
-              Note
-            </label>
-            <textarea
-              id={note}
-              rows={4}
-              maxLength={2000}
-              value={shown.note}
-              disabled={state === "saving"}
-              aria-describedby={`${note}-hint`}
-              onChange={(event) => change({ note: event.target.value })}
-              className="border-line bg-canvas w-full rounded-md border px-2 py-1.5"
-            />
-            <p id={`${note}-hint`} className="text-muted">
-              At most 2,000 characters, readable for everybody. Don&apos;t put passwords in it.
+      {!may && saved.note && <p className="text-sm [overflow-wrap:anywhere]">{saved.note}</p>}
+      <NeedsRole role="operator" what="Reviewing a failure">
+        <form
+          onSubmit={(event) => void submit(event)}
+          className="bg-surface border-line grid gap-4 rounded-lg border p-4 text-sm"
+        >
+          {draft && draft.of !== saved.updated_at && (
+            <p role="alert" className="border-wait border-l-2 pl-3">
+              Somebody else has changed this review meanwhile: {REVIEWS[saved.status].word}.{" "}
+              {saved.note && `“${saved.note}” `}
+              Saving yours replaces it.
             </p>
+          )}
+          <div className="grid justify-items-start gap-1">
+            <label htmlFor={status} className="font-medium">
+              Status
+            </label>
+            <select
+              id={status}
+              value={shown.status}
+              disabled={state === "saving"}
+              onChange={(event) => change({ status: event.target.value as ReviewStatus })}
+              className="border-line bg-canvas rounded-md border px-2 py-1.5"
+            >
+              {REVIEW_STATUSES.map((value) => (
+                <option key={value} value={value}>
+                  {REVIEWS[value].word}
+                </option>
+              ))}
+            </select>
+            <p className="text-muted">{REVIEWS[shown.status].meaning}</p>
           </div>
-        )}
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={!draft || state === "saving"} className={BUTTON}>
-            {state === "saving" ? "Saving" : "Save the review"}
-          </button>
-          <p role="status">{state === "saved" && "The review is saved."}</p>
-        </div>
-        {state instanceof ApiError && (
-          <p role="alert" className="border-bad border-l-2 pl-3">
-            {state.status && state.status < 500
-              ? "The API refused this review. Nothing was changed."
-              : "The API didn't confirm it, so it isn't certain whether the review was saved. Saving again is safe."}
-          </p>
-        )}
-      </form>
+          {shown.status === "open" ? (
+            saved.status !== "open" && <p>Saving this removes the review with its note.</p>
+          ) : (
+            <div className="grid gap-1">
+              <label htmlFor={note} className="font-medium">
+                Note
+              </label>
+              <textarea
+                id={note}
+                rows={4}
+                maxLength={2000}
+                value={shown.note}
+                disabled={state === "saving"}
+                aria-describedby={`${note}-hint`}
+                onChange={(event) => change({ note: event.target.value })}
+                className="border-line bg-canvas w-full rounded-md border px-2 py-1.5"
+              />
+              <p id={`${note}-hint`} className="text-muted">
+                At most 2,000 characters, readable for everybody. Don&apos;t put passwords in it.
+              </p>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={!draft || state === "saving"} className={BUTTON}>
+              {state === "saving" ? "Saving" : "Save the review"}
+            </button>
+            <p role="status">{state === "saved" && "The review is saved."}</p>
+          </div>
+          {state instanceof ApiError && (
+            <p role="alert" className="border-bad border-l-2 pl-3">
+              {state.code === "forbidden"
+                ? FORBIDDEN
+                : state.status && state.status < 500
+                  ? "The API refused this review. Nothing was changed."
+                  : "The API didn't confirm it, so it isn't certain whether the review was saved. Saving again is safe."}
+            </p>
+          )}
+        </form>
+      </NeedsRole>
     </section>
   );
 }

@@ -10,12 +10,15 @@ COPY packages/core/pyproject.toml packages/core/
 COPY packages/shared/pyproject.toml packages/shared/
 # Not installed, but uv checks that the workspace is complete.
 COPY services/engine/pyproject.toml services/engine/
+COPY services/scheduler/pyproject.toml services/scheduler/
 RUN uv sync --locked --no-dev --package flowforge-api --no-install-workspace
 COPY packages packages
 COPY apps apps
 RUN uv sync --locked --no-dev --package flowforge-api --no-editable
 
 FROM python:3.13.18-slim
+# pip isn't needed any more, and brings libraries with known vulnerabilities.
+RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.13/ensurepip
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin flowforge
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 API_HOST=0.0.0.0 API_PORT=8000
 WORKDIR /app

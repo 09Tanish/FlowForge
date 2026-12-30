@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./session";
 
 test("starts and shows live health from the API", async ({ page }) => {
   const problems: string[] = [];
@@ -18,12 +18,20 @@ test("starts and shows live health from the API", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test("lists a real worker on the dashboard", async ({ page }) => {
+  await page.goto("/");
+  const workers = page.getByRole("table", { name: "Workers" });
+  await expect(workers.getByRole("row").filter({ hasText: "healthy" }).first()).toBeVisible();
+  await expect(page.getByText("Active", { exact: true })).toBeVisible();
+});
+
 test("navigates between all sections", async ({ page }) => {
   await page.goto("/");
   const navigation = page.getByRole("navigation", { name: "Main" });
   for (const [name, path] of [
     ["Workflows", "/workflows"],
     ["Executions", "/executions"],
+    ["Schedules", "/schedules"],
     ["Failures", "/failures"],
     ["Settings", "/settings"],
     ["Dashboard", "/"],
@@ -37,7 +45,7 @@ test("navigates between all sections", async ({ page }) => {
 test("explains a lost API connection and recovers", async ({ page }) => {
   await page.route("**/api/v1/**", (route) => route.abort());
   await page.goto("/");
-  await expect(page.getByText("isn't answering")).toBeVisible();
+  await expect(page.getByText(/^The API at .* isn't answering$/)).toBeVisible();
   await page.unroute("**/api/v1/**");
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(page.getByText("System healthy")).toBeVisible();
@@ -67,7 +75,7 @@ for (const width of [360, 768, 1024, 1280]) {
     // The longest status texts appear when the API is down.
     await page.route("**/api/v1/**", (route) => route.abort());
     await page.reload();
-    await expect(page.getByText("isn't answering")).toBeVisible();
+    await expect(page.getByText(/^The API at .* isn't answering$/)).toBeVisible();
     await expectNoOverflow();
   });
 }

@@ -54,3 +54,12 @@ export function describeCounts(counts: Partial<Record<StepState, number>>): stri
     .map((state) => `${counts[state]?.toLocaleString("en-GB")} ${state}`)
     .join(", ");
 }
+
+const TRIGGERS: Record<string, string> = {
+  manual: "A request to the API",
+  schedule: "A schedule",
+  webhook: "A webhook",
+  recovery: "Continuing another execution",
+};
+/** Undefined if the API doesn't say, or says something new: then nothing is shown. */
+export const startedBy = (trigger: string | undefined) => TRIGGERS[trigger ?? ""];

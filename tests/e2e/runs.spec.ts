@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./session";
 import { API, chain, ORDER, submit, submitFailing } from "./workflows";
 
 const summary = (page: Page) => page.getByRole("region", { name: "Summary" });
+// The graph above also names failed steps and their errors, so the list of steps is asked for.
+const stepList = (page: Page) => page.getByRole("region", { name: "Steps" });
 
 test("shows a real run from the list to the data of a step", async ({ page, request }) => {
   const run = await submit(request, ORDER, { number: "A-1", total: 80 });
@@ -30,8 +33,8 @@ test("explains why a run failed", async ({ page, request }) => {
   const run = await submit(request, ORDER, { number: "A-1", total: "a lot" });
   await page.goto(`/executions/${run.id}`);
   await expect(summary(page)).toContainText("Failed");
-  await expect(page.getByText("The field 'total' isn't a number")).toBeVisible();
-  await expect(page.getByText("invalid_input_type")).toBeVisible();
+  await expect(stepList(page).getByText("The field 'total' isn't a number")).toBeVisible();
+  await expect(stepList(page).getByText("invalid_input_type")).toBeVisible();
 });
 
 test("follows a run until it ends, without a reload", async ({ page, request }) => {
@@ -56,12 +59,14 @@ test("says when an execution doesn't exist", async ({ page }) => {
 test("keeps the list when the API goes away", async ({ page, request }) => {
   const run = await submit(request, ORDER, { number: "A-1", total: 80 });
   await page.goto("/executions");
-  await expect(page.getByText(run.name)).toBeVisible();
+  // The name is also a choice of the filter, so the table is asked.
+  const listed = page.getByRole("table").getByText(run.name);
+  await expect(listed).toBeVisible();
   await page.route("**/api/v1/runs**", (route) => route.abort());
   await expect(page.getByText("The executions may be out of date")).toBeVisible({
     timeout: 20_000,
   });
-  await expect(page.getByText(run.name)).toBeVisible();
+  await expect(listed).toBeVisible();
   await page.unroute("**/api/v1/runs**");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("The executions may be out of date")).toBeHidden();
@@ -114,7 +119,7 @@ test("shows on a small screen what waits for a retry", async ({ page, request })
   const step = page.getByRole("listitem").filter({ hasText: "core.condition" });
   await expect(step.getByText("Waiting", { exact: true })).toBeVisible();
   await expect(step).toContainText("The next one is due at 2 Jan 2030");
-  await page.getByRole("button", { name: /check/ }).press("Enter");
+  await stepList(page).getByRole("button", { name: /check/ }).press("Enter");
   await expect(page.getByLabel("From start")).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -239,13 +244,13 @@ for (const width of [360, 768, 1280]) {
     const pages = ["/workflows", "/executions", `/executions/${run.id}`];
     for (const path of [...pages, "/failures", failure]) {
       await page.goto(path);
-      await expect(page.getByText(run.name).first()).toBeVisible();
+      await expect(page.getByText(run.name).filter({ visible: true }).first()).toBeVisible();
       if (path === failure) {
         await page.getByRole("button", { name: /Show the attempts/ }).click();
         await expect(page.getByRole("list", { name: /Attempts/ })).toBeVisible();
       }
       if (path === `/executions/${run.id}`) {
-        await page.getByRole("button", { name: /check/ }).click();
+        await stepList(page).getByRole("button", { name: /check/ }).click();
         await expect(page.getByLabel("From start")).toBeVisible();
       }
       const overflow = await page.evaluate(

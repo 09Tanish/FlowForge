@@ -4,6 +4,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, JsonValue, model_validator
 
+from flowforge_core.connectors import CONNECTOR_TYPES
 from flowforge_core.contracts import (
     DataType,
     InputPort,
@@ -50,8 +51,8 @@ _OBJECT_IN = (InputPort(data_type=DataType.OBJECT),)
 _LARGE_OUTPUT = frozenset({FailureCode.OUTPUT_TOO_LARGE})
 _WRONG_INPUT = frozenset({FailureCode.INVALID_INPUT_TYPE, FailureCode.MISSING_INPUT})
 
-# All of them only calculate from their settings and inputs, so repeating them is harmless. For the
-# same reason none has a temporary failure of its own.
+# The core.* types only calculate from their settings and inputs, so repeating them is harmless, and
+# they have no temporary failure of their own. connectors.py has the others.
 BUILTIN_TYPES = NodeRegistry(
     [
         NodeType(
@@ -61,6 +62,7 @@ BUILTIN_TYPES = NodeRegistry(
             inputs=(),
             repeatable=True,
             failures=_LARGE_OUTPUT,
+            description="Starts the workflow and hands on the input of the run.",
         ),
         NodeType(
             "core.constant",
@@ -69,8 +71,15 @@ BUILTIN_TYPES = NodeRegistry(
             ConstantSettings,
             repeatable=True,
             failures=_LARGE_OUTPUT,
+            description="Always sends the same value.",
         ),
-        NodeType("core.pass_through", 1, "Pass through", repeatable=True),
+        NodeType(
+            "core.pass_through",
+            1,
+            "Pass through",
+            repeatable=True,
+            description="Sends on what it receives, without a change.",
+        ),
         NodeType(
             "core.map_fields",
             1,
@@ -80,6 +89,7 @@ BUILTIN_TYPES = NodeRegistry(
             outputs=(OutputPort(data_type=DataType.OBJECT),),
             repeatable=True,
             failures=_WRONG_INPUT | _LARGE_OUTPUT,
+            description="Builds an object from chosen fields of another one.",
         ),
         NodeType(
             "core.condition",
@@ -90,6 +100,7 @@ BUILTIN_TYPES = NodeRegistry(
             outputs=(OutputPort("true", DataType.OBJECT), OutputPort("false", DataType.OBJECT)),
             repeatable=True,
             failures=_WRONG_INPUT,
+            description="Sends its input one way or the other, depending on a field.",
         ),
         NodeType(
             "core.merge",
@@ -99,6 +110,8 @@ BUILTIN_TYPES = NodeRegistry(
             outputs=(OutputPort(data_type=DataType.ARRAY),),
             repeatable=True,
             failures=_LARGE_OUTPUT | {FailureCode.INPUT_TOO_LARGE},
+            description="Waits for all paths and collects what arrives in a list.",
         ),
+        *CONNECTOR_TYPES,
     ]
 )

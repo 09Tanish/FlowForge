@@ -1,4 +1,4 @@
-"""The engine, but passing something through takes HANDLER_SECONDS. For scaling.py."""
+"""The engine, but passing something through takes HANDLER_SECONDS. For the benchmarks."""
 
 import asyncio
 import os
@@ -20,6 +20,6 @@ def pass_through(task: Task) -> Mapping[str, Any]:
 
 
 if __name__ == "__main__":
-    configure_logging()
+    configure_logging(os.environ.get("LOG_LEVEL", "INFO"))
     slower = {("core.pass_through", 1): pass_through} if SECONDS else {}
     asyncio.run(run_until_signal(EngineSettings(), {**BUILTIN_HANDLERS, **slower}))

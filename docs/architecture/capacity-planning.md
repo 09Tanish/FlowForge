@@ -9,7 +9,7 @@ for several machines says so. It was never measured.
 | --- | --- | --- |
 | Many runs, short steps, one machine | **Processor.** One worker fills one core, and four workers with PostgreSQL fill nearly all four. | Help up to 4, then nothing, with 8 slightly worse |
 | Many runs, steps that **wait** (a service answers in 100 ms or more) | **Places**: workers × 4 | **Help, nearly in proportion** |
-| **One large run** | **The lock on that run**: about 10 to 14 ms for each step | **Don't help, and make it worse** |
+| **One large run** | **The lock on that run**: about 7 ms for each step with 4 workers, 10 with one, since they [claim several together](task-claiming.md#several-steps-of-one-run) | Help a little: 96 steps/s with one, [143 with 4](../benchmarks/phase-2d3.md). More weren't measured. |
 | Many workers on several machines | **Connections of PostgreSQL**: 11 workers | Not possible without raising the limit |
 | Everything else | Redis is far from any limit | – |
 
@@ -32,6 +32,8 @@ for several machines says so. It was never measured.
 ```text
 API × 15  +  orchestrators × 4  +  workers × (places + 3)  ≤  max_connections − 3 − reserve
 ```
+
+The active orchestrator compares this with the registered workers, and logs `connections_short` once when the server allows too few. It changes nothing by itself.
 
 A reserve of 10 is recommended, for a migration, a backup, `psql` and monitoring.
 
@@ -97,14 +99,14 @@ Its steps change the same row, one after the other. [Measured](../benchmarks/pha
 
 [Measured](../benchmarks/phase-2d-baseline.md#storage) with small data: **about 1.3 KB for each step** with its attempt, events, output and indexes. To that, twice the size of large inputs and outputs has to be added, because one step's output is stored once and the input of a run once.
 
-| Steps in a day | In a day | In a year, **because nothing is deleted** |
+| Steps in a day | In a day | In a year, if nothing is deleted |
 | --- | --- | --- |
 | 10,000 | 13 MB | 5 GB |
 | 100,000 | 130 MB | 48 GB |
 | 1,000,000 | 1.3 GB | 480 GB |
 
 - The write-ahead log and a backup need space too: at least the size of the database again.
-- Without a [rule for deleting](../TECHNICAL_DEBT.md#retention-sensitive-data-and-credentials), the disk decides. That is a reason to settle it before 100,000 steps a day.
+- With [deletion switched on](retention.md), about 90 days of it stay: a quarter of the last column, and failed runs that nobody reviews.
 - Redis: a few megabytes. Its file is rewritten by itself.
 - Metrics, if Prometheus is used: at most 1.7 GB for 15 days in development.
 

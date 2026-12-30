@@ -113,7 +113,7 @@ class Meter:
             vars(module)["load_locked_run"] = timed_load
         vars(saved_runs)["load_execution"] = counted_load
         worker.Worker.claim = timed_claim  # type: ignore[method-assign]
-        Storage.transaction = lambda this: Timed(transaction(this))  # type: ignore[method-assign,assignment,return-value]
+        Storage.transaction = lambda this, *names: Timed(transaction(this, *names))  # type: ignore[method-assign,assignment,return-value]
 
     def watch(self, engine: Any) -> None:
         def count(*_: object) -> None:

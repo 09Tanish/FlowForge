@@ -1,0 +1,12 @@
+*
+!pyproject.toml
+!uv.lock
+!apps/api/pyproject.toml
+!services/engine/pyproject.toml
+!services/scheduler/pyproject.toml
+!services/scheduler/flowforge_scheduler
+!packages/core/pyproject.toml
+!packages/core/flowforge_core
+!packages/shared/pyproject.toml
+!packages/shared/flowforge_shared
+**/__pycache__

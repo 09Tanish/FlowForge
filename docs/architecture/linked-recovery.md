@@ -76,7 +76,7 @@ erDiagram
 If something is missing or contradicts the workflow, the answer is `409 run_not_recoverable`, and the details are in the log. Nothing is replaced silently.
 
 **A limit of that check:** FlowForge saves which outputs exist, not which ones a node wanted to send. If a node sent nothing at all, and the run ended before the steps after it were skipped, that looks the
-same as a lost result, so it is refused. If one of several outputs of a node had disappeared, it wouldn't be noticed. Nothing deletes outputs today.
+same as a lost result, so it is refused. If one of several outputs of a node had disappeared, it wouldn't be noticed. FlowForge deletes [whole chains](retention.md) only.
 
 **A reused result is as old as the run it comes from.** A price, a time, a token or a list that was loaded then isn't loaded again. Whoever needs fresh data starts a normal run.
 

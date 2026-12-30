@@ -12,7 +12,7 @@ from importlib.metadata import version
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import delete, func, literal, or_, select, update
+from sqlalchemy import delete, extract, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +50,7 @@ class Registration:
         self._started = monotonic()
         self._state = WorkerState.STARTING
         self._changed = asyncio.Event()
+        self._is_known = False
 
     async def report_regularly(self) -> None:
         failed = False
@@ -61,11 +62,17 @@ class Registration:
                 await self.report()
             except Exception as error:
                 if not failed:  # Not again for every report while PostgreSQL is down.
-                    text = "did not answer" if is_unavailable(error) else "refused it"
-                    logger.warning(f"Worker could not report: PostgreSQL {text}", exc_info=error)
+                    why = "did not answer" if is_unavailable(error) else "refused it"
+                    logger.warning(f"Worker could not report: PostgreSQL {why}", exc_info=error)
                 failed = True
             else:
                 failed = False
+                if self._state is WorkerState.HEALTHY and not self._is_known:
+                    self._is_known = True
+                    settings = self._storage.settings
+                    about = {"worker": self._owner, "worker_name": settings.engine_worker_name}
+                    about |= {"event": "worker_registered", "places": settings.engine_concurrency}
+                    logger.info("Worker registered", extra=about)
             await self._pause()
 
     async def _pause(self) -> None:
@@ -110,7 +117,7 @@ class Registration:
             "heartbeat_at": now,
             "expires_at": lease_end(MISSED_REPORTS * settings.engine_heartbeat_seconds),
         }
-        async with self._storage.transaction() as session:
+        async with self._storage.transaction("report") as session:
             await session.execute(
                 insert(Worker)
                 .values(id=self._owner, **lasting, **current)
@@ -129,16 +136,37 @@ async def is_known(session: AsyncSession, kind: tuple[str, int]) -> bool:
     return await session.scalar(can.limit(1)) is not None
 
 
+# Every process may open all of its connections at once: docs/architecture/capacity-planning.md
+# Counted are the workers that are here, one API and one orchestrator with their usual settings.
+NEEDED = text("""
+    SELECT count(*) AS workers, coalesce(sum(capacity + 3), 0) + 15 + 4 AS needed,
+        current_setting('max_connections')::integer
+            - current_setting('superuser_reserved_connections')::integer AS available
+    FROM workers WHERE state <> 'offline'
+""")
+
+
+async def check_connections(storage: Storage, *, was_short: bool) -> bool:
+    """Whether PostgreSQL allows fewer connections than all may need. It only warns, and once."""
+    async with storage.transaction("report") as session:
+        found = (await session.execute(NEEDED)).one()
+    is_short = bool(found.needed > found.available)
+    if is_short and not was_short:
+        about = {"workers": found.workers, "needed": found.needed, "limit": found.available}
+        storage.monitor.report(Happened.CONNECTIONS_SHORT, about=about)
+    return is_short
+
+
 async def tidy(storage: Storage) -> None:
     """Mark the workers that disappeared, and forget those that have been gone for long."""
     now = func.clock_timestamp()
-    async with storage.transaction() as session:
+    async with storage.transaction("report") as session:
         silent = (
             await session.execute(
                 update(Worker)
                 .where(Worker.state != WorkerState.OFFLINE, Worker.expires_at < now)
                 .values(state=WorkerState.OFFLINE, ended=WorkerEnd.SILENT)
-                .returning(Worker.id, Worker.name)
+                .returning(Worker.id, Worker.name, extract("epoch", now - Worker.heartbeat_at))
                 .execution_options(synchronize_session=False)
             )
         ).all()
@@ -147,9 +175,10 @@ async def tidy(storage: Storage) -> None:
             .where(Worker.state == WorkerState.OFFLINE, Worker.heartbeat_at < now - KEEP)
             .execution_options(synchronize_session=False)
         )
-    for worker in silent:
-        about = {"worker": worker.id, "worker_name": worker.name}
+    for worker, name, seconds in silent:
+        about = {"worker": worker, "worker_name": name, "silent_ms": round(seconds * 1000)}
         storage.monitor.report(Happened.WORKER_SILENT, about=about)
+        storage.monitor.count("flowforge_worker_ends_total", end="silent")
 
 
 def _name(kind: tuple[str, int]) -> str:

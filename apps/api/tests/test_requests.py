@@ -6,10 +6,18 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from httpx import AsyncClient
 
-from flowforge_api.requests import Moment, Number, decode_cursor, encode_cursor
+from flowforge_api.requests import (
+    LARGE_BYTES,
+    MAX_LARGE_REQUESTS,
+    Moment,
+    Number,
+    decode_cursor,
+    encode_cursor,
+)
 from flowforge_api.workflows import MAX_WORKFLOW_BYTES
 
 JSON = {"Content-Type": "application/json"}
@@ -166,3 +174,20 @@ def test_cursors_survive_and_belong_to_one_kind_of_list() -> None:
     assert decode_cursor(cursor, tuple[Moment, UUID]) == position
     with pytest.raises(RequestValidationError):
         decode_cursor(cursor, tuple[Number])
+
+
+async def test_only_a_few_large_requests_are_handled_at_once(
+    app: FastAPI, client: AsyncClient
+) -> None:
+    large = b'{"name": "' + b"x" * LARGE_BYTES + b'"}'
+    app.state.large_requests = MAX_LARGE_REQUESTS - 1
+    for _ in range(2):  # The place is free again after the answer.
+        response = await client.post("/api/v1/workflows", content=large, headers=JSON)
+        assert response.status_code == 422
+    app.state.large_requests = MAX_LARGE_REQUESTS
+    response = await client.post("/api/v1/workflows", content=large, headers=JSON)
+    assert (response.status_code, response.headers["retry-after"]) == (503, "2")
+    assert response.json()["error"]["code"] == "too_many_large_requests"
+    small = await client.post("/api/v1/workflows", content=b"{}", headers=JSON)
+    assert small.status_code == 422
+    assert app.state.large_requests == MAX_LARGE_REQUESTS

@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import text
 
 from flowforge_engine.messages import StepMessage
-from flowforge_engine.monitoring import Happened
+from flowforge_engine.monitoring import Cause, Happened
 from flowforge_engine.storage import Storage
 from flowforge_engine.stream import Found, TaskStream
 
@@ -25,6 +25,8 @@ EXPIRY_INTERVALS = 2
 # equals, the run goes first that has waited longest for a claim.
 # Only as many runs are looked at as can be needed. :places runs at most have something waiting
 # already, so that among the first :places + :batch there are enough others.
+# The age is only measured. clock_timestamp() would add a step to the plan, and extract() would take
+# milliseconds, as this is calculated for each step before the best are chosen.
 SEARCH = """
     WITH sent AS (
         SELECT run_id, count(*) AS steps FROM steps
@@ -36,11 +38,13 @@ SEARCH = """
     ),
     candidates AS ({candidates})
     SELECT candidates.id, step.node_id, step.attempt, step.dispatched_at IS NOT NULL AS again,
-        (SELECT steps FROM room) AS room, {kind}
+        (SELECT steps FROM room) AS room, {kind},
+        statement_timestamp() - step.ready_at AS waited
     FROM candidates
     LEFT JOIN sent ON sent.run_id = candidates.id
     CROSS JOIN LATERAL (
-        SELECT node_id, attempt, dispatched_at, row_number() OVER (ORDER BY node_id) AS turn
+        SELECT node_id, attempt, dispatched_at, ready_at,
+            row_number() OVER (ORDER BY node_id) AS turn
         FROM steps WHERE run_id = candidates.id AND state = 'ready' AND (
             dispatched_at IS NULL OR dispatched_at < now() - make_interval(secs => :interval)
         )
@@ -122,6 +126,7 @@ FORGET = text("""
 class Waiting:
     message: StepMessage
     again: bool  # It was sent before, but nobody claimed it.
+    ready_since: float | None  # By the monotonic clock of this process.
 
 
 class Dispatcher:
@@ -148,16 +153,22 @@ class Dispatcher:
             added = await self.stream.submit([step.message for step in waiting])
         except Exception as error:
             # Any of them may have arrived. All stay unrecorded, and are sent again.
-            monitor.report(Happened.SENDING_FAILED, type(error).__name__, number=len(waiting))
+            monitor.report(Happened.SENDING_FAILED, error, number=len(waiting))
             raise
+        confirmed_at = monotonic()
         sent = [step for step, success in zip(waiting, added, strict=True) if success]
         for step in sent:
             about = step.message.about
             monitor.report(Happened.MESSAGE_SENT, "again" if step.again else "first", about)
+            if not step.again and step.ready_since is not None:
+                seconds = confirmed_at - step.ready_since
+                monitor.observe("flowforge_step_phase_seconds", seconds, phase="dispatch")
         await self.record([step.message for step in sent])
         if missing := len(waiting) - len(sent):
-            monitor.report(Happened.SENDING_FAILED, "not_added", number=missing)
-            return not self.stream.is_open.is_set()  # Then it can be repaired at once.
+            is_gone = not self.stream.is_open.is_set()
+            cause: Cause = "missing" if is_gone else "refused"
+            monitor.report(Happened.SENDING_FAILED, "not_added", number=missing, cause=cause)
+            return is_gone  # Then it can be repaired at once.
         return not self._is_all
 
     async def find(self) -> list[Waiting]:
@@ -174,7 +185,9 @@ class Dispatcher:
             values["last_was_retry"] = self._last_was_retry
         still_has_retries = in_turn
         try:
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("search") as session:
+                await session.connection()  # The wait for one doesn't belong to the age of a step.
+                asked_at = monotonic()
                 found = (
                     await session.execute(WAITING_IN_TURN if in_turn else WAITING, values)
                 ).all()
@@ -186,8 +199,12 @@ class Dispatcher:
             self.storage.has_retries |= still_has_retries
         self._is_all = not found or len(found) < found[0].room
         return [
-            Waiting(StepMessage(run_id=run, node_id=node, attempt=attempt + 1), again)
-            for run, node, attempt, again, *_ in found
+            Waiting(
+                StepMessage(run_id=run, node_id=node, attempt=attempt + 1),
+                again,
+                None if waited is None else asked_at - waited.total_seconds(),
+            )
+            for run, node, attempt, again, *_, waited in found
         ]
 
     async def listen(self) -> bool:
@@ -204,7 +221,7 @@ class Dispatcher:
                 "nodes": [message.node_id for message in messages],
                 "attempts": [message.attempt for message in messages],
             }
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("record") as session:
                 await session.execute(RECORD, values)
 
     async def _repair(self) -> bool:
@@ -214,7 +231,7 @@ class Dispatcher:
             return False
         if found is Found.NOTHING:
             # Before creating it: if this fails, the loss is noticed again.
-            async with self.storage.transaction() as session:
+            async with self.storage.transaction("record") as session:
                 await session.execute(FORGET)
         await self.stream.create()
         self.storage.monitor.report(Happened.STREAM_CREATED, found.value)

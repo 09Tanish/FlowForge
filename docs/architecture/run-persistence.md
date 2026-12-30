@@ -51,5 +51,5 @@ leases. [Crash recovery](crash-recovery.md) explains each moment.
 
 ## Keeping and deleting
 
-Nothing deletes runs yet, so the tables only grow. A retention rule needs the owner's decision. Deleting a row
+Runs are deleted [90 days after their end](retention.md), if that is switched on. Otherwise the tables only grow. Deleting a row
 in `runs` removes everything that belongs to it, and never a version or workflow.

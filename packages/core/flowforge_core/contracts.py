@@ -93,6 +93,7 @@ class NodeType:
     repeatable: bool = False
     # What can go wrong because of its settings, its data or a service, besides COMMON_FAILURES.
     failures: frozenset[FailureCode] = frozenset()
+    description: str = ""  # One sentence for people who choose a node.
 
     def __post_init__(self) -> None:
         for ports in (self.inputs, self.outputs):

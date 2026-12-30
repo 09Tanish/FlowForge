@@ -5,12 +5,13 @@ The API never executes anything: the engine finds new runs in PostgreSQL.
 
 import asyncio
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Row, Select, Text, cast, func, or_, select, text, tuple_
+from sqlalchemy import Row, Select, Text, case, cast, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -37,6 +38,7 @@ from flowforge_core.planning import ExecutionPlan, Ignored, plan_execution
 from flowforge_core.retries import FinalReason
 from flowforge_core.serialization import canonical_json
 from flowforge_core.states import RunState, StepState
+from flowforge_shared.retention import ChainInUseError, ChainNotEndedError, empty_chain
 from flowforge_shared.runs import RunNotFoundError, create_run
 from flowforge_shared.runs import cancel_run as cancel_saved_run
 from flowforge_shared.tables import Run, RunEvent, Step, StepAttempt, StepOutput, WorkflowVersion
@@ -46,6 +48,8 @@ MAX_RUN_BYTES = 1024 * 1024
 PREVIEW_CHARACTERS = 16 * 1024
 MAX_INPUTS_SHOWN = 20
 MAX_ATTEMPTS_SHOWN = 20
+# The keys of runs that webhooks and schedules started. Nobody else may use them.
+HOOK_KEY_PREFIX, SCHEDULE_KEY_PREFIX = "hook:", "schedule:"
 
 router = APIRouter(tags=["runs"])
 
@@ -74,6 +78,13 @@ class RunRequest(BaseModel):
     )
 
 
+class Trigger(StrEnum):
+    MANUAL = "manual"  # By a request to the API, whoever sent it.
+    SCHEDULE = "schedule"
+    WEBHOOK = "webhook"
+    RECOVERY = "recovery"
+
+
 class RunSummary(BaseModel):
     id: UUID
     workflow_id: UUID
@@ -89,10 +100,14 @@ class RunSummary(BaseModel):
     error_code: RunFailureCode | None = Field(
         description="Why it failed, if that wasn't because of a step"
     )
+    trigger: Trigger = Field(description="What created it")
     recovers_run_id: UUID | None = Field(description="The run that this one continues")
     recovered_by_run_id: UUID | None = Field(description="The run that continues this one")
     origin_run_id: UUID | None = Field(
         description="The first run of the chain, if this one continues another"
+    )
+    emptied_at: datetime | None = Field(
+        description="When an administrator removed its input and outputs"
     )
     step_counts: dict[StepState, int] = Field(description="Steps in each state that occurs")
 
@@ -189,7 +204,14 @@ RECOVERED_BY = (
     .scalar_subquery()
     .label("recovered_by_run_id")
 )
+TRIGGER = case(
+    (Run.recovers_run_id.is_not(None), Trigger.RECOVERY),
+    (Run.idempotency_key.startswith(SCHEDULE_KEY_PREFIX), Trigger.SCHEDULE),
+    (Run.idempotency_key.startswith(HOOK_KEY_PREFIX), Trigger.WEBHOOK),
+    else_=Trigger.MANUAL,
+).label("trigger")
 _ELSEWHERE: dict[str, Any] = {
+    "trigger": TRIGGER,
     "workflow_name": WorkflowVersion.name.label("workflow_name"),
     "recovered_by_run_id": RECOVERED_BY,
 }
@@ -243,6 +265,9 @@ async def submit_run(
     request: Request, response: Response, workflow_id: UUID, idempotency_key: IdempotencyKey
 ) -> RunResponse:
     """The run is pending until the engine starts it, usually within a second."""
+    if idempotency_key.startswith((HOOK_KEY_PREFIX, SCHEDULE_KEY_PREFIX)):
+        message = "Keys that start with 'hook:' or 'schedule:' belong to webhooks and schedules."
+        raise ApiError(422, "reserved_idempotency_key", message)
     document = await read_json_object(request, max_bytes=MAX_RUN_BYTES)
     wanted = parse_body(RunRequest, document)
     # Again as it is stored, because 1e15 becomes 1000000000000000.0. The engine has the same limit.
@@ -257,18 +282,20 @@ async def submit_run(
         run = await _find_by_key(session, workflow_id, idempotency_key)
         if run is None:
             check_not_archived(workflow)
-            plan = await _plan(request, session, workflow_id, wanted.version)
+            plan = await plan_version(request, session, workflow_id, wanted.version)
             created = await create_run(
                 session, plan, run_input=thaw(wanted.input), key=idempotency_key
             )
             run = await _find_by_key(session, workflow_id, idempotency_key)
         else:
             created = None
+        request.state.target = run.id if run else None
         described = await describe_run(session, run.id) if run else None
     assert run and described  # noqa: S101 - it was found, or created just now by this or another request
     if created is None:
         same_version = wanted.version in (None, run.workflow_version)
-        same_input = canonical_json(run.input) == stored
+        # Nobody can compare it any more if it was removed.
+        same_input = run.emptied_at is not None or canonical_json(run.input) == stored
         if not (same_version and same_input):
             message = "This Idempotency-Key was used for a different run."
             raise ApiError(409, "idempotency_key_reused", message)
@@ -342,6 +369,25 @@ async def cancel_run(request: Request, run_id: UUID) -> RunResponse:
         return await describe_run(session, run_id)
 
 
+@router.post("/runs/{run_id}/empty", summary="Remove the inputs and outputs of a run")
+async def empty_run(request: Request, run_id: UUID) -> RunResponse:
+    """This can't be undone. It includes all runs that continue each other with this one.
+
+    States, times, events and reviews stay. None of these runs can be continued afterwards.
+    """
+    async with transaction(request) as session:
+        try:
+            emptied = await empty_chain(session, run_id)
+        except ChainInUseError:
+            message = "Something else is using this run or one of its chain. Try again."
+            raise ApiError(409, "run_in_use", message) from None
+        except ChainNotEndedError:
+            message = "This run, or one that continues it, hasn't ended."
+            raise ApiError(409, "run_not_finished", message) from None
+        request.state.about = {"runs": len(emptied)}
+        return await describe_run(session, run_id)
+
+
 @router.get("/runs/{run_id}/steps", summary="List the steps of a run by node ID")
 async def list_steps(
     request: Request, run_id: UUID, limit: Limit = 50, cursor: Cursor = None
@@ -352,7 +398,7 @@ async def list_steps(
     async with transaction(request) as session:
         await _check_run_exists(session, run_id)
         rows = (await session.execute(query.order_by(Step.node_id).limit(limit + 1))).all()
-        nodes = await _find_nodes(session, run_id, [row.Step.node_id for row in rows[:limit]])
+        nodes = await find_nodes(session, run_id, [row.Step.node_id for row in rows[:limit]])
     items = [StepResponse(**_describe_step(row, nodes)) for row in rows[:limit]]
     more = len(rows) > limit
     return StepPage(items=items, next_cursor=encode_cursor(items[-1].node_id) if more else None)
@@ -377,7 +423,7 @@ async def read_step(request: Request, run_id: UUID, node_id: NodeId) -> StepDeta
         step = (await session.execute(_steps(run_id).where(Step.node_id == node_id))).one_or_none()
         if step is None:
             raise await _step_not_found(session, run_id)
-        nodes = await _find_nodes(session, run_id, [node_id])
+        nodes = await find_nodes(session, run_id, [node_id])
         described = _describe_step(step, nodes)
         history = [_describe_attempt(a) for a in await session.scalars(attempts)]
         sent = [DataPreview(**row._mapping) for row in await session.execute(outputs)]
@@ -438,6 +484,13 @@ async def describe_run(session: AsyncSession, run_id: UUID) -> RunResponse:
     return RunResponse(**row._mapping, step_counts=counts[run_id])
 
 
+async def keep_run(session: AsyncSession, run_id: UUID) -> None:
+    """Nobody deletes or empties it until the transaction ends."""
+    query = select(Run.id).where(Run.id == run_id).with_for_update(read=True, key_share=True)
+    if await session.scalar(query) is None:
+        raise run_not_found()
+
+
 async def _count_steps(session: AsyncSession, run_ids: list[UUID]) -> dict[UUID, dict[str, int]]:
     query = (
         select(Step.run_id, Step.state, func.count())
@@ -461,7 +514,7 @@ def _steps(run_id: UUID) -> Select[Step, StepAttempt]:
     return select(Step, StepAttempt).outerjoin(StepAttempt, is_latest).where(Step.run_id == run_id)
 
 
-async def _find_nodes(
+async def find_nodes(
     session: AsyncSession, run_id: UUID, node_ids: list[str]
 ) -> dict[str, dict[str, str]]:
     """Read names and types from the version, without sending all of it to the API."""
@@ -504,7 +557,7 @@ def _describe_attempt(attempt: StepAttempt) -> AttemptResponse:
     )
 
 
-async def _plan(
+async def plan_version(
     request: Request, session: AsyncSession, workflow_id: UUID, version: int | None
 ) -> ExecutionPlan:
     query = select(WorkflowVersion.definition).where(WorkflowVersion.workflow_id == workflow_id)

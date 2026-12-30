@@ -109,3 +109,32 @@ export const PLAN = {
 export const page = (items: unknown[], next_cursor: string | null = null): Reply => ({
   body: { items, next_cursor },
 });
+
+export const TIMING = {
+  run_id: RUN.id,
+  state: "succeeded",
+  as_of: AT(9),
+  elapsed_ms: 4300,
+  phases: { place: 120, queue: 180, executing: 4000, lost: 0, retry: 0, other: 0 },
+  work: { queue: 270, executing: 7800, lost: 0, retry: 0 },
+  main_phase: "executing",
+  attempts: 2,
+  lost_attempts: 0,
+  retries: 0,
+  items: [],
+  next_cursor: null,
+};
+const DEFINITION = {
+  schema_version: 1,
+  id: "w",
+  version: 3,
+  name: "Review orders",
+  nodes: [],
+  edges: [],
+};
+/** What the page of an execution asks for besides the run itself. */
+export const GRAPH: Record<string, Reply> = {
+  "/workflows/w/versions/3": { body: { version: 3, definition: DEFINITION } },
+  "/node-types": { body: { items: [] } },
+  [`/runs/${RUN.id}/timeline`]: { body: TIMING },
+};
