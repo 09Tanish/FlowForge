@@ -15,7 +15,7 @@ Accepted on 2026-12-27 with [decision 0013](decisions/0013-observability-and-rel
 
 | Before | Finding | Why then |
 | --- | --- | --- |
-| **[Proposal 0015](decisions/0015-locked-runs.md) is decided** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. **Four trial corrections failed**, so there is a design. 2D was accepted with this limitation. |
+| **Somebody often locks runs by hand, or PostgreSQL is often slow for one connection** | A worker waits for a locked run with everything it has received | [Measured again](benchmarks/phase-2d-baseline.md#one-locked-run-beside-small-ones): the largest known delay for work that has nothing to do with it. **Five trial corrections were refused.** The [last one](benchmarks/phase-2d-locked-runs.md) removed the delay, but made the P99 of the wait 7.0 % longer without a lock. 2D was accepted with this limitation. |
 | **The switch for retries is opened** | Nobody starts backups regularly. The [script](architecture/backup-restoration.md#the-script) exists since 2D.5. | [Conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) |
 | **Several people use it** | `main` isn't protected | A setting for the owner, possible at any time |
 | **Production** | F-16, what is left of it | Nothing in our own code. Caddy needs a newer release, because the internet reaches it. |
@@ -55,7 +55,7 @@ The owner's condition since [decision 0007](decisions/0007-persistence.md). [Dec
 | F-14 | P3 | `npm run dev` creates an untracked `AGENTS.md` | `next.config.ts` |
 | F-16 | P3 | The base images contain packages with known vulnerabilities | Dockerfiles, `docker-compose.yml` |
 | F-26 | P3 | Cancelling 1,000 large runs is close to its limit of 10 seconds | `runs.py` |
-| F-25 | P3 | If all workers stand still at once, a lost attempt is noticed up to 10 seconds late | `database.py`, proposal 0015 |
+| F-25 | P3 | If all workers stand still at once, a lost attempt is noticed up to 10 seconds late | `database.py` |
 
 ### F-16 Known vulnerabilities in the container images
 
@@ -83,7 +83,7 @@ Found on 2026-12-28 with [scenario R13](benchmarks/phase-2d4.md#r13-all-workers-
 - **What was seen:** the delays are either below 1.6 seconds, or 5.2, or 10.2 to 10.3. In each round PostgreSQL ended 3 to 6 transactions of frozen workers after its limit of 10 seconds.
 - **Explanation:** a worker that is frozen while it holds the lock of a run keeps it until PostgreSQL ends its transaction (F-23). If another frozen worker waited for the same run, it gets the lock next and keeps it for another 10 seconds. The times fit, but the order of the locks wasn't recorded.
 - **When it matters:** if a whole machine with all workers pauses while PostgreSQL goes on elsewhere. A single frozen worker is covered by F-23.
-- **Correction:** a shorter limit for waiting on the side of PostgreSQL changes how long workers wait for a run, which is [proposal 0015](decisions/0015-locked-runs.md). So nothing was changed.
+- **Correction:** a shorter limit for waiting on the side of PostgreSQL changes how long workers wait for a run, which belongs to F-24. [Proposal 0015](decisions/0015-locked-runs.md) didn't try such a limit, and was refused. **So there is no plan for a correction now.**
 
 ### F-26 (P3) Cancelling 1,000 large runs is close to its limit
 
@@ -112,6 +112,7 @@ Only all of them together take long, because 200,000 steps are written one run a
 - **A worker waits for a locked run with everything it has received.** If somebody keeps a run locked, the claim of one of its steps waits up to 10 seconds, and up to three
   other steps that this worker has received wait too: up to 8.5 seconds [in the measurements](benchmarks/f24-recovery.md#beside-a-run-that-stays-locked), and 8.4 in 2B. The
   rules of F-24 would fit here. [Measured again](benchmarks/phase-2c2.md#beside-a-run-that-stays-locked) in 2C.2, which didn't change it: up to 8.7.
+  A correction was [tried and refused](decisions/0015-locked-runs.md).
 - **The list of failures reads the names of steps from the complete workflow**, about 26 ms for each different one of 10,000 steps
   ([measured](benchmarks/phase-2c3.md#names-of-steps)). If such workflows become usual, save name and type with the step.
 - **All types of nodes share one stream.** A worker that doesn't know a type leaves the step to others, which takes 10 seconds each time. Enough for updates,

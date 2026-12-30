@@ -1,6 +1,6 @@
 # 0015: Going on beside a run that stays locked
 
-**Status: proposed. Not built. Waiting for the owner** (O-6 of [decision 0013](0013-observability-and-reliability.md)).
+**Status: refused on 2026-12-30, after a trial.** The owner allowed the trial on 2026-12-29 under the [rules below](#rules-for-the-decision-after-a-trial) (O-6 of [decision 0013](0013-observability-and-reliability.md)). [It met the goal beside a locked run](../benchmarks/phase-2d-locked-runs.md), 0.4 s instead of 8.7, **but without a lock the P99 of the wait was 7.0 % longer, and 5 % was the limit.** The behaviour of today stays, as a documented exception. The text below is the proposal as it was tried.
 
 It changes how workers wait for a run and what the dispatcher counts. Both were approved with F-24 and decision 0012, so nothing is changed before somebody agrees.
 
@@ -62,4 +62,4 @@ and the behaviour of today stays a documented exception.
 
 ## Question for the owner
 
-**May this be tried, and built if it meets the rules above?** Until then the target "P99 ≤ 1 s beside a locked run" stays **not met** (7.7 s).
+**May this be tried, and built if it meets the rules above?** Answered: tried, and not built. The target "P99 ≤ 1 s beside a locked run" stays **not met**.

@@ -14,7 +14,7 @@ Checkpoint of the continuous run. The commit is the newest one of `work/flowforg
 
 2D is [accepted](docs/acceptance/phase-2d-acceptance.md). 2E, 3, 4 and 5 are built and tested locally, not accepted: [test report](docs/reviews/final-test-report.md).
 
-Two scenarios fail with a finding, R13 (F-25) and R19 (proposal 0015). The first 8 hours failed because of the test itself, and the [complete repetition](docs/benchmarks/phase-2d5.md#the-8-hours-that-passed) passed. One integration test was too late [on an overloaded machine](docs/reviews/final-test-report.md#the-test-that-failed).
+Two scenarios fail with a finding, R13 (F-25) and R19 (a locked run: proposal 0015 was [tried and refused](docs/benchmarks/phase-2d-locked-runs.md), the trial is on the local branch `trial/locked-runs`). The first 8 hours failed because of the test itself, and the [complete repetition](docs/benchmarks/phase-2d5.md#the-8-hours-that-passed) passed. One integration test was too late [on an overloaded machine](docs/reviews/final-test-report.md#the-test-that-failed).
 
 ## Next
 

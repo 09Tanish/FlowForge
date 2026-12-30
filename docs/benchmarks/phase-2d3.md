@@ -68,4 +68,4 @@ Four workers, small runs beside them. Each step sends as many bytes as the table
 
 ## A locked run
 
-Not changed. The goal of 1 second isn't met: [R19](phase-2d4.md#r19-somebody-locks-one-run). [Proposal 0015](../decisions/0015-locked-runs.md) waits for the owner.
+Not changed. The goal of 1 second isn't met: [R19](phase-2d4.md#r19-somebody-locks-one-run). [Proposal 0015](../decisions/0015-locked-runs.md) was [tried and refused](phase-2d-locked-runs.md).

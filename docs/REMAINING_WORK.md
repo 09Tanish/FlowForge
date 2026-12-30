@@ -4,7 +4,7 @@ What is required and not verified yet. A line is removed only when its evidence 
 
 | | Requirement | Source | Status |
 | --- | --- | --- | --- |
-| 2D.3 | Design for a locked run (O-6) is written, and is built only if the owner agrees | [Proposal 0015](decisions/0015-locked-runs.md) | BLOCKED |
+| 2D.3 | At most 1 second beside a locked run (O-6) | [Decision 0015](decisions/0015-locked-runs.md) | NOT MET. [Tried and refused](benchmarks/phase-2d-locked-runs.md) on 2026-12-30: a documented limitation |
 | 4 | Real services with real credentials | [Connectors](architecture/connectors.md) | BLOCKED: needs accounts |
 | 5 | A newer Caddy without known vulnerabilities | [F-16](TECHNICAL_DEBT.md#f-16-known-vulnerabilities-in-the-container-images) | BLOCKED: waits for a release |
 | All | The new CI jobs on GitHub | `ci.yml` | BLOCKED: no quota |
@@ -13,7 +13,6 @@ What is required and not verified yet. A line is removed only when its evidence 
 
 | Decision | Needed for |
 | --- | --- |
-| [Locked runs](decisions/0015-locked-runs.md): may the design be tried? | The goal of 1 second beside a locked run, and F-25 |
 | [Schedules](decisions/0014-scheduling.md), [connectors](decisions/0016-connectors.md), [sign-in and roles](decisions/0017-sign-in-and-roles.md), what was [chosen for 0018](decisions/0018-retention.md#chosen-while-building-it), and the [provisional choices](IMPLEMENTATION_DECISIONS.md) | Their acceptance |
 | Opening `API_RETRIES_ENABLED` | Retries and recovery in normal use |
 | Push and CI again | Pull requests |
