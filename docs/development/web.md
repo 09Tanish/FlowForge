@@ -1,6 +1,6 @@
 # Schedules, executions and accounts in the web interface
 
-**Built, not yet accepted.** The builder has its [own page](builder.md). Screenshots with synthetic data are in
+**Accepted on 2026-12-30.** The builder has its [own page](builder.md). Screenshots with synthetic data are in
 [demonstrations/phase-2e](../demonstrations/phase-2e/).
 
 ## Dashboard

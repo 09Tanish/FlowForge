@@ -1,6 +1,6 @@
 # Checklist for the acceptance of the whole project
 
-**Not accepted.** For the owner, to try each journey on their own machine. Start as in the [README](../../README.md#run-it), with schedules. For credentials and webhooks, first set [`CREDENTIALS_KEY`](../api/credentials.md#the-key).
+The phases are [accepted](phases-2e-to-5-acceptance.md). This list is for the owner, to try each journey on their own machine. Start as in the [README](../../README.md#run-it), with schedules. For credentials and webhooks, first set [`CREDENTIALS_KEY`](../api/credentials.md#the-key).
 "Test" names what checks the same thing automatically: end-to-end tests are in `tests/e2e`, the others in `tests/integration`.
 
 | | Journey | Try it | Test |

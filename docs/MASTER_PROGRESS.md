@@ -1,6 +1,6 @@
 # Progress of the continuous run
 
-Branch `work/flowforge-complete`, from `5a0b0d5` (end of 2D.1). `main` is still at `8966341`. The branch is in [PR 19](https://github.com/09Tanish/FlowForge/pull/19), where all eight CI jobs passed on `4c6a7bd` on 2026-12-30.
+Branch `work/flowforge-complete`, from `5a0b0d5` (end of 2D.1). Merged into `main` on 2026-12-30 with [PR 19](https://github.com/09Tanish/FlowForge/pull/19), as `80250d3`, after all eight CI jobs had passed. **The owner accepted 2E and Phases 3 to 5 on the same day**: [record](acceptance/phases-2e-to-5-acceptance.md).
 
 PENDING, IN PROGRESS, IMPLEMENTED (built), VERIFIED (its checks passed), BLOCKED, DEFERRED. **Verified isn't accepted**: only the owner accepts.
 

@@ -1,7 +1,7 @@
 # Implementation decisions of the continuous run
 
 On 2026-12-28 the owner accepted 2D.1 with its documented limitations, and authorized the local implementation of everything up to Phase 5 without an approval between the milestones.
-These are the choices made on the way where the accepted records were silent. They are **provisional defaults, built but not accepted**. The owner reviews them at the end. Accepted decisions 0001 to 0013 stay in force.
+These are the choices made on the way where the accepted records were silent. **The owner accepted them on 2026-12-30**: [record](acceptance/phases-2e-to-5-acceptance.md). Accepted decisions 0001 to 0013 stay in force.
 
 ## D-1 Node types are listed by the API
 

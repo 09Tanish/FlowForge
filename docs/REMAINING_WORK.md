@@ -13,7 +13,5 @@ What is required and not verified yet. A line is removed only when its evidence 
 
 | Decision | Needed for |
 | --- | --- |
-| [Schedules](decisions/0014-scheduling.md), [connectors](decisions/0016-connectors.md), [sign-in and roles](decisions/0017-sign-in-and-roles.md), what was [chosen for 0018](decisions/0018-retention.md#chosen-while-building-it), and the [provisional choices](IMPLEMENTATION_DECISIONS.md) | Their acceptance |
 | Opening `API_RETRIES_ENABLED` | Retries and recovery in normal use |
-| Merging [PR 19](https://github.com/09Tanish/FlowForge/pull/19) | Everything since 2D.1 in `main` |
 | Using the backup script once yourself | One of the [conditions](architecture/backup-restoration.md#before-api_retries_enabled-may-be-opened) for opening the switch |

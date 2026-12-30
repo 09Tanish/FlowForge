@@ -1,6 +1,6 @@
 # The workflow builder
 
-**Built, not yet accepted.** Phase 3, decision [D-3](../IMPLEMENTATION_DECISIONS.md). Open **Workflows**, give a new workflow a name, and
+**Accepted on 2026-12-30.** Phase 3, decision [D-3](../IMPLEMENTATION_DECISIONS.md). Open **Workflows**, give a new workflow a name, and
 it opens at `/workflows/{id}`. Screenshots with synthetic data are in [demonstrations/phase-3](../demonstrations/phase-3/).
 
 ## Using it

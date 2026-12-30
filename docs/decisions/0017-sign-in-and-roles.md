@@ -1,6 +1,6 @@
 # 0017: Sign-in, roles and audit log
 
-- **Status:** Proposed, built, waits for the owner.
+- **Status:** Accepted by the owner on 2026-12-30, built.
 - **Belongs to:** Phase 5. Carries out D-5 of the [implementation decisions](../IMPLEMENTATION_DECISIONS.md).
 - **Details:** [security](../architecture/security.md), [API](../api/auth.md).
 
