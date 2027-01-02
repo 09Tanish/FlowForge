@@ -1,0 +1,31 @@
+# One address for the web interface and the API, because the cookie of the sign-in needs that.
+{
+	admin off
+	auto_https off
+	servers {
+		# Render's own proxies come from private addresses. Cloudflare in front of them sets this
+		# header. If it is missing, all people seem to have one address.
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP
+	}
+}
+:{$PORT:10000} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	# A bit more than the largest workflow, which the API checks itself.
+	request_body {
+		max_size 11MB
+	}
+	# For Render. It says nothing about the API, so that a fault there doesn't restart this one.
+	respond /proxy-health 200
+	handle /api/* {
+		reverse_proxy {$API_HOST}:8000 {
+			# The API believes this one, so it replaces whatever a client claims.
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto https
+		}
+	}
+	handle {
+		reverse_proxy {$WEB_HOST}:3000
+	}
+}

@@ -20,7 +20,10 @@ class VaultSettings(RedisSettings):
 
     @field_validator("credentials_key", "credentials_old_key", mode="before")
     @classmethod
-    def read_no_key(cls, value: object) -> object:
+    def read_key(cls, value: object) -> object:
+        # Ordinary base64 is the same key, written with + and / instead. Render generates such keys.
+        if isinstance(value, str):
+            value = value.replace("+", "-").replace("/", "_")
         return None if value == "" else value
 
     @field_validator("credentials_key", "credentials_old_key")
