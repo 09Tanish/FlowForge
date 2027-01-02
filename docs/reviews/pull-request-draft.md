@@ -1,6 +1,6 @@
 # Draft of the pull request
 
-Created on 2026-12-30 as [PR 19](https://github.com/09Tanish/FlowForge/pull/19). It is one branch, because later parts change files of earlier ones. If the owner prefers smaller ones, `git log --first-parent` shows where each part ends.
+Created on 2026-12-30 as [PR 19](https://github.com/09Tanish/FlowForge/pull/19), and merged on the same day. It is one branch, because later parts change files of earlier ones. If the owner prefers smaller ones, `git log --first-parent` shows where each part ends.
 
 **Title:** Complete Phase 2, and add the builder, connectors, sign-in and a production setup
 

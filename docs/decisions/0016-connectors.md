@@ -1,6 +1,6 @@
 # 0016: Connectors, credentials and webhooks
 
-**Status:** proposed, built, waits for the owner. It follows D-4 of the [implementation decisions](../IMPLEMENTATION_DECISIONS.md).
+**Status:** accepted by the owner on 2026-12-30, built. It follows D-4 of the [implementation decisions](../IMPLEMENTATION_DECISIONS.md).
 
 ## Context
 

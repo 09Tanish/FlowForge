@@ -30,7 +30,7 @@ The owner approved the proposal as it was: 90 days for runs, 1 year for the audi
 
 **Emptying a run empties its whole chain.** This is more than "one run" above. The others have a copy of the input and use its results, so the data would still be there. The owner confirmed this on 2026-12-29.
 
-The owner hasn't confirmed the rest. The first four delete less than the text above allows.
+The owner accepted the rest on 2026-12-30. The first four delete less than the text above allows.
 
 - **Off by default**, and on in the production file. Existing data of a development installation stays.
 - **Reviewed** means `resolved` or `ignored`. A failure that somebody still investigates stays.

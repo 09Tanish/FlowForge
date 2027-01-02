@@ -1,6 +1,6 @@
 # Scheduling
 
-Built for milestone 2E, and not accepted by being built: [decision 0014](../decisions/0014-scheduling.md). The API is
+Built for milestone 2E, accepted on 2026-12-30: [decision 0014](../decisions/0014-scheduling.md). The API is
 in [schedules](../api/schedules.md), the rules are in `packages/core/flowforge_core/schedules.py`.
 
 A process of its own, `services/scheduler`, creates runs when schedules are due. It never executes anything: it saves a
