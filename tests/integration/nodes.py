@@ -66,7 +66,10 @@ class Outside:
         return self.starts[f"{run_id}/{node}"]
 
     def _lines(self) -> list[str]:
-        return self.path.read_text().splitlines() if self.path.exists() else []
+        if not self.path.exists():
+            return []
+        *lines, _ = self.path.read_text().split("\n")  # Another process may be writing the last.
+        return lines
 
     def handlers(self, worker: str = "here") -> Handlers:
         def run(task: Task) -> Mapping[str, Any]:

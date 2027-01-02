@@ -325,6 +325,14 @@ async def test_the_orchestrator_loses_postgresql_while_steps_wait(
     assert await orchestrator.stop() == 0
 
 
+async def test_half_a_line_of_another_process_is_ignored(outside: Outside) -> None:
+    """Otherwise a simulated node breaks, and its run fails for good: this happened in the CI."""
+    for half in ("w", "worker-1", "worker-1 run/no"):
+        outside.path.write_text(f"worker-0 run/node\n{half}")
+        assert outside.starts == {"run/node": 1}
+        assert outside.workers == {"worker-0": 1}
+
+
 # T-14 in a smaller size, and T-15. The large one is a benchmark.
 
 
