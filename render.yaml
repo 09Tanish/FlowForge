@@ -1,0 +1,180 @@
+# FlowForge on Render. Read docs/development/render.md first: this costs money every month.
+# Nothing is deployed by this file alone. Somebody has to create a Blueprint from it.
+
+previews:
+  generation: "off"
+
+databases:
+  - name: flowforge-postgres
+    plan: 0.1c-256mb
+    diskSizeGB: 1
+    postgresMajorVersion: "17"
+    databaseName: flowforge
+    user: flowforge
+    ipAllowList: [] # Only the services below.
+
+services:
+  # The only one with a public address.
+  - type: web
+    name: flowforge
+    runtime: docker
+    plan: 0.5c-512mb
+    dockerfilePath: ./infrastructure/render/proxy/Dockerfile
+    dockerContext: ./infrastructure/render/proxy
+    healthCheckPath: /proxy-health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: API_HOST
+        fromService: { type: pserv, name: flowforge-api, property: host }
+      - key: WEB_HOST
+        fromService: { type: pserv, name: flowforge-web, property: host }
+
+  - type: pserv
+    name: flowforge-web
+    runtime: docker
+    plan: 0.5c-512mb
+    dockerfilePath: ./apps/web/Dockerfile
+    dockerContext: ./apps/web
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: HOSTNAME # Where it listens.
+        value: 0.0.0.0
+      # Compiled into the pages, so a new address needs a new build.
+      - key: NEXT_PUBLIC_API_URL
+        fromService: { type: web, name: flowforge, envVarKey: RENDER_EXTERNAL_URL }
+
+  - type: pserv
+    name: flowforge-api
+    runtime: docker
+    plan: 0.5c-512mb
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    # Also creates the first administrator, "admin". On later deployments the name is taken, which
+    # changes nothing. The password has to be replaced at the first sign-in.
+    preDeployCommand: >-
+      /bin/sh -c 'alembic upgrade head &&
+      { echo "$FIRST_ADMIN_PASSWORD" | python -m flowforge_api create-admin admin || true; }'
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: ENVIRONMENT
+        value: production
+      - key: CORS_ORIGINS
+        fromService: { type: web, name: flowforge, envVarKey: RENDER_EXTERNAL_URL }
+      # Only the proxy can reach the API from outside, and it replaces what a client claims.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      - key: API_AUTH_SECRET
+        generateValue: true
+      - key: FIRST_ADMIN_PASSWORD
+        generateValue: true
+      # Keep a copy of it apart from the backups: without it, saved credentials are lost.
+      - key: CREDENTIALS_KEY
+        generateValue: true
+      # Opening it needs its own approval: docs/architecture/backup-restoration.md
+      - key: API_RETRIES_ENABLED
+        value: "false"
+      - &postgres-host
+        key: POSTGRES_HOST
+        fromDatabase: { name: flowforge-postgres, property: host }
+      - &postgres-port
+        key: POSTGRES_PORT
+        fromDatabase: { name: flowforge-postgres, property: port }
+      - &postgres-user
+        key: POSTGRES_USER
+        fromDatabase: { name: flowforge-postgres, property: user }
+      - &postgres-password
+        key: POSTGRES_PASSWORD
+        fromDatabase: { name: flowforge-postgres, property: password }
+      - &postgres-db
+        key: POSTGRES_DB
+        fromDatabase: { name: flowforge-postgres, property: database }
+      - &redis-host
+        key: REDIS_HOST
+        fromService: { type: pserv, name: flowforge-redis, property: host }
+      - &redis-password
+        key: REDIS_PASSWORD
+        fromService: { type: pserv, name: flowforge-redis, envVarKey: REDIS_PASSWORD }
+
+  - type: worker
+    name: flowforge-orchestrator
+    runtime: docker
+    plan: 0.5c-512mb
+    dockerfilePath: ./services/engine/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: ENGINE_ROLE
+        value: orchestrator
+      - *postgres-host
+      - *postgres-port
+      - *postgres-user
+      - *postgres-password
+      - *postgres-db
+      - *redis-host
+      - *redis-password
+
+  - type: worker
+    name: flowforge-worker
+    runtime: docker
+    plan: 0.5c-512mb
+    dockerfilePath: ./services/engine/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: ENGINE_ROLE
+        value: worker
+      - key: CREDENTIALS_KEY
+        fromService: { type: pserv, name: flowforge-api, envVarKey: CREDENTIALS_KEY }
+      - *postgres-host
+      - *postgres-port
+      - *postgres-user
+      - *postgres-password
+      - *postgres-db
+      - *redis-host
+      - *redis-password
+
+  - type: worker
+    name: flowforge-scheduler
+    runtime: docker
+    plan: 0.5c-512mb
+    dockerfilePath: ./services/scheduler/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      # Deletes old runs for good, as the owner approved: docs/architecture/retention.md
+      - key: RETENTION_ENABLED
+        value: "true"
+      - *postgres-host
+      - *postgres-port
+      - *postgres-user
+      - *postgres-password
+      - *postgres-db
+
+  - type: pserv
+    name: flowforge-redis
+    runtime: docker
+    plan: 0.5c-512mb
+    dockerfilePath: ./infrastructure/render/redis/Dockerfile
+    dockerContext: ./infrastructure/render/redis
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PORT
+        value: "6379"
+      - key: REDIS_PASSWORD
+        generateValue: true
+    disk:
+      name: redis
+      mountPath: /data
+      sizeGB: 1

@@ -58,6 +58,7 @@ recovery runs. 2C.5, fairness after an outage, is accepted too. **Retries and re
 | Sign-in, roles, users, audit log, limits | [Security](architecture/security.md), [decision 0017](decisions/0017-sign-in-and-roles.md) |
 | Deleting old data, removing the data of a run | [Deleting old data](architecture/retention.md), [decision 0018](decisions/0018-retention.md) |
 | Files for one server with HTTPS | [Deployment](development/deployment.md) |
+| Files for Render, never deployed | [Render](development/render.md) |
 
 ## Doesn't exist
 
